@@ -50,6 +50,13 @@ public:
     void remember(const std::string& address, const ServerIdentity& identity);
 
     /**
+     * Tell if the list has an address. A known server that suddenly offers no
+     * certificate can be an attack.
+     * @param address  The address.
+     */
+    bool knows(const std::string& address) const { return servers_.contains(address); }
+
+    /**
      * Remove a server.
      * @param address  The address.
      */

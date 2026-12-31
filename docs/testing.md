@@ -2,7 +2,8 @@
 
 ## Unit tests
 
-There is one test program for each library: `test_base` and `test_rfb`.
+There is one test program for each library: `test_base`, `test_tls`
+and `test_rfb`.
 Refer to [Build](building.md).
 
 `tests/support` has a simple encoder for each encoding. The decoder tests
@@ -16,9 +17,12 @@ by pixel. On Ubuntu:
 
 ```sh
 sudo apt-get install tigervnc-standalone-server tigervnc-tools x11vnc xvfb \
-  xterm x11-xserver-utils hsetroot imagemagick
+  xterm x11-xserver-utils hsetroot imagemagick openssl
 tests/interop/run.sh build/tools/vncprobe
 ```
+
+The script also makes a certificate, and examines the encrypted connections
+of TigerVNC with TLS 1.3 and TLS 1.2.
 
 ## vncprobe
 
@@ -28,6 +32,9 @@ stops. Start it without options to see its options. Example:
 ```sh
 VNC_PASSWORD=secret build/tools/vncprobe -o screen.ppm example-pc:1
 ```
+
+**vncprobe accepts all certificates.** Do not use it on a network that you do
+not trust. The option `-b 256` refuses a server without 256-bit encryption.
 
 ## Recordings
 
@@ -65,8 +72,13 @@ cmake -B build-fuzz -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER=cla
 cmake --build build-fuzz
 mkdir -p corpus
 build-fuzz/fuzz/make_corpus corpus
+cp fuzz/seeds/* corpus
 build-fuzz/fuzz/fuzz_session -max_total_time=60 corpus
 ```
+
+`fuzz/seeds` has the first part of three encrypted sessions with TigerVNC.
+The keys are random, thus the fuzz test examines only the TLS messages
+before the encryption starts.
 
 ## CI
 
@@ -76,6 +88,7 @@ libraries that use them:
 | Change | Jobs |
 | --- | --- |
 | `rfb`, or its tests | Tests of `rfb` on Linux, real servers, fuzz test |
+| `tls`, or its tests | Tests of `tls` and `rfb` on all systems, real servers, fuzz test |
 | `base`, or the build files | All tests on all systems |
 | Documentation | None |
 

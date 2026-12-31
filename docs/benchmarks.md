@@ -1,6 +1,6 @@
 # Benchmarks
 
-## Results
+## Decoders
 
 These are the times to decode one update of a 1920 x 1080 screen, and the
 size of the update. The computer was a virtual machine with a 2.1 GHz Xeon
@@ -48,13 +48,56 @@ use them, set `ClientOptions::encodings`.
 code of the decoders uses less. For the gradient filter, the calculation of
 the prediction uses the most time.
 
-## Do the benchmark again
+## Encryption
+
+These are the values of `bench_tls` on the same computer with GCC 13. The
+32-bit program has only 386 instructions, thus it shows the code that an old
+processor uses.
+
+| Function | 64-bit | 32-bit, 386 code |
+| --- | --- | --- |
+| AES-256-GCM | 317 MB/s | 117 MB/s |
+| AES-128-GCM | 333 MB/s | 136 MB/s |
+| ChaCha20-Poly1305 | 498 MB/s | 281 MB/s |
+| Start of a connection, the two sides | 3.2 ms | 6.1 ms |
+| Fingerprint and catchphrase | 1.3 ms | 2.3 ms |
+
+The speeds are for the decryption, which is the work of a viewer.
+
+**The encryption is not a limit on a new computer.** The largest update in the
+first table is 8 MB, and most updates are less than 0.1 MB.
+
+**Processors without AES instructions use ChaCha20 first.** It is 2.4 times
+faster than AES-256 there, and it also has a 256-bit key. For AES-GCM, a
+table of 4 KB for each connection makes the 32-bit code 17% faster.
+
+**64-bit processors use AES-256 first.** ChaCha20 is also faster there, but
+the difference is not important at this speed. AES-256 is the default that
+the project selected.
+
+### Old processors
+
+We have no measurements from a real old computer. `callgrind` counts the
+instructions of the 32-bit program:
+
+| Function | Instructions |
+| --- | --- |
+| ChaCha20-Poly1305 | 35 for each byte |
+| AES-GCM | 118 for each byte, or 99 with the large table |
+| Start of a connection, client side | 51 million |
+
+A 100 MHz Pentium can do 100 million simple instructions each second, or
+fewer. Thus we expect 1 second or more for the start of a connection, and
+1 to 3 MB each second with ChaCha20. A 486 is some times slower.
+
+## Do the benchmarks again
 
 ```sh
 cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSOLIDVNC_BENCH=ON
-cmake --build build --target bench_decoders
+cmake --build build --target bench_decoders bench_tls
 build/bench/bench_decoders
+build/bench/bench_tls
 ```
 
 The first argument is the number of measurements. The second argument
-selects encodings, for example `build/bench/bench_decoders 15 zrle`.
+of `bench_decoders` selects encodings, for example `build/bench/bench_decoders 15 zrle`.

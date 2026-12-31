@@ -171,6 +171,7 @@ TEST_CASE("The list of known servers finds a changed certificate") {
     CHECK(loaded.check("office pc:1", first) == KnownServers::Match::Same);
     CHECK(loaded.check("office pc:1", second) == KnownServers::Match::Changed);
     CHECK(loaded.check("office pc", first) == KnownServers::Match::New);
+    CHECK(loaded.knows("office pc:1"));
     loaded.forget("office pc:1");
     CHECK(loaded.check("office pc:1", first) == KnownServers::Match::New);
 
