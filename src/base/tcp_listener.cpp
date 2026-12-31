@@ -74,7 +74,7 @@ TcpListener::TcpListener(const Endpoint& address) {
                                errorText(error));
         }
         // A connection can go away before accept(), which must not wait then.
-        setBlocking(socket.get(), false);
+        setNonBlocking(socket.get());
         if (port_ == 0) port_ = localPort(socket.get());
         sockets.push_back(std::move(socket));
     }
@@ -95,7 +95,7 @@ TcpListener::~TcpListener() {
 std::unique_ptr<TcpStream> TcpListener::accept() {
     const std::vector<Handle> handles(handles_.begin(), handles_.end());
     while (!stopped_) {
-        const Handle ready = wait(handles, Event::Arrived, kStep);
+        const Handle ready = wait(handles, Event::Readable, kStep);
         if (ready == INVALID_SOCKET) continue;
         Address address;
         socklen_t length = sizeof address.storage;
@@ -106,7 +106,6 @@ std::unique_ptr<TcpStream> TcpListener::accept() {
             std::this_thread::sleep_for(std::chrono::milliseconds(20));
             continue;
         }
-        setBlocking(socket.get(), true);
         std::unique_ptr<TcpStream> stream(
             new TcpStream(static_cast<std::intptr_t>(socket.get()), address.endpoint()));
         socket.release();

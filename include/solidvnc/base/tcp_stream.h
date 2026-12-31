@@ -11,6 +11,10 @@
 
 namespace solidvnc {
 
+namespace net {
+enum class Event;
+}
+
 /** A TCP connection. */
 class TcpStream final : public Stream {
 public:
@@ -47,6 +51,15 @@ private:
      * @param remote  The address of the other computer.
      */
     TcpStream(std::intptr_t handle, Endpoint remote);
+
+    /**
+     * Wait after a call that could not do its work. The wait has a time
+     * limit, thus the caller must try again.
+     * @param code   The error code of the call.
+     * @param event  The event to wait for.
+     * @throws NetworkError  The code is a real error.
+     */
+    void waitAfter(int code, net::Event event) const;
 
     std::intptr_t handle_;
     Endpoint remote_;

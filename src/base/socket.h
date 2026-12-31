@@ -64,16 +64,16 @@ std::string errorText(int code);
 void closeHandle(Handle handle);
 
 /**
- * Set if the calls on a socket wait.
+ * Make the calls on a socket return immediately. Use wait() to wait.
  * @param handle  The socket.
- * @param wait    True if the calls must wait.
  */
-void setBlocking(Handle handle, bool wait);
+void setNonBlocking(Handle handle);
 
 /** The event that wait() looks for. */
 enum class Event {
     Connected,  ///< A new connection is complete or has failed.
-    Arrived,    ///< A listener has a new connection.
+    Readable,   ///< There is data, the end of the data, or a new connection for a listener.
+    Writable,   ///< The system can accept more data.
 };
 
 /**

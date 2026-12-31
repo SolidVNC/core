@@ -58,8 +58,8 @@ std::string errorText(int code) {
 
 void closeHandle(Handle handle) { closesocket(handle); }
 
-void setBlocking(Handle handle, bool wait) {
-    u_long mode = wait ? 0 : 1;
+void setNonBlocking(Handle handle) {
+    u_long mode = 1;
     ioctlsocket(handle, FIONBIO, &mode);
 }
 
@@ -73,10 +73,13 @@ Handle wait(std::span<const Handle> handles, Event event, std::chrono::milliseco
     }
     timeval time{static_cast<long>(timeout.count() / 1000),
                  static_cast<long>(timeout.count() % 1000 * 1000)};
-    const bool arrived = event == Event::Arrived;
-    if (select(0, arrived ? &ready : nullptr, arrived ? nullptr : &ready, &failed, &time) > 0) {
+    const bool readable = event == Event::Readable;
+    // The third set shows a failed connection. After the start, it only shows urgent data.
+    const bool connected = event == Event::Connected;
+    if (select(0, readable ? &ready : nullptr, readable ? nullptr : &ready,
+               connected ? &failed : nullptr, &time) > 0) {
         for (const Handle handle : handles) {
-            if (FD_ISSET(handle, &ready) || FD_ISSET(handle, &failed)) return handle;
+            if (FD_ISSET(handle, &ready) || (connected && FD_ISSET(handle, &failed))) return handle;
         }
     }
     return INVALID_SOCKET;
@@ -97,14 +100,13 @@ std::string errorText(int code) { return std::strerror(code); }
 
 void closeHandle(Handle handle) { ::close(handle); }
 
-void setBlocking(Handle handle, bool wait) {
-    const int flags = fcntl(handle, F_GETFL, 0);
-    fcntl(handle, F_SETFL, wait ? flags & ~O_NONBLOCK : flags | O_NONBLOCK);
+void setNonBlocking(Handle handle) {
+    fcntl(handle, F_SETFL, fcntl(handle, F_GETFL, 0) | O_NONBLOCK);
 }
 
 Handle wait(std::span<const Handle> handles, Event event, std::chrono::milliseconds timeout) {
     const auto end = std::chrono::steady_clock::now() + timeout;
-    const short events = event == Event::Arrived ? POLLIN : POLLOUT;
+    const short events = event == Event::Readable ? POLLIN : POLLOUT;
     std::vector<pollfd> items;
     for (const Handle handle : handles) items.push_back({handle, events, 0});
     for (;;) {

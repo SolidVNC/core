@@ -51,14 +51,30 @@ TEST_CASE("TcpStream sends, receives and sees the end") {
 
 TEST_CASE("TcpStream::shutdown stops a read in a different thread") {
     Pair pair;
-    std::size_t got = 99;
-    std::thread reader([&] {
+    auto waiting = std::async(std::launch::async, [&] {
         std::array<std::uint8_t, 1> data{};
-        got = pair.client->readSome(data);
+        return pair.client->readSome(data);
     });
+    // The read must wait before the shutdown. The other side stays open.
+    CHECK(waiting.wait_for(std::chrono::milliseconds(200)) == std::future_status::timeout);
     pair.client->shutdown();
-    reader.join();
-    CHECK(got == 0);
+    CHECK(waiting.wait_for(std::chrono::seconds(5)) == std::future_status::ready);
+    pair.server.reset();  // A failure of the test must not stop the program.
+    CHECK(waiting.get() == 0);
+}
+
+TEST_CASE("TcpStream::shutdown stops a write in a different thread") {
+    Pair pair;
+    auto waiting = std::async(std::launch::async, [&] {
+        // The other side does not read, thus the buffers of the system become full.
+        const std::vector<std::uint8_t> data(64 * 1024);
+        for (;;) pair.client->write(data);
+    });
+    CHECK(waiting.wait_for(std::chrono::seconds(1)) == std::future_status::timeout);
+    pair.client->shutdown();
+    CHECK(waiting.wait_for(std::chrono::seconds(5)) == std::future_status::ready);
+    pair.server.reset();
+    CHECK_THROWS_AS(waiting.get(), NetworkError);
 }
 
 TEST_CASE("TcpListener gives the address of the client") {

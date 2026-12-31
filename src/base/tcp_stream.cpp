@@ -27,6 +27,16 @@ constexpr int kSendFlags = 0;
 #endif
 
 /**
+ * The maximum time of one wait for data. On Windows, shutdown() does not wake
+ * a wait in a different thread, thus the thread must look at short intervals.
+ */
+#ifdef _WIN32
+constexpr std::chrono::milliseconds kWaitStep{100};
+#else
+constexpr std::chrono::milliseconds kWaitStep = std::chrono::hours(1);
+#endif
+
+/**
  * Get the pending error of a socket.
  * @param handle  The socket.
  */
@@ -86,7 +96,7 @@ Handle tryConnect(const Address& address, std::chrono::milliseconds timeout,
         return handle;
     }
     SocketOwner owner(handle);
-    setBlocking(handle, false);
+    setNonBlocking(handle);
     int code = 0;
     if (::connect(handle, address.get(), static_cast<socklen_t>(address.length)) != 0) {
         code = lastError();
@@ -102,7 +112,6 @@ Handle tryConnect(const Address& address, std::chrono::milliseconds timeout,
         message = errorText(code);
         return INVALID_SOCKET;
     }
-    setBlocking(handle, true);
     return owner.release();
 }
 
@@ -128,6 +137,8 @@ std::unique_ptr<TcpStream> TcpStream::connect(const Endpoint& endpoint,
 TcpStream::TcpStream(std::intptr_t handle, Endpoint remote)
     : handle_(handle), remote_(std::move(remote)) {
     const auto socket = static_cast<Handle>(handle_);
+    // On Linux, an accepted connection does not get the mode of its listener.
+    setNonBlocking(socket);
     // Send small messages, for example mouse movements, without a delay.
     enable(socket, IPPROTO_TCP, TCP_NODELAY);
     // Find a connection that ended without a message, for example after a power failure.
@@ -139,6 +150,13 @@ TcpStream::TcpStream(std::intptr_t handle, Endpoint remote)
 
 TcpStream::~TcpStream() { closeHandle(static_cast<Handle>(handle_)); }
 
+void TcpStream::waitAfter(int code, net::Event event) const {
+    if (interrupted(code)) return;
+    if (!inProgress(code)) throw NetworkError(errorText(code));
+    const auto socket = static_cast<Handle>(handle_);
+    wait({&socket, 1}, event, kWaitStep);
+}
+
 std::size_t TcpStream::readSome(std::span<std::uint8_t> out) {
     const auto size = static_cast<int>(std::min<std::size_t>(out.size(), INT_MAX));
     for (;;) {
@@ -147,7 +165,7 @@ std::size_t TcpStream::readSome(std::span<std::uint8_t> out) {
         if (got >= 0) return static_cast<std::size_t>(got);
         const int code = lastError();
         if (stopped_) return 0;
-        if (!interrupted(code)) throw NetworkError(errorText(code));
+        waitAfter(code, Event::Readable);
     }
 }
 
@@ -161,7 +179,8 @@ void TcpStream::write(std::span<const std::uint8_t> data) {
             continue;
         }
         const int code = lastError();
-        if (!interrupted(code)) throw NetworkError(errorText(code));
+        if (stopped_) throw NetworkError("The connection is closed.");
+        waitAfter(code, Event::Writable);
     }
 }
 
