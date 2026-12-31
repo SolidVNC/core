@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-SolidVNC-Commercial
+#include "solidvnc/base/session.h"
+
+#include <new>
+
+namespace solidvnc {
+
+SessionResult Session::run() {
+    SessionResult result;
+    try {
+        setState(SessionState::Connecting);
+        if (!stopping_) open();
+        if (!stopping_) setState(SessionState::Connected);
+        while (!stopping_) step();
+    } catch (const Error& error) {
+        result = {error.reason(), error.what()};
+    } catch (const std::bad_alloc&) {
+        result = {EndReason::LimitExceeded, "This computer does not have sufficient memory."};
+    } catch (const std::exception& error) {
+        result = {EndReason::InternalError, error.what()};
+    }
+    // An error after stop() is only the effect of the closed connection.
+    if (stopping_) result = {};
+    interrupt();
+    setState(SessionState::Ended);
+    return result;
+}
+
+void Session::stop() noexcept {
+    stopping_ = true;
+    interrupt();
+}
+
+void Session::setState(SessionState state) {
+    state_ = state;
+    listener_.onStateChanged(state);
+}
+
+template <class Action>
+bool Session::sendInput(Action action) {
+    if (state_ != SessionState::Connected || stopping_ || viewOnly_) return false;
+    try {
+        action();
+        return true;
+    } catch (const NetworkError&) {
+        // The thread of run() finds the same failure and reports it.
+        return false;
+    }
+}
+
+bool Session::sendKey(std::uint32_t keysym, bool down) {
+    return sendInput([&] { doSendKey(keysym, down); });
+}
+
+bool Session::sendPointer(Point position, std::uint8_t buttons) {
+    return sendInput([&] { doSendPointer(position, buttons); });
+}
+
+bool Session::sendClipboard(std::string_view text) {
+    return has(features(), Feature::Clipboard) && sendInput([&] { doSendClipboard(text); });
+}
+
+bool Session::requestDesktopSize(Size size) {
+    if (!has(features(), Feature::DesktopResize) || size.width <= 0 || size.height <= 0) {
+        return false;
+    }
+    return sendInput([&] { doRequestDesktopSize(size); });
+}
+
+}  // namespace solidvnc

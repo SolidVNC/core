@@ -1,0 +1,69 @@
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-SolidVNC-Commercial
+cmake_minimum_required(VERSION 3.24)
+project(solidvnc-core VERSION 0.1.0 LANGUAGES C CXX)
+
+option(SOLIDVNC_TESTS "Build the tests" ${PROJECT_IS_TOP_LEVEL})
+option(SOLIDVNC_BENCH "Build the benchmarks" OFF)
+option(SOLIDVNC_FUZZ "Build the fuzz tests (clang only)" OFF)
+option(SOLIDVNC_TOOLS "Build the test client" ${PROJECT_IS_TOP_LEVEL})
+option(SOLIDVNC_WERROR "Stop the build on a compiler warning" OFF)
+option(SOLIDVNC_SYSTEM_ZLIB "Use the zlib of the system" OFF)
+set(SOLIDVNC_SANITIZE "" CACHE STRING "Sanitizers for all targets, for example address,undefined")
+
+if(SOLIDVNC_SANITIZE)
+  add_compile_options(-fsanitize=${SOLIDVNC_SANITIZE} -fno-sanitize-recover=all -g)
+  add_link_options(-fsanitize=${SOLIDVNC_SANITIZE})
+endif()
+if(SOLIDVNC_FUZZ)
+  # The libraries must have the coverage data that the fuzzer reads.
+  add_compile_options(-fsanitize=fuzzer-no-link)
+endif()
+
+find_package(Threads REQUIRED)
+include(cmake/dependencies.cmake)
+include(cmake/targets.cmake)
+
+solidvnc_library(base
+  src/base/byte_reader.cpp
+  src/base/endpoint.cpp
+  src/base/framebuffer.cpp
+  src/base/identity.cpp
+  src/base/recording.cpp
+  src/base/session.cpp
+  src/base/tcp_stream.cpp
+  src/base/text.cpp)
+target_link_libraries(solidvnc_base PUBLIC Threads::Threads)
+if(WIN32)
+  target_link_libraries(solidvnc_base PRIVATE wsock32)
+endif()
+
+solidvnc_library(tls
+  src/tls/identity.cpp
+  src/tls/platform.cpp
+  src/tls/tls_stream.cpp)
+target_link_libraries(solidvnc_tls PUBLIC solidvnc::base PRIVATE solidvnc_mbedtls)
+
+solidvnc_library(rfb
+  src/rfb/client_session.cpp
+  src/rfb/decoders.cpp
+  src/rfb/des.cpp
+  src/rfb/inflate_reader.cpp
+  src/rfb/security.cpp)
+target_link_libraries(solidvnc_rfb PUBLIC solidvnc::base PRIVATE solidvnc::tls solidvnc_zlib)
+
+if(SOLIDVNC_TOOLS)
+  add_subdirectory(tools)
+endif()
+if(SOLIDVNC_TESTS OR SOLIDVNC_BENCH OR SOLIDVNC_FUZZ)
+  add_subdirectory(tests/support)
+endif()
+if(SOLIDVNC_TESTS)
+  enable_testing()
+  add_subdirectory(tests)
+endif()
+if(SOLIDVNC_BENCH)
+  add_subdirectory(bench)
+endif()
+if(SOLIDVNC_FUZZ)
+  add_subdirectory(fuzz)
+endif()
