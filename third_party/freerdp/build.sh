@@ -65,6 +65,8 @@ rm -f "$prefix/lib/libz.a"
 "$retro/bin/llvm-ar" rcs "$prefix/lib/libz.a" "${objects[@]}"
 cp "$work/zlib/zlib.h" "$work/zlib/zconf.h" "$prefix/include"
 
+# OpenSSL must not load a library or a configuration from the directory of this
+# build. On the computer of a user, a different user could make that directory.
 echo "== OpenSSL"
 if [ ! -f "$prefix/lib/libssl.a" ]; then
   mkdir -p "$work/openssl-build"
@@ -73,8 +75,8 @@ if [ ! -f "$prefix/lib/libssl.a" ]; then
     CC="$retro/bin/clang --config=$retro/bin/$target.cfg" AR=$retro/bin/llvm-ar \
       RANLIB=$retro/bin/llvm-ranlib RC=$retro/bin/llvm-windres \
       ../openssl/Configure $ssl_target no-shared no-tests no-apps no-module no-docs no-quic \
-      no-legacy no-async -D_WIN32_WINNT=$version "--prefix=$prefix" --libdir=lib >configure.log
-    make -j"$(nproc)" build_libs >build.log 2>&1 || { tail -n 40 build.log; exit 1; }
+      no-legacy no-async no-dso no-engine no-autoload-config -D_WIN32_WINNT=$version "--prefix=$prefix" --libdir=lib >configure.log
+    make -j"$(nproc)" build_libs OPENSSLDIR=C:/Windows/OpenSSL >build.log 2>&1 || { tail -n 40 build.log; exit 1; }
     make install_dev >install.log 2>&1 || { tail -n 40 install.log; exit 1; }
   )
 fi

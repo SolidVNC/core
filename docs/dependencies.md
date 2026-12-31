@@ -21,6 +21,12 @@ Linux and macOS supply FreeRDP and OpenSSL. For Windows,
 Windows XP. These changes have the license of FreeRDP. The build does not
 use FFmpeg or H.264.
 
+This OpenSSL cannot load program libraries (`no-dso`, `no-engine`) or read its
+configuration automatically. Without these options, it looks for them in the
+directory of the build. On Windows, a different user of the computer could make
+that directory, and then run code as the user of SolidVNC. If you use a
+different build of OpenSSL in a Windows program, keep these options.
+
 Microsoft has patents on parts of RDP. Get the advice of a lawyer before you
 sell a product that contains `solidvnc::rdp`.
 
