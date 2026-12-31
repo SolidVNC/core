@@ -5,6 +5,7 @@
 #include <climits>
 #include <cstring>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "solidvnc/base/error.h"
@@ -272,47 +273,97 @@ int pendingError(Handle handle) {
 }
 
 /**
+ * Stop the attempt to connect if a different thread asked for it.
+ * @param stop  The value that the other thread sets. It can be null.
+ * @throws CancelledError  The value is true.
+ */
+void checkStop(const std::atomic<bool>* stop) {
+    if (stop != nullptr && *stop) throw CancelledError("The user stopped the connection.");
+}
+
+/** Closes a socket, unless a different object takes it. */
+class SocketOwner {
+public:
+    /**
+     * Own a socket.
+     * @param handle  The socket.
+     */
+    explicit SocketOwner(Handle handle) : handle_(handle) {}
+    ~SocketOwner() {
+        if (handle_ != INVALID_SOCKET) closeHandle(handle_);
+    }
+    SocketOwner(const SocketOwner&) = delete;
+    SocketOwner& operator=(const SocketOwner&) = delete;
+
+    /** Get the socket. The caller must close it. */
+    Handle release() { return std::exchange(handle_, INVALID_SOCKET); }
+
+private:
+    Handle handle_;
+};
+
+/**
+ * Wait for a new connection in short steps, so that it can stop.
+ * @param handle   The socket.
+ * @param timeout  The maximum time.
+ * @param stop     The value that stops the wait. It can be null.
+ * @return True if the connection is complete or has failed before the timeout.
+ */
+bool waitOrStop(Handle handle, std::chrono::milliseconds timeout, const std::atomic<bool>* stop) {
+    constexpr std::chrono::milliseconds kStep{100};
+    const auto end = std::chrono::steady_clock::now() + timeout;
+    for (;;) {
+        const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(
+            end - std::chrono::steady_clock::now());
+        if (left.count() <= 0) return false;
+        if (waitConnected(handle, stop != nullptr ? std::min(left, kStep) : left)) return true;
+        checkStop(stop);
+    }
+}
+
+/**
  * Try to connect to one address.
  * @param address  The address.
  * @param timeout  The maximum time.
+ * @param stop     The value that stops the attempt. It can be null.
  * @param message  The error text, if the function fails.
  * @return The socket, or INVALID_SOCKET.
  */
 Handle tryConnect(const Address& address, std::chrono::milliseconds timeout,
-                  std::string& message) {
+                  const std::atomic<bool>* stop, std::string& message) {
+    checkStop(stop);
     const Handle handle = socket(address.storage.ss_family, SOCK_STREAM, IPPROTO_TCP);
     if (handle == INVALID_SOCKET) {
         message = errorText(lastError());
         return handle;
     }
+    SocketOwner owner(handle);
     setBlocking(handle, false);
     int code = 0;
     if (::connect(handle, reinterpret_cast<const sockaddr*>(&address.storage),
                   static_cast<socklen_t>(address.length)) != 0) {
         code = lastError();
         if (inProgress(code)) {
-            if (waitConnected(handle, timeout)) {
-                code = pendingError(handle);
-            } else {
+            if (!waitOrStop(handle, timeout, stop)) {
                 message = "The computer did not answer in time.";
-                closeHandle(handle);
                 return INVALID_SOCKET;
             }
+            code = pendingError(handle);
         }
     }
     if (code != 0) {
         message = errorText(code);
-        closeHandle(handle);
         return INVALID_SOCKET;
     }
     setBlocking(handle, true);
-    return handle;
+    return owner.release();
 }
 
 }  // namespace
 
 std::unique_ptr<TcpStream> TcpStream::connect(const Endpoint& endpoint,
-                                              std::chrono::milliseconds timeout) {
+                                              std::chrono::milliseconds timeout,
+                                              const std::atomic<bool>* stop) {
 #ifdef _WIN32
     Winsock::use();
 #endif
@@ -320,7 +371,7 @@ std::unique_ptr<TcpStream> TcpStream::connect(const Endpoint& endpoint,
     if (addresses.empty()) throw NetworkError("Cannot find the computer " + endpoint.host + ".");
     std::string message;
     for (const Address& address : addresses) {
-        const Handle handle = tryConnect(address, timeout, message);
+        const Handle handle = tryConnect(address, timeout, stop, message);
         if (handle != INVALID_SOCKET) {
             return std::unique_ptr<TcpStream>(new TcpStream(static_cast<std::intptr_t>(handle)));
         }

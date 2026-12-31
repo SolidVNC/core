@@ -78,5 +78,6 @@ A server can be hostile. These rules apply to all data from the network:
 - Clipboard text has only the Latin-1 characters. Other characters become
   question marks.
 - `requestDesktopSize()` asks for one screen.
-- One connection attempt uses a fixed time limit, and `stop()` cannot end
-  `TcpStream::connect()`.
+- `stop()` cannot end `TcpStream::connect()`, because the session starts
+  after it. Give a stop value to `connect()` instead. The search for the name
+  of the computer cannot stop.

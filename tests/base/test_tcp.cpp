@@ -4,9 +4,14 @@
 #include "solidvnc/base/error.h"
 #include "solidvnc/base/tcp_stream.h"
 
+#include <atomic>
+
 #ifndef _WIN32
 #include <array>
+#include <chrono>
+#include <memory>
 #include <thread>
+#include <vector>
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -19,6 +24,12 @@ using namespace solidvnc;
 TEST_CASE("TcpStream reports a connection that is not possible") {
     // Port 1 has no server on a usual computer.
     CHECK_THROWS_AS(TcpStream::connect({"127.0.0.1", 1}, std::chrono::seconds(5)), NetworkError);
+}
+
+TEST_CASE("TcpStream::connect does not start after a stop") {
+    const std::atomic<bool> stop{true};
+    CHECK_THROWS_AS(TcpStream::connect({"127.0.0.1", 1}, std::chrono::seconds(5), &stop),
+                    CancelledError);
 }
 
 #ifndef _WIN32
@@ -78,4 +89,31 @@ TEST_CASE("TcpStream::shutdown stops a read in a different thread") {
     CHECK(got == 0);
     close(server);
 }
+
+#ifdef __linux__
+TEST_CASE("TcpStream::connect stops while a computer does not answer") {
+    // Linux ignores new connections when the queue of a server is full.
+    const Listener listener;
+    std::vector<std::unique_ptr<TcpStream>> queue;
+    const auto fill = [&] {
+        for (int i = 0; i < 8; ++i) {
+            queue.push_back(TcpStream::connect({"127.0.0.1", listener.port},
+                                               std::chrono::milliseconds(200)));
+        }
+    };
+    REQUIRE_THROWS_AS(fill(), NetworkError);
+
+    std::atomic<bool> stop{false};
+    std::thread user([&] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(150));
+        stop = true;
+    });
+    const auto start = std::chrono::steady_clock::now();
+    CHECK_THROWS_AS(
+        TcpStream::connect({"127.0.0.1", listener.port}, std::chrono::seconds(30), &stop),
+        CancelledError);
+    CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(10));
+    user.join();
+}
+#endif
 #endif

@@ -18,10 +18,14 @@ public:
      * Connect to a server. If the name has more than one address, try each one.
      * @param endpoint  The address of the server.
      * @param timeout   The maximum time for each address.
-     * @throws NetworkError  No address accepted the connection.
+     * @param stop      Optional. A different thread sets this value to true to
+     *                  stop the attempt. The search for the name cannot stop.
+     * @throws NetworkError    No address accepted the connection.
+     * @throws CancelledError  The value of stop became true.
      */
     static std::unique_ptr<TcpStream> connect(
-        const Endpoint& endpoint, std::chrono::milliseconds timeout = std::chrono::seconds(15));
+        const Endpoint& endpoint, std::chrono::milliseconds timeout = std::chrono::seconds(15),
+        const std::atomic<bool>* stop = nullptr);
 
     ~TcpStream() override;
     TcpStream(const TcpStream&) = delete;
