@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <climits>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "socket.h"
@@ -27,10 +28,11 @@ constexpr int kSendFlags = 0;
 #endif
 
 /**
- * The maximum time of one wait for data. On Windows, shutdown() does not wake
- * a wait in a different thread, thus the thread must look at short intervals.
+ * The maximum time of one wait for data. On Windows and on DOS, shutdown()
+ * does not always wake a wait in a different thread, thus the thread must look
+ * at short intervals.
  */
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__MSDOS__)
 constexpr std::chrono::milliseconds kWaitStep{100};
 #else
 constexpr std::chrono::milliseconds kWaitStep = std::chrono::hours(1);
@@ -117,12 +119,17 @@ Handle tryConnect(const Address& address, std::chrono::milliseconds timeout,
 
 }  // namespace
 
+void TcpStream::prepare() { start(); }
+
 std::unique_ptr<TcpStream> TcpStream::connect(const Endpoint& endpoint,
                                               std::chrono::milliseconds timeout,
                                               const std::atomic<bool>* stop) {
     start();
     const std::vector<Address> addresses = resolve(endpoint);
-    if (addresses.empty()) throw NetworkError("Cannot find the computer " + endpoint.host + ".");
+    const std::string problem = startProblem();
+    if (addresses.empty()) {
+        throw NetworkError(problem.empty() ? "Cannot find the computer " + endpoint.host + "." : problem);
+    }
     std::string message;
     for (const Address& address : addresses) {
         const Handle handle = tryConnect(address, timeout, stop, message);
@@ -131,7 +138,7 @@ std::unique_ptr<TcpStream> TcpStream::connect(const Endpoint& endpoint,
                 new TcpStream(static_cast<std::intptr_t>(handle), address.endpoint()));
         }
     }
-    throw NetworkError("Cannot connect to " + endpoint.host + ": " + message);
+    throw NetworkError(problem.empty() ? "Cannot connect to " + endpoint.host + ": " + message : problem);
 }
 
 TcpStream::TcpStream(std::intptr_t handle, Endpoint remote)
@@ -158,6 +165,11 @@ void TcpStream::waitAfter(int code, net::Event event) const {
 }
 
 std::size_t TcpStream::readSome(std::span<std::uint8_t> out) {
+#ifdef __MSDOS__
+    // On DOS, a thread operates until it waits. With a fast server, the reader
+    // would never wait, and the interface would get no time.
+    std::this_thread::yield();
+#endif
     const auto size = static_cast<int>(std::min<std::size_t>(out.size(), INT_MAX));
     for (;;) {
         const auto got = recv(static_cast<Handle>(handle_), reinterpret_cast<char*>(out.data()),

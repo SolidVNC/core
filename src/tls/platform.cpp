@@ -142,7 +142,7 @@ bool systemRandom(std::span<unsigned char> out) {
     return done;
 }
 
-#else
+#elif !defined(__MSDOS__)  // Refer to random_dos.cpp.
 
 bool systemRandom(std::span<unsigned char> out) {
     const int file = open("/dev/urandom", O_RDONLY | O_CLOEXEC);

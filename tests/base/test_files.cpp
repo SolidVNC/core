@@ -60,7 +60,27 @@ TEST_CASE("The name of a file can have all characters") {
     CHECK(readFile(file.path) == "one");
 }
 
-#ifndef _WIN32
+TEST_CASE("The program can delete a file two times") {
+    const TemporaryFile file("test-delete.txt");
+    writeFile(file.path, "one");
+    removeFile(file.path);
+    CHECK_FALSE(readFile(file.path));
+    CHECK_NOTHROW(removeFile(file.path));
+}
+
+TEST_CASE("A directory that is there keeps its files") {
+    // The name stays, because std::remove() cannot delete a directory on Windows.
+    makeDirectory("test-directory");
+    const TemporaryFile file(joinPath("test-directory", "one.txt"));
+    writeFile(file.path, "one");
+    makeDirectory("test-directory");
+    CHECK(readFile(file.path) == "one");
+    CHECK_NOTHROW(makeDirectory(joinPath("test-missing", "directory")));
+    CHECK_THROWS_AS(writeFile(joinPath(joinPath("test-missing", "directory"), "one.txt"), "x"), std::runtime_error);
+}
+
+// Windows and DOS have no file mode for the users.
+#if !defined(_WIN32) && !defined(__MSDOS__)
 TEST_CASE("Only the owner can read a private file") {
     const TemporaryFile file("test-private.txt");
     const TemporaryFile old(file.path + ".new");

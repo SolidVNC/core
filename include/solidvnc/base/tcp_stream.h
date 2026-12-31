@@ -19,6 +19,13 @@ enum class Event;
 class TcpStream final : public Stream {
 public:
     /**
+     * Start the network of the system. connect() also does this. On DOS it can
+     * need many seconds, thus a program can do it before the user selects a
+     * server.
+     */
+    static void prepare();
+
+    /**
      * Connect to a server. If the name has more than one address, try each one.
      * @param endpoint  The address of the server.
      * @param timeout   The maximum time for each address.

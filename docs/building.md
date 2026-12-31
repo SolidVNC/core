@@ -56,6 +56,30 @@ Do not use the target `macos11`. It makes object files for two processors,
 and `llvm-ar` cannot make a symbol index for these files. Build for each
 processor, then join the two programs with `llvm-lipo -create`.
 
+## Build for DOS
+
+The program for DOS is a 32-bit program. It contains the DOS/32A extender and
+a TCP/IP stack, both from clang-retro.
+
+1. Install clang-retro with the sysroot of DOS:
+
+   ```sh
+   curl -fsSL https://clang-retro.github.io/install.sh | sh -s -- dos
+   ```
+
+2. Build with the toolchain file:
+
+   ```sh
+   cmake -B build-dos -G Ninja -DCMAKE_BUILD_TYPE=Release \
+     -DCMAKE_TOOLCHAIN_FILE=cmake/clang-retro.cmake -DCLANG_RETRO_TARGET=dos32
+   cmake --build build-dos
+   ```
+
+The network needs a packet driver for the network adapter. The program gets
+its address with DHCP, or from the file `WATTCP.CFG`. To get an address can
+need some seconds. A program can call `TcpStream::prepare()` when it starts,
+so that the user does not wait for the first connection.
+
 ## Build for iPhone and Android
 
 Build only the libraries:

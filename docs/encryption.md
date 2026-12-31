@@ -115,11 +115,38 @@ The keys need random numbers from the operating system:
 | --- | --- |
 | Windows XP and later | `RtlGenRandom` |
 | Windows 95 OSR2, NT 4.0, 98, ME, 2000 | CryptoAPI |
+| DOS | The program collects noise. Refer to [DOS](#random-numbers-on-dos). |
 | Other systems | `/dev/urandom` |
 
 The first version of Windows 95 has no CryptoAPI. Internet Explorer 3.02 or
 later installs it. Without a source, the connection stops with an error.
-SolidVNC never uses the clock or a different weak source.
+SolidVNC never uses the time of day or a different weak source as the only
+source.
+
+### Random numbers on DOS
+
+DOS has no random numbers. `src/tls/random_dos.cpp` collects noise from these
+sources and calculates one SHA-256 value from all of it:
+
+| Source | Bits that the program counts |
+| --- | --- |
+| The `RDRAND` instruction, if the processor has it | All |
+| The difference between the oscillators of the processor and of the timer | A part of the measured noise |
+| The time and the time stamp counter | None |
+| The file `random.dat` from the last time | None |
+
+To measure the noise, the program does the same work 2,048 times and reads
+the timer (1.19 MHz) after each time. The most frequent result gives the
+smallest number of bits. The program accepts 1/16 of this number, because an
+attacker can know a large part of the behavior of the clocks.
+
+The program needs 256 bits. If 16 tests do not give 256 bits, the connection
+stops with an error. The program then writes a new `random.dat` to the
+directory of the settings. This file is not the key and cannot give the key.
+
+**The random numbers on DOS are weaker than on other systems when the
+processor has no `RDRAND`.** The noise is an estimate, and no operating
+system examines it.
 
 ## The changes to Mbed TLS
 

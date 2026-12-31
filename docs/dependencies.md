@@ -17,6 +17,16 @@ The word list is a work of the Electronic Frontier Foundation. SolidVNC
 changed only its format. A program that contains the library must show the
 license notices of Mbed TLS and of the word list.
 
+A program for DOS also contains these parts of clang-retro. The sysroot has
+the license texts of lwIP and DOS/32A in `share/licenses`. Give the license
+texts to the user with the program:
+
+| Name | License |
+| --- | --- |
+| lwIP, the TCP/IP stack | BSD-3-Clause |
+| picolibc, the C library | BSD licenses |
+| DOS/32A, the DOS extender | BSD, with this text: "This product uses DOS/32 Advanced DOS Extender technology." |
+
 `cmake/clang-retro.cmake` is a copy from the
 [clang-retro CMake template](https://github.com/clang-retro/cmake-template).
 It is in the public domain (The Unlicense).
