@@ -26,15 +26,24 @@ include(cmake/targets.cmake)
 solidvnc_library(base
   src/base/byte_reader.cpp
   src/base/endpoint.cpp
+  src/base/files.cpp
   src/base/framebuffer.cpp
   src/base/identity.cpp
   src/base/recording.cpp
   src/base/session.cpp
+  src/base/socket.cpp
+  src/base/tcp_listener.cpp
   src/base/tcp_stream.cpp
-  src/base/text.cpp)
+  src/base/text.cpp
+  src/base/unicode.cpp)
 target_link_libraries(solidvnc_base PUBLIC Threads::Threads)
 if(WIN32)
   target_link_libraries(solidvnc_base PRIVATE wsock32)
+  # Windows 95 has no Unicode functions. All other systems use them.
+  if(NOT CLANG_RETRO_TARGET STREQUAL "win95")
+    set_source_files_properties(src/base/files.cpp PROPERTIES
+      COMPILE_DEFINITIONS "UNICODE;_UNICODE")
+  endif()
 endif()
 
 solidvnc_library(tls
@@ -45,11 +54,18 @@ target_link_libraries(solidvnc_tls PUBLIC solidvnc::base PRIVATE solidvnc_mbedtl
 
 solidvnc_library(rfb
   src/rfb/client_session.cpp
+  src/rfb/damage_map.cpp
   src/rfb/decoders.cpp
+  src/rfb/deflate_writer.cpp
   src/rfb/des.cpp
+  src/rfb/encoders.cpp
   src/rfb/inflate_reader.cpp
-  src/rfb/security.cpp)
-target_link_libraries(solidvnc_rfb PUBLIC solidvnc::base PRIVATE solidvnc::tls solidvnc_zlib)
+  src/rfb/pixel_format.cpp
+  src/rfb/security.cpp
+  src/rfb/server_screen.cpp
+  src/rfb/server_session.cpp
+  src/rfb/server_sign_in.cpp)
+target_link_libraries(solidvnc_rfb PUBLIC solidvnc::base solidvnc::tls PRIVATE solidvnc_zlib)
 
 if(SOLIDVNC_TOOLS)
   add_subdirectory(tools)

@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-SolidVNC-Commercial
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -10,6 +12,13 @@
 #include "solidvnc/base/stream.h"
 
 namespace solidvnc::tls {
+
+/**
+ * Fill a buffer with secure random numbers.
+ * @param out  The destination.
+ * @throws EncryptionError  The system has no source of secure random numbers.
+ */
+void randomBytes(std::span<std::uint8_t> out);
 
 /** The certificate of a server, and its private key. */
 class Credentials {

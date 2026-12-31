@@ -1,0 +1,445 @@
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-SolidVNC-Commercial
+#include <doctest/doctest.h>
+
+#include <condition_variable>
+#include <functional>
+#include <future>
+#include <mutex>
+
+#include "fake_server.h"
+#include "pipe.h"
+#include "screens.h"
+#include "security.h"
+#include "solidvnc/rfb/encodings.h"
+#include "solidvnc/rfb/server_session.h"
+
+using namespace solidvnc;
+using namespace solidvnc::test;
+namespace enc = solidvnc::rfb::encoding;
+
+namespace {
+
+constexpr Size kSize{300, 200};
+
+/** Get the certificate for all of the tests. */
+const tls::Credentials& credentials() {
+    static const tls::Credentials value = tls::Credentials::generate("test-server");
+    return value;
+}
+
+/** Tells a test when something changed in a different thread. */
+class Watched {
+public:
+    /**
+     * Change values, then wake the test.
+     * @param action  The function that changes the values.
+     */
+    template <class Action>
+    void change(Action action) {
+        {
+            const std::scoped_lock lock(mutex_);
+            action();
+        }
+        changed_.notify_all();
+    }
+
+    /**
+     * Wait until a condition is true.
+     * @param condition  The condition.
+     * @return False if this uses too much time.
+     */
+    bool waitFor(const std::function<bool()>& condition) {
+        std::unique_lock lock(mutex_);
+        return changed_.wait_for(lock, std::chrono::seconds(20), condition);
+    }
+
+private:
+    std::mutex mutex_;
+    std::condition_variable changed_;
+};
+
+/** Keeps the events of a server session. */
+class ServerLog : public rfb::ServerListener, public Watched {
+public:
+    rfb::Decision onSignIn(const rfb::SignInAttempt& attempt) override {
+        method = attempt.method();
+        user = attempt.userName();
+        security = attempt.security();
+        if (attempt.method() == rfb::SignInMethod::NoPassword) return rfb::Decision::accept();
+        return attempt.matches("secret") ? rfb::Decision::accept()
+                                         : rfb::Decision::refuse("The password is not correct.");
+    }
+    rfb::Decision onApprove() override {
+        std::this_thread::sleep_for(approvalTime);
+        return approval;
+    }
+    void onConnected(bool value) override {
+        change([&] { connected = true; shared = value; });
+    }
+    void onKey(std::uint32_t keysym, bool down) override {
+        change([&] { keys.push_back({keysym, down}); });
+    }
+    void onPointer(Point position, std::uint8_t buttons) override {
+        change([&] { pointer = position; pointerButtons = buttons; });
+    }
+    void onClipboard(const std::string& text) override {
+        change([&] { clipboard = text; });
+    }
+    bool onResizeRequest(const rfb::ScreenLayout& layout) override {
+        if (!screen) return false;
+        screen->resize(layout.size, layout.monitors);
+        return true;
+    }
+
+    rfb::Decision approval = rfb::Decision::accept();
+    std::chrono::milliseconds approvalTime{0};
+    rfb::ServerScreen* screen = nullptr;  ///< Set this value to permit a new size.
+
+    rfb::SignInMethod method{};
+    std::string user;
+    SecurityInfo security;
+    bool connected = false;
+    bool shared = false;
+    std::vector<std::pair<std::uint32_t, bool>> keys;
+    Point pointer;
+    int pointerButtons = 0;
+    std::string clipboard;
+};
+
+/** An event log that a test can use while the session operates. */
+class ClientLog : public EventLog, public Watched {
+public:
+    void onStateChanged(SessionState state) override {
+        change([&] { EventLog::onStateChanged(state); });
+    }
+    void onNameChanged(const std::string& name) override {
+        change([&] { EventLog::onNameChanged(name); });
+    }
+    void onLayoutChanged(Size size, const std::vector<Monitor>& list) override {
+        change([&] { EventLog::onLayoutChanged(size, list); });
+    }
+    void onUpdate(const Framebuffer& picture, const std::vector<Rect>& areas) override {
+        change([&] { EventLog::onUpdate(picture, areas); });
+    }
+    void onCursor(const CursorImage& cursor) override {
+        change([&] { EventLog::onCursor(cursor); });
+    }
+    void onClipboard(const std::string& text) override {
+        change([&] { EventLog::onClipboard(text); });
+    }
+    void onBell() override {
+        change([&] { EventLog::onBell(); });
+    }
+};
+
+/** A server and a client with a connection in memory. */
+class Link {
+public:
+    /**
+     * Start the two sides.
+     * @param screen         The picture of the server.
+     * @param server         The settings of the server.
+     * @param client         The settings of the client.
+     * @param password       The password of the user.
+     * @param prepareServer  Changes the server log before the start.
+     */
+    explicit Link(rfb::ServerScreen& screen, rfb::ServerOptions server = {},
+                  rfb::ClientOptions client = {}, const char* password = "secret",
+                  const std::function<void(ServerLog&)>& prepareServer = {}) {
+        clientLog.userName = "sam";
+        clientLog.password = password;
+        if (prepareServer) prepareServer(serverLog);
+        auto [clientEnd, serverEnd] = makePipe();
+        serverSession = std::make_unique<rfb::ServerSession>(std::move(serverEnd), screen,
+                                                             credentials(), serverLog, server);
+        clientSession = std::make_unique<rfb::ClientSession>(std::move(clientEnd), clientLog,
+                                                             std::move(client));
+        serverResult = std::async(std::launch::async, [this] { return serverSession->run(); });
+        clientResult = std::async(std::launch::async, [this] { return clientSession->run(); });
+    }
+    ~Link() {
+        clientSession->stop();
+        serverSession->stop();
+    }
+
+    /**
+     * Wait until the client has the same picture.
+     * @param picture  The picture.
+     */
+    bool shows(const Framebuffer& picture) {
+        return clientLog.waitFor([&] {
+            return clientLog.last.size() == picture.size() && samePicture(clientLog.last, picture);
+        });
+    }
+
+    ServerLog serverLog;
+    ClientLog clientLog;
+    std::unique_ptr<rfb::ServerSession> serverSession;
+    std::unique_ptr<rfb::ClientSession> clientSession;
+    std::future<SessionResult> serverResult;
+    std::future<SessionResult> clientResult;
+};
+
+/**
+ * Put a full picture on the screen.
+ * @param screen   The screen.
+ * @param picture  The picture.
+ */
+void show(rfb::ServerScreen& screen, const Framebuffer& picture) {
+    const Rect all[] = {{0, 0, picture.size().width, picture.size().height}};
+    screen.update(picture, all);
+}
+
+/** Get settings for a server that also accepts clients without encryption. */
+rfb::ServerOptions openServer() {
+    rfb::ServerOptions options;
+    options.minimumKeyBits = 0;
+    options.acceptVncPassword = true;
+    options.acceptNoPassword = true;
+    return options;
+}
+
+/**
+ * Give prepared data to a server, and get the end of its session.
+ * @param data     The data of the client.
+ * @param options  The settings of the server.
+ * @param log      Receives the events.
+ */
+SessionResult playClient(const ByteWriter& data, rfb::ServerOptions options, ServerLog& log) {
+    rfb::ServerScreen screen(kSize, "test");
+    auto [clientEnd, serverEnd] = makePipe();
+    clientEnd->write(data.data());
+    rfb::ServerSession session(std::move(serverEnd), screen, credentials(), log, options);
+    auto result = std::async(std::launch::async, [&] { return session.run(); });
+    const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(300);
+    // The session ends itself, or it waits for more data and the test ends it.
+    if (result.wait_until(end) != std::future_status::ready) session.stop();
+    return result.get();
+}
+
+}  // namespace
+
+TEST_CASE("A client sees the picture of the server with each encoding") {
+    rfb::ServerScreen screen(kSize, "Office PC");
+    for (const std::int32_t number : {enc::kZrle, enc::kTight, enc::kHextile, enc::kRaw}) {
+        CAPTURE(number);
+        show(screen, textScreen(kSize, number));
+        rfb::ClientOptions options;
+        options.encodings = {number};
+        options.minimumKeyBits = 256;
+        Link link(screen, {}, options);
+        CHECK(link.shows(textScreen(kSize, number)));
+        CHECK(link.clientLog.names == std::vector<std::string>{"Office PC"});
+        for (int round = 0; round < 5; ++round) {
+            const Framebuffer picture = round % 2 ? photoScreen(kSize, round + 1)
+                                                  : blockScreen(kSize, 9, round + 1);
+            show(screen, picture);
+            CHECK(link.shows(picture));
+        }
+        CHECK(link.serverLog.user == "sam");
+        CHECK(link.serverLog.method == rfb::SignInMethod::UserName);
+        CHECK(link.serverLog.security.encryptionBits == 256);
+        CHECK(link.serverLog.shared);
+    }
+}
+
+TEST_CASE("Many quick changes from one capture reach some clients") {
+    rfb::ServerScreen screen(kSize, "test");
+    Link first(screen), second(screen), third(screen, openServer());
+    Framebuffer picture = textScreen(kSize);
+    show(screen, picture);
+    Random random(3);
+    for (int i = 0; i < 400; ++i) {
+        const Rect area{random.below(280), random.below(180), 1 + random.below(20),
+                        1 + random.below(20)};
+        picture.fill(area, random.next() & 0xFFFFFF);
+        screen.update(picture, std::span(&area, 1));
+    }
+    CHECK(first.shows(picture));
+    CHECK(second.shows(picture));
+    CHECK(third.shows(picture));
+}
+
+TEST_CASE("The server sends only the pixels that changed") {
+    rfb::ServerScreen screen(kSize, "test");
+    Framebuffer picture = photoScreen(kSize);
+    show(screen, picture);
+    Link link(screen);
+    REQUIRE(link.shows(picture));
+    picture.fill({100, 50, 3, 2}, 0x123456);
+    // The damage is much larger than the change, and the top byte has no function.
+    Framebuffer capture = picture;
+    for (int x = 0; x < kSize.width; ++x) capture.row(0)[x] |= 0xFF000000;
+    show(screen, capture);
+    REQUIRE(link.shows(picture));
+    CHECK(link.clientLog.damage == std::vector<Rect>{{100, 50, 3, 2}});
+}
+
+TEST_CASE("The server uses the sign-in methods that its settings permit") {
+    rfb::ServerScreen screen(kSize, "test");
+    rfb::ServerOptions options;
+    options.acceptUserName = false;
+    SUBCASE("VNC password with encryption") {
+        options.acceptVncPassword = true;
+        Link link(screen, options);
+        REQUIRE(link.serverLog.waitFor([&] { return link.serverLog.connected; }));
+        CHECK(link.serverLog.method == rfb::SignInMethod::VncPassword);
+        CHECK(link.serverLog.security.encryptionBits == 256);
+        CHECK(!link.serverLog.security.weakPassword);
+    }
+    SUBCASE("No password with encryption") {
+        options.acceptNoPassword = true;
+        Link link(screen, options);
+        REQUIRE(link.serverLog.waitFor([&] { return link.serverLog.connected; }));
+        CHECK(link.serverLog.method == rfb::SignInMethod::NoPassword);
+    }
+    SUBCASE("No method") {
+        ServerLog log;
+        auto ends = makePipe();
+        CHECK_THROWS_AS(rfb::ServerSession(std::move(ends.first), screen, credentials(), log,
+                                           options),
+                        std::invalid_argument);
+    }
+}
+
+TEST_CASE("The client gets the reason of a refusal") {
+    rfb::ServerScreen screen(kSize, "test");
+    SUBCASE("The password is not correct") {
+        rfb::ServerOptions options;
+        SUBCASE("User name") {}
+        SUBCASE("VNC password") {
+            options.acceptUserName = false;
+            options.acceptVncPassword = true;
+        }
+        Link link(screen, options, {}, "wrong");
+        const SessionResult result = link.clientResult.get();
+        CHECK(result.reason == EndReason::AuthenticationFailed);
+        CHECK(result.message == "The password is not correct.");
+        CHECK(link.serverResult.get().reason == EndReason::AuthenticationFailed);
+        CHECK(!link.serverLog.connected);
+    }
+    SUBCASE("A person does not permit the connection") {
+        Link link(screen, {}, {}, "secret", [](ServerLog& log) {
+            log.approval = rfb::Decision::refuse("The user is busy.");
+        });
+        CHECK(link.clientResult.get().message == "The user is busy.");
+    }
+}
+
+TEST_CASE("The handshake has a time limit, but a person can use more time") {
+    rfb::ServerScreen screen(kSize, "test");
+    rfb::ServerOptions options;
+    options.handshakeTimeout = std::chrono::milliseconds(1500);
+    SUBCASE("A client that sends nothing") {
+        options.handshakeTimeout = std::chrono::milliseconds(50);
+        ServerLog log;
+        auto [clientEnd, serverEnd] = makePipe();
+        rfb::ServerSession session(std::move(serverEnd), screen, credentials(), log, options);
+        CHECK(session.run().reason == EndReason::TimedOut);
+    }
+    SUBCASE("A person who waits") {
+        Link link(screen, options, {}, "secret",
+                  [](ServerLog& log) { log.approvalTime = std::chrono::milliseconds(1800); });
+        CHECK(link.serverLog.waitFor([&] { return link.serverLog.connected; }));
+    }
+}
+
+TEST_CASE("Input and other messages go in the two directions") {
+    rfb::ServerScreen screen(kSize, "one");
+    Link link(screen);
+    REQUIRE(link.clientLog.waitFor([&] { return link.clientLog.updates > 0; }));
+    REQUIRE(link.serverLog.waitFor([&] { return link.serverLog.connected; }));
+
+    link.clientSession->sendKey(0xFF0D, true);
+    link.clientSession->sendKey(0xFF0D, false);
+    link.clientSession->sendPointer({5000, 7}, kLeftButton | kWheelUp);
+    link.clientSession->sendClipboard("caf\xC3\xA9");
+    CHECK(link.serverLog.waitFor([&] { return link.serverLog.clipboard == "caf\xC3\xA9"; }));
+    CHECK(link.serverLog.keys ==
+          std::vector<std::pair<std::uint32_t, bool>>{{0xFF0D, true}, {0xFF0D, false}});
+    CHECK(link.serverLog.pointer == Point{299, 7});
+    CHECK(link.serverLog.pointerButtons == (kLeftButton | kWheelUp));
+
+    CHECK(link.serverSession->sendBell());
+    CHECK(link.serverSession->sendClipboard("\xC3\xBC!"));
+    screen.setName("two");
+    screen.setCursor({{9, 1}, {4, 0}, std::vector<Pixel>(9, 0xFF112233)});
+    CHECK(link.clientLog.waitFor([&] {
+        return link.clientLog.bells == 1 && !link.clientLog.clipboard.empty() &&
+               link.clientLog.names.back() == "two" && !link.clientLog.cursors.empty();
+    }));
+    CHECK(link.clientLog.clipboard.back() == "\xC3\xBC!");
+    CHECK(link.clientLog.cursors.back().hotspot == Point{4, 0});
+    CHECK(link.clientLog.cursors.back().pixels == std::vector<Pixel>(9, 0xFF112233));
+
+    link.serverSession->stop();
+    CHECK(link.serverResult.get().reason == EndReason::Stopped);
+    CHECK(!link.serverSession->sendBell());
+    CHECK(link.clientResult.get().reason == EndReason::ServerClosed);
+}
+
+TEST_CASE("The size of the screen changes from the two sides") {
+    rfb::ServerScreen screen(kSize, "test");
+    Link link(screen, {}, {}, "secret", [&](ServerLog& log) { log.screen = &screen; });
+    REQUIRE(link.clientLog.waitFor([&] { return link.clientLog.updates > 0; }));
+
+    screen.resize({500, 130}, {{7, {0, 0, 250, 130}, 0}, {8, {250, 0, 250, 130}, 0}});
+    const Framebuffer wide = textScreen({500, 130});
+    show(screen, wide);
+    CHECK(link.shows(wide));
+    CHECK(link.clientLog.monitors.size() == 2);
+
+    CHECK(link.clientSession->requestDesktopSize({640, 480}));
+    CHECK(link.clientLog.waitFor([&] { return link.clientLog.sizes.back() == Size{640, 480}; }));
+    CHECK(screen.layout().size == Size{640, 480});
+    CHECK(screen.layout().monitors.size() == 1);
+    CHECK(screen.layout().monitors[0].id == 7);
+    const Framebuffer photo = photoScreen({640, 480});
+    show(screen, photo);
+    CHECK(link.shows(photo));
+}
+
+TEST_CASE("ServerScreen refuses values that are not correct") {
+    CHECK_THROWS_AS(rfb::ServerScreen({0, 5}, ""), std::invalid_argument);
+    CHECK_THROWS_AS(rfb::ServerScreen({70000, 5}, ""), std::invalid_argument);
+    rfb::ServerScreen screen(kSize, "");
+    CHECK_THROWS_AS(screen.setCursor({{4, 4}, {}, {}}), std::invalid_argument);
+    CHECK_THROWS_AS(show(screen, textScreen({10, 10})), std::invalid_argument);
+    // Areas out of the picture have no effect.
+    const Framebuffer picture = textScreen(kSize);
+    const Rect areas[] = {{-20, -20, 30, 30}, {290, 190, 500, 500}, {900, 900, 5, 5}};
+    screen.update(picture, areas);
+    std::vector<Pixel> copy(4, 1);
+    screen.copy({299, 199, 2, 2}, copy);
+    CHECK(copy == std::vector<Pixel>{picture.row(199)[299], 0, 0, 0});
+}
+
+TEST_CASE("Old clients and clients with errors get a safe answer") {
+    ServerLog log;
+    const auto reason = [&](const ByteWriter& data, rfb::ServerOptions options) {
+        return playClient(data, options, log).reason;
+    };
+    const auto hello = [](const char* version) { return ByteWriter().text(version); };
+    CHECK(reason(hello("GET / HTTP/1.1\r\n"), {}) == EndReason::ProtocolError);
+    CHECK(reason(hello("RFB 003.003\n"), {}) == EndReason::Unsupported);
+    CHECK(reason(hello("RFB 003.008\n").u8(2), openServer()) == EndReason::Stopped);
+    CHECK(reason(hello("RFB 003.008\n").u8(2), {}) == EndReason::ProtocolError);
+    CHECK(reason(hello("RFB 003.008\n").u8(1).u8(1).u8(99), openServer()) ==
+          EndReason::ProtocolError);
+    CHECK(reason(hello("RFB 003.008\n").u8(19).u8(0).u8(1), {}) == EndReason::Unsupported);
+    CHECK(reason(hello("RFB 003.008\n").u8(19).u8(0).u8(2).u32(257), {}) ==
+          EndReason::Unsupported);
+
+    for (const char* version : {"RFB 003.003\n", "RFB 003.007\n", "RFB 003.008\n"}) {
+        ServerLog events;
+        ByteWriter data = hello(version);
+        if (std::string_view(version) != "RFB 003.003\n") data.u8(1);
+        rfb::ServerOptions options = openServer();
+        options.acceptVncPassword = false;
+        data.u8(0).u8(4).u8(1).pad(2).u32(65);
+        CHECK(playClient(data, options, events).reason == EndReason::Stopped);
+        CHECK(events.connected);
+        CHECK(!events.shared);
+        CHECK(events.keys.size() == 1);
+    }
+}

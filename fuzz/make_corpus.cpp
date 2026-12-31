@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-SolidVNC-Commercial
 //
-// Writes one file with server data for each encoding and each handshake.
+// Writes the first inputs of the fuzz tests. The directory "client" gets the
+// data of servers, one file for each encoding and each handshake. The
+// directory "server" gets the data of clients.
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
 #include <string>
 
@@ -12,23 +15,24 @@
 using namespace solidvnc;
 using namespace solidvnc::test;
 
-/**
- * Start the program.
- * @param count   The number of arguments.
- * @param values  The arguments. The first one is the directory for the files.
- */
-int main(int count, char** values) {
-    if (count != 2) {
-        std::fputs("usage: make_corpus DIRECTORY\n", stderr);
-        return 2;
-    }
-    const std::string directory = std::string(values[1]) + "/";
-    const auto save = [&](const std::string& name, const ServerScript& server) {
-        std::ofstream file(directory + name, std::ios::binary);
-        file.write(reinterpret_cast<const char*>(server.data().data()),
-                   static_cast<std::streamsize>(server.data().size()));
-    };
+namespace {
 
+/**
+ * Write one input.
+ * @param path  The path of the file.
+ * @param data  The data.
+ */
+void save(const std::filesystem::path& path, const ByteWriter& data) {
+    std::ofstream file(path, std::ios::binary);
+    file.write(reinterpret_cast<const char*>(data.data().data()),
+               static_cast<std::streamsize>(data.data().size()));
+}
+
+/**
+ * Write the data of servers.
+ * @param directory  The directory for the files.
+ */
+void saveServers(const std::filesystem::path& directory) {
     constexpr Size kSize{70, 20};
     const Framebuffer pictures[] = {blockScreen(kSize, 2, 1), blockScreen(kSize, 12, 2),
                                     blockScreen(kSize, 60, 3), gradientScreen(kSize)};
@@ -42,8 +46,8 @@ int main(int count, char** values) {
             for (const Framebuffer& picture : pictures) {
                 server.update(1).pixels(*encoder, picture, {0, 0, kSize.width, kSize.height});
             }
-            save("encoding-" + std::to_string(number) + "-" +
-                     std::to_string(static_cast<int>(filter)), server);
+            save(directory / ("encoding-" + std::to_string(number) + "-" +
+                              std::to_string(static_cast<int>(filter))), server);
         }
     }
 
@@ -56,19 +60,91 @@ int main(int count, char** values) {
     other.rectangle({0, 0, 40, 30}, rfb::encoding::kExtendedDesktopSize).u8(1).pad(3 + 16);
     other.rectangle({0, 0, 0, 0}, rfb::encoding::kLastRect);
     other.u8(1).pad(3).u16(1).pad(6).u8(2).u8(3).pad(3).u32(4).text("text");
-    save("messages", other);
+    save(directory / "messages", other);
 
     ServerScript password;
     password.text("RFB 003.008\n").u8(1).u8(2).pad(16).u32(0);
     password.init(kSize);
-    save("password", password);
+    save(directory / "password", password);
     // fuzz/seeds has the same subtypes with the TLS messages of a real server.
     ServerScript encrypted;
     encrypted.text("RFB 003.008\n").u8(1).u8(19).u8(0).u8(2).u8(0).u8(2).u32(257).u32(262).u8(1);
-    save("vencrypt", encrypted);
+    save(directory / "vencrypt", encrypted);
     ServerScript old;
     old.text("RFB 003.003\n").u32(1);
     old.init(kSize);
-    save("version-3.3", old);
+    save(directory / "version-3.3", old);
+}
+
+/**
+ * Write the data of clients.
+ * @param directory  The directory for the files.
+ */
+void saveClients(const std::filesystem::path& directory) {
+    /** One pixel format, as in the SetPixelFormat message. */
+    struct Format {
+        std::uint8_t bits, depth, bigEndian, trueColor;
+        std::uint16_t red, green, blue;
+        std::uint8_t redShift, greenShift, blueShift;
+    };
+    constexpr Format kFormats[] = {{32, 24, 0, 1, 255, 255, 255, 16, 8, 0},
+                                   {32, 24, 1, 1, 255, 255, 255, 0, 8, 16},
+                                   {16, 16, 0, 1, 31, 63, 31, 11, 5, 0},
+                                   {8, 8, 0, 1, 7, 7, 3, 0, 3, 6},
+                                   {8, 8, 0, 0, 0, 0, 0, 0, 0, 0}};
+    for (const std::int32_t encoding : {rfb::encoding::kRaw, rfb::encoding::kHextile,
+                                        rfb::encoding::kZrle, rfb::encoding::kTight}) {
+        for (const Format& f : kFormats) {
+            ByteWriter client;
+            client.text("RFB 003.008\n").u8(1).u8(1);
+            client.u8(0).pad(3).u8(f.bits).u8(f.depth).u8(f.bigEndian).u8(f.trueColor);
+            client.u16(f.red).u16(f.green).u16(f.blue);
+            client.u8(f.redShift).u8(f.greenShift).u8(f.blueShift).pad(3);
+            client.u8(2).pad(1).u16(5).u32(static_cast<std::uint32_t>(encoding));
+            for (const std::int32_t number :
+                 {rfb::encoding::kCursor, rfb::encoding::kDesktopName,
+                  rfb::encoding::kExtendedDesktopSize, rfb::encoding::kFirstCompressLevel + 6}) {
+                client.u32(static_cast<std::uint32_t>(number));
+            }
+            client.u8(3).u8(0).u16(0).u16(0).u16(100).u16(60);      // Ask for the picture.
+            client.u8(4).u8(1).pad(2).u32('a');                     // Push a key.
+            client.u8(5).u8(1).u16(20).u16(30);                     // Push a mouse button.
+            client.u8(6).pad(3).u32(4).text("text");                // Send the clipboard.
+            client.u8(251).pad(1).u16(80).u16(50).u8(1).pad(1);     // Ask for a new size.
+            client.u32(1).u16(0).u16(0).u16(80).u16(50).u32(0);
+            client.u8(3).u8(1).u16(0).u16(0).u16(80).u16(50);
+            save(directory / ("format-" + std::to_string(encoding) + "-" +
+                              std::to_string(&f - kFormats)), client);
+        }
+    }
+    ByteWriter password;
+    password.text("RFB 003.007\n").u8(2).pad(16).u8(0);
+    save(directory / "password", password);
+    ByteWriter encrypted;
+    encrypted.text("RFB 003.008\n").u8(19).u8(0).u8(2).u32(262).u8(22).u8(3).u8(1).u16(4).u8(1);
+    save(directory / "vencrypt", encrypted);
+    ByteWriter old;
+    old.text("RFB 003.003\n").pad(16).u8(0);
+    save(directory / "version-3.3", old);
+}
+
+}  // namespace
+
+/**
+ * Start the program.
+ * @param count   The number of arguments.
+ * @param values  The arguments. The first one is the directory for the files.
+ */
+int main(int count, char** values) {
+    if (count != 2) {
+        std::fputs("usage: make_corpus DIRECTORY\n", stderr);
+        return 2;
+    }
+    const std::filesystem::path directory = values[1];
+    for (const char* name : {"client", "server"}) {
+        std::filesystem::create_directories(directory / name);
+    }
+    saveServers(directory / "client");
+    saveClients(directory / "server");
     return 0;
 }

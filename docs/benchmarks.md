@@ -30,7 +30,42 @@ screens:
 | Tight | 64 KB | 4.8 MB |
 | Hextile | 295 KB | 8.3 MB |
 
+## Encoders
+
+`bench_encoders` measures the server side with the same screens. The
+computer was a virtual machine of the same type, with GCC 13.
+
+| Encoding, zlib level | Open a window | Photo with noise |
+| --- | --- | --- |
+| Raw | 8294 KB, 2.8 ms | 8.3 MB, 2.1 ms |
+| Hextile | 328 KB, 6.5 ms | 8.3 MB, 25 ms |
+| ZRLE, 1 | 64 KB, 6.2 ms | 4.0 MB, 91 ms |
+| ZRLE, 2 | 62 KB, 6.6 ms | 4.0 MB, 93 ms |
+| ZRLE, 4 | 58 KB, 7.9 ms | 4.0 MB, 113 ms |
+| ZRLE, 6 | 53 KB, 21 ms | 4.0 MB, 127 ms |
+| ZRLE, 9 | 53 KB, 37 ms | 4.0 MB, 183 ms |
+| Tight, 2 | 73 KB, 7.8 ms | 4.0 MB, 144 ms |
+| Tight, 6 | 60 KB, 24 ms | 4.0 MB, 206 ms |
+
+A typed word uses approximately 0.01 ms. The comparison of the full screen
+in `ServerScreen::update()` uses 2.3 ms without a change, and 2.7 ms if all
+pixels change.
+
+This table shows Tight at level 2 with different block sizes:
+
+| Largest block | Open a window | Photo with noise |
+| --- | --- | --- |
+| 32 x 32 | 95 KB | 3.8 MB |
+| 64 x 64 | 77 KB | 3.9 MB |
+| 128 x 128 | 73 KB | 4.0 MB |
+
 ## Decisions
+
+**The server uses zlib level 2.** Level 6 makes a text screen 14% smaller,
+but it uses 3 times more time. A client can ask for a different level.
+
+**Tight uses blocks of 128 x 128 pixels.** They are the best for text, and
+the difference for a photo is small.
 
 **The client offers ZRLE first, then Tight.** ZRLE is 15% to 19% smaller
 than Tight with TigerVNC, and the time is almost the same. Measure this
@@ -47,6 +82,10 @@ use them, set `ClientOptions::encodings`.
 `callgrind` shows that most of the time for ZRLE and Tight is in zlib. The
 code of the decoders uses less. For the gradient filter, the calculation of
 the prediction uses the most time.
+
+In the ZRLE encoder, zlib uses more than 70% of the instructions. The search
+for the colors and the runs uses 14%. In the Hextile encoder, the search for
+rectangles uses the most time.
 
 ## Encryption
 
@@ -94,10 +133,13 @@ fewer. Thus we expect 1 second or more for the start of a connection, and
 
 ```sh
 cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSOLIDVNC_BENCH=ON
-cmake --build build --target bench_decoders bench_tls
+cmake --build build --target bench_decoders bench_encoders bench_tls
 build/bench/bench_decoders
+build/bench/bench_encoders
 build/bench/bench_tls
 ```
 
 The first argument is the number of measurements. The second argument
-of `bench_decoders` selects encodings, for example `build/bench/bench_decoders 15 zrle`.
+of `bench_decoders` and `bench_encoders` selects encodings, for example
+`build/bench/bench_decoders 15 zrle`. The third argument of `bench_encoders`
+is the largest side of a block.

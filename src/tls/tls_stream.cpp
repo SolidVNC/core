@@ -127,6 +127,11 @@ const unsigned char* pemBytes(const std::string& text) {
 
 }  // namespace
 
+void randomBytes(std::span<std::uint8_t> out) {
+    useCrypto();
+    check(psa_generate_random(out.data(), out.size()), "make random numbers");
+}
+
 // --- Credentials ---
 
 struct Credentials::Data {

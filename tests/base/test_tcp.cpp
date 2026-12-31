@@ -1,25 +1,30 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-SolidVNC-Commercial
 #include <doctest/doctest.h>
 
-#include "solidvnc/base/error.h"
-#include "solidvnc/base/tcp_stream.h"
-
-#include <atomic>
-
-#ifndef _WIN32
 #include <array>
+#include <atomic>
 #include <chrono>
+#include <future>
 #include <memory>
 #include <thread>
 #include <vector>
 
-#include <arpa/inet.h>
-#include <netinet/in.h>
-#include <sys/socket.h>
-#include <unistd.h>
-#endif
+#include "solidvnc/base/error.h"
+#include "solidvnc/base/tcp_listener.h"
+#include "solidvnc/base/tcp_stream.h"
 
 using namespace solidvnc;
+
+namespace {
+
+/** The two ends of a TCP connection on the local computer. */
+struct Pair {
+    TcpListener listener{{"127.0.0.1", 0}};
+    std::unique_ptr<TcpStream> client = TcpStream::connect({"127.0.0.1", listener.port()});
+    std::unique_ptr<TcpStream> server = listener.accept();
+};
+
+}  // namespace
 
 TEST_CASE("TcpStream reports a connection that is not possible") {
     // Port 1 has no server on a usual computer.
@@ -32,73 +37,89 @@ TEST_CASE("TcpStream::connect does not start after a stop") {
                     CancelledError);
 }
 
-#ifndef _WIN32
-namespace {
-
-/** A socket that accepts one connection on the local computer. */
-class Listener {
-public:
-    Listener() : handle_(socket(AF_INET, SOCK_STREAM, 0)) {
-        sockaddr_in address{};
-        address.sin_family = AF_INET;
-        address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-        socklen_t length = sizeof address;
-        REQUIRE(bind(handle_, reinterpret_cast<sockaddr*>(&address), length) == 0);
-        REQUIRE(listen(handle_, 1) == 0);
-        REQUIRE(getsockname(handle_, reinterpret_cast<sockaddr*>(&address), &length) == 0);
-        port = ntohs(address.sin_port);
-    }
-    ~Listener() { close(handle_); }
-
-    /** Accept the connection. */
-    int acceptOne() const { return accept(handle_, nullptr, nullptr); }
-
-    std::uint16_t port = 0;
-
-private:
-    int handle_;
-};
-
-}  // namespace
-
 TEST_CASE("TcpStream sends, receives and sees the end") {
-    const Listener listener;
-    const auto stream = TcpStream::connect({"127.0.0.1", listener.port});
-    const int server = listener.acceptOne();
-    stream->write(std::array<std::uint8_t, 3>{1, 2, 3});
-    std::array<std::uint8_t, 3> data{};
-    REQUIRE(recv(server, data.data(), 3, MSG_WAITALL) == 3);
+    Pair pair;
+    pair.client->write(std::array<std::uint8_t, 3>{1, 2, 3});
+    std::array<std::uint8_t, 8> data{};
+    REQUIRE(pair.server->readSome(data) == 3);
     CHECK(data[2] == 3);
-    REQUIRE(send(server, data.data(), 2, 0) == 2);
-    close(server);
-    CHECK(stream->readSome(data) == 2);
-    CHECK(stream->readSome(data) == 0);
+    pair.server->write(std::span(data).first(2));
+    pair.server.reset();
+    CHECK(pair.client->readSome(data) == 2);
+    CHECK(pair.client->readSome(data) == 0);
 }
 
 TEST_CASE("TcpStream::shutdown stops a read in a different thread") {
-    const Listener listener;
-    const auto stream = TcpStream::connect({"127.0.0.1", listener.port});
-    const int server = listener.acceptOne();
-    std::size_t got = 99;
-    std::thread reader([&] {
+    Pair pair;
+    auto waiting = std::async(std::launch::async, [&] {
         std::array<std::uint8_t, 1> data{};
-        got = stream->readSome(data);
+        return pair.client->readSome(data);
     });
-    stream->shutdown();
-    reader.join();
-    CHECK(got == 0);
-    close(server);
+    // The read must wait before the shutdown. The other side stays open.
+    CHECK(waiting.wait_for(std::chrono::milliseconds(200)) == std::future_status::timeout);
+    pair.client->shutdown();
+    CHECK(waiting.wait_for(std::chrono::seconds(5)) == std::future_status::ready);
+    pair.server.reset();  // A failure of the test must not stop the program.
+    CHECK(waiting.get() == 0);
+}
+
+TEST_CASE("TcpStream::shutdown stops a write in a different thread") {
+    Pair pair;
+    auto waiting = std::async(std::launch::async, [&] {
+        // The other side does not read, thus the buffers of the system become full.
+        const std::vector<std::uint8_t> data(64 * 1024);
+        for (;;) pair.client->write(data);
+    });
+    CHECK(waiting.wait_for(std::chrono::seconds(1)) == std::future_status::timeout);
+    pair.client->shutdown();
+    CHECK(waiting.wait_for(std::chrono::seconds(5)) == std::future_status::ready);
+    pair.server.reset();
+    CHECK_THROWS_AS(waiting.get(), NetworkError);
+}
+
+TEST_CASE("TcpListener gives the address of the client") {
+    Pair pair;
+    CHECK(pair.server->remote().host == "127.0.0.1");
+    CHECK(pair.server->remote().port != 0);
+    CHECK(pair.client->remote() == Endpoint{"127.0.0.1", pair.listener.port()});
+}
+
+TEST_CASE("TcpListener uses IPv4 and IPv6 if the system has them") {
+    TcpListener listener({"", 0});
+    REQUIRE(listener.port() != 0);
+    const auto first = TcpStream::connect({"127.0.0.1", listener.port()});
+    CHECK(listener.accept()->remote().host == "127.0.0.1");
+    std::unique_ptr<TcpStream> second;
+    try {
+        second = TcpStream::connect({"::1", listener.port()}, std::chrono::seconds(5));
+    } catch (const NetworkError&) {
+        MESSAGE("This system has no IPv6.");
+        return;
+    }
+    CHECK(listener.accept()->remote().host == "::1");
+}
+
+TEST_CASE("TcpListener refuses a port that is in use") {
+    const TcpListener listener({"127.0.0.1", 0});
+    CHECK_THROWS_AS(TcpListener({"127.0.0.1", listener.port()}), NetworkError);
+}
+
+TEST_CASE("TcpListener::stop ends a wait") {
+    TcpListener listener({"127.0.0.1", 0});
+    auto waiting = std::async(std::launch::async, [&] { return listener.accept(); });
+    listener.stop();
+    CHECK(waiting.get() == nullptr);
 }
 
 #ifdef __linux__
 TEST_CASE("TcpStream::connect stops while a computer does not answer") {
     // Linux ignores new connections when the queue of a server is full.
-    const Listener listener;
+    const TcpListener listener({"127.0.0.1", 0});
+    const Endpoint address{"127.0.0.1", listener.port()};
     std::vector<std::unique_ptr<TcpStream>> queue;
     const auto fill = [&] {
-        for (int i = 0; i < 8; ++i) {
-            queue.push_back(TcpStream::connect({"127.0.0.1", listener.port},
-                                               std::chrono::milliseconds(200)));
+        for (int i = 0; i < 64; ++i) {
+            queue.push_back(TcpStream::connect(address, std::chrono::milliseconds(200)));
         }
     };
     REQUIRE_THROWS_AS(fill(), NetworkError);
@@ -109,11 +130,8 @@ TEST_CASE("TcpStream::connect stops while a computer does not answer") {
         stop = true;
     });
     const auto start = std::chrono::steady_clock::now();
-    CHECK_THROWS_AS(
-        TcpStream::connect({"127.0.0.1", listener.port}, std::chrono::seconds(30), &stop),
-        CancelledError);
+    CHECK_THROWS_AS(TcpStream::connect(address, std::chrono::seconds(30), &stop), CancelledError);
     CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(10));
     user.join();
 }
-#endif
 #endif

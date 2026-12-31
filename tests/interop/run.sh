@@ -22,34 +22,9 @@ if [ -n "$recordings" ]; then
   size=200x150
   : >"$recordings/recordings.txt"
 fi
-work=$(mktemp -d)
-pids=()
-trap 'kill "${pids[@]}" 2>/dev/null || true; wait 2>/dev/null || true; rm -rf "$work"' EXIT
+source "$(dirname "$0")/common.sh"
 export VNC_PASSWORD=test1234
-failed=0
 row=0
-
-# Wait until a display accepts connections.
-#   $1  the display, for example ":71"
-wait_display() {
-  for _ in $(seq 100); do
-    DISPLAY=$1 xsetroot -cursor_name left_ptr 2>/dev/null && return
-    sleep 0.1
-  done
-  echo "error: display $1 did not start" >&2
-  exit 1
-}
-
-# Wait until a TCP port accepts connections.
-#   $1  the port
-wait_port() {
-  for _ in $(seq 100); do
-    (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null && return
-    sleep 0.1
-  done
-  echo "error: port $1 did not open" >&2
-  exit 1
-}
 
 # Draw a picture with a photo area, one-color areas and text.
 #   $1  the display

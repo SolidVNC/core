@@ -45,7 +45,7 @@ private:
 };
 
 /** Gives the server data of a recording. It keeps the data that the client writes. */
-class ReplayStream final : public Stream {
+class ReplayStream : public Stream {
 public:
     /**
      * Read a recording.

@@ -20,6 +20,22 @@ password, for a VNC password, and for a user name with a password.
 
 Two SolidVNC computers use TLS 1.3 with a 256-bit key.
 
+### The methods of the server
+
+`ServerOptions` selects the methods that the VNC server offers:
+
+| Setting | Default | Function |
+| --- | --- | --- |
+| `minimumKeyBits` | 128 | 256 refuses 128-bit encryption. 0 also permits clients without encryption. |
+| `acceptUserName` | On | A user name with a password. It always uses encryption. |
+| `acceptVncPassword` | Off | The VNC password, which uses only 8 characters |
+| `acceptNoPassword` | Off | No password |
+
+The server always shows its certificate. `ServerListener::onSignIn()` gets the
+data of the client and makes the decision. Use `SignInAttempt::matches()` to
+compare a password. Its time does not depend on the number of correct
+characters.
+
 ### The ciphers
 
 | Processor | First | Second | Last |
@@ -125,6 +141,5 @@ When you install a new version of Mbed TLS, do these steps:
 
 ## Limits of this version
 
-- The server side has no VNC server that uses it.
 - There is no support for the RSA-AES security types of RealVNC.
 - We did not measure the encryption on a real old computer.

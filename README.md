@@ -2,9 +2,9 @@
 
 SolidVNC core is the shared engine of [SolidVNC](https://solidvnc.github.io).
 The desktop programs and the mobile app use it to show and control a
-different computer.
+different computer. The server uses it to share a screen.
 
-**It works with the VNC servers that people have.** We test each change
+**It works with the VNC programs that people have.** We test each change
 against TigerVNC and x11vnc.
 
 **It is one engine for all systems.** The same code is for Windows 95 to
@@ -20,7 +20,8 @@ base.
 ## Status
 
 This is early work, and there is no release. The library can connect to a
-VNC server, show the screen, and send the keyboard, the mouse and text.
+VNC server, show the screen, and send the keyboard, the mouse and text. It
+can also be the server for VNC viewers.
 Some VNC servers have no encryption. Use them only on a network that you
 trust.
 

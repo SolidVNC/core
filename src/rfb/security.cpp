@@ -4,6 +4,7 @@
 #include <algorithm>
 
 #include "des.h"
+#include "messages.h"
 #include "solidvnc/base/error.h"
 #include "solidvnc/base/text.h"
 #include "solidvnc/tls/tls_stream.h"
@@ -154,12 +155,12 @@ private:
     }
 
     const Subtype subtypes_[6] = {
-        {257, true, std::make_unique<NoPassword>(1)},
-        {258, true, std::make_unique<VncPassword>(2)},
-        {259, true, std::make_unique<PlainPassword>(256)},
-        {260, false, std::make_unique<NoPassword>(1)},
-        {261, false, std::make_unique<VncPassword>(2)},
-        {262, false, std::make_unique<PlainPassword>(256)},
+        {kTlsNone, true, std::make_unique<NoPassword>(kNoneType)},
+        {kTlsVnc, true, std::make_unique<VncPassword>(kVncPasswordType)},
+        {kTlsPlain, true, std::make_unique<PlainPassword>(kPlainType)},
+        {kX509None, false, std::make_unique<NoPassword>(kNoneType)},
+        {kX509Vnc, false, std::make_unique<VncPassword>(kVncPasswordType)},
+        {kX509Plain, false, std::make_unique<PlainPassword>(kPlainType)},
     };
 };
 
@@ -198,9 +199,9 @@ void approve(const SignIn& session) {
 
 SecurityMethods makeSecurityMethods() {
     SecurityMethods list;
-    list.push_back(std::make_unique<VeNCrypt>(19));
-    list.push_back(std::make_unique<NoPassword>(1));
-    list.push_back(std::make_unique<VncPassword>(2));
+    list.push_back(std::make_unique<VeNCrypt>(kVeNCryptType));
+    list.push_back(std::make_unique<NoPassword>(kNoneType));
+    list.push_back(std::make_unique<VncPassword>(kVncPasswordType));
     return list;
 }
 
