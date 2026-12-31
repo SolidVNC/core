@@ -81,7 +81,7 @@ jobs:
         run: |
           cmake -B build -G Ninja -DSOLIDVNC_WERROR=ON ${{ matrix.options }}
           targets=$(sed 's/[^|]*/test_&/g; s/|/ /g' <<<"$TESTS")
-          [ "${{ matrix.name }}" != gcc ] || targets="$targets bench_decoders bench_tls"
+          [ "${{ matrix.name }}" != gcc ] || targets="$targets bench_decoders bench_encoders bench_tls"
           cmake --build build --target $targets
       - name: Test
         run: ctest --test-dir build --output-on-failure -R "^($TESTS)\$"
@@ -97,13 +97,15 @@ jobs:
           name: interop
           packages: >-
             tigervnc-standalone-server tigervnc-tools x11vnc xvfb xterm
-            x11-xserver-utils hsetroot imagemagick openssl
+            x11-xserver-utils hsetroot imagemagick openssl tigervnc-viewer
       - name: Build
         run: |
           cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSOLIDVNC_TESTS=OFF
           cmake --build build
       - name: Test with TigerVNC and x11vnc
         run: tests/interop/run.sh build/tools/vncprobe
+      - name: Test the server side with the viewer of TigerVNC
+        run: tests/interop/server.sh build/tools/vncdemo
 
   fuzz:
     needs: changes
@@ -126,15 +128,17 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: corpus
-          key: corpus-${{ github.sha }}
-          restore-keys: corpus-
+          key: corpora-${{ github.sha }}
+          restore-keys: corpora-
       - name: Fuzz
         run: |
-          mkdir -p corpus
           build/fuzz/make_corpus corpus
-          cp fuzz/seeds/* corpus
-          build/fuzz/fuzz_session -max_total_time=${{ github.event_name == 'push' && 300 || 60 }} \
-            -max_len=65536 -timeout=10 corpus
+          cp fuzz/seeds/* corpus/client
+          options="-max_total_time=${{ github.event_name == 'push' && 300 || 60 }} -max_len=65536 -timeout=10"
+          build/fuzz/fuzz_session $options corpus/client &
+          build/fuzz/fuzz_server $options corpus/server || status=$?
+          wait $!
+          exit ${status:-0}
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
@@ -187,7 +191,7 @@ jobs:
         if: matrix.target == 'win95'
         run: |
           tool=$(find ~/.local/opt/clang-retro -name check-imports.py | head -n 1)
-          python3 "$tool" build/tests/test_base.exe build/tests/test_tls.exe build/tests/test_rfb.exe build/tools/vncprobe.exe
+          python3 "$tool" build/tests/test_base.exe build/tests/test_tls.exe build/tests/test_rfb.exe build/tools/vncprobe.exe build/tools/vncdemo.exe
       - uses: actions/upload-artifact@v7
         with:
           name: retro-${{ matrix.target }}

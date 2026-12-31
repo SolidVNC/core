@@ -7,7 +7,8 @@ and `test_rfb`.
 Refer to [Build](building.md).
 
 `tests/support` has a simple encoder for each encoding. The decoder tests
-encode synthetic screens, decode them, and compare the pictures.
+encode synthetic screens, decode them, and compare the pictures. The server
+tests connect the server to our client in memory.
 
 ## Tests with real servers
 
@@ -24,6 +25,15 @@ tests/interop/run.sh build/tools/vncprobe
 The script also makes a certificate, and examines the encrypted connections
 of TigerVNC with TLS 1.3 and TLS 1.2.
 
+`tests/interop/server.sh` examines the server side. It starts the viewer of
+TigerVNC for each encoding and each sign-in method, and compares its window
+with the picture of the server:
+
+```sh
+sudo apt-get install tigervnc-viewer
+tests/interop/server.sh build/tools/vncdemo
+```
+
 ## vncprobe
 
 `vncprobe` connects to a server, waits until the picture is stable, and
@@ -35,6 +45,16 @@ VNC_PASSWORD=secret build/tools/vncprobe -o screen.ppm example-pc:1
 
 **vncprobe accepts all certificates.** Do not use it on a network that you do
 not trust. The option `-b 256` refuses a server without 256-bit encryption.
+
+## vncdemo
+
+`vncdemo` is a server that shows a picture from a file. It writes the keys,
+the mouse data and the clipboard text of the clients to its output. Start it
+without options to see its options. Example:
+
+```sh
+VNC_USER=sam VNC_PASSWORD=secret build/tools/vncdemo -p 5901 picture.ppm
+```
 
 ## Recordings
 
@@ -61,23 +81,24 @@ tests/interop/run.sh build/tools/vncprobe tests/data
 **A recording contains the screen and the typed keys.** Do not record a
 session with private data.
 
-## Fuzz test
+## Fuzz tests
 
-The fuzz test sends random server data to the client. It needs clang.
+`fuzz_session` sends random server data to the client. `fuzz_server` sends
+random client data to the server. They need clang.
 
 ```sh
 cmake -B build-fuzz -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER=clang \
   -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSOLIDVNC_FUZZ=ON \
   -DSOLIDVNC_SANITIZE=address,undefined -DSOLIDVNC_TESTS=OFF
 cmake --build build-fuzz
-mkdir -p corpus
 build-fuzz/fuzz/make_corpus corpus
-cp fuzz/seeds/* corpus
-build-fuzz/fuzz/fuzz_session -max_total_time=60 corpus
+cp fuzz/seeds/* corpus/client
+build-fuzz/fuzz/fuzz_session -max_total_time=60 corpus/client
+build-fuzz/fuzz/fuzz_server -max_total_time=60 corpus/server
 ```
 
 `fuzz/seeds` has the first part of three encrypted sessions with TigerVNC.
-The keys are random, thus the fuzz test examines only the TLS messages
+The keys are random, thus the fuzz tests examine only the TLS messages
 before the encryption starts.
 
 ## CI
@@ -87,8 +108,8 @@ libraries that use them:
 
 | Change | Jobs |
 | --- | --- |
-| `rfb`, or its tests | Tests of `rfb` on Linux, real servers, fuzz test |
-| `tls`, or its tests | Tests of `tls` and `rfb` on all systems, real servers, fuzz test |
+| `rfb`, or its tests | Tests of `rfb` on Linux, TigerVNC and x11vnc, fuzz tests |
+| `tls`, or its tests | Tests of `tls` and `rfb` on all systems, TigerVNC and x11vnc, fuzz tests |
 | `base`, or the build files | All tests on all systems |
 | Documentation | None |
 

@@ -6,13 +6,12 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
-#include <functional>
 #include <string>
 #include <vector>
 
 #include "decoder.h"
 #include "encoders.h"
-#include "screens.h"
+#include "loads.h"
 #include "solidvnc/base/recording.h"
 #include "solidvnc/rfb/encodings.h"
 
@@ -22,57 +21,8 @@ namespace enc = solidvnc::rfb::encoding;
 
 namespace {
 
-constexpr Size kScreen{1920, 1080};
-
-/** One update: a picture and the area that changed. */
-struct Update {
-    Framebuffer picture;
-    Rect area;
-};
-
-/** A synthetic load. */
-struct Load {
-    const char* name;
-    std::vector<Update> updates;
-};
-
-/** Make the loads. */
-std::vector<Load> makeLoads() {
-    const Rect full{0, 0, kScreen.width, kScreen.height};
-    std::vector<Load> loads;
-    loads.push_back({"open window", {{textScreen(kScreen), full}}});
-
-    Load typing{"typing", {}};
-    const Framebuffer page = textScreen(kScreen);
-    // Each key press changes an area of about one word.
-    for (int i = 0; i < 100; ++i) {
-        typing.updates.push_back({page, {400 + i % 50 * 8, 180 + i / 50 * 18, 60, 18}});
-    }
-    loads.push_back(std::move(typing));
-
-    Load scroll{"scrolling", {}};
-    for (int i = 0; i < 5; ++i) scroll.updates.push_back({textScreen(kScreen, 3 * i), full});
-    loads.push_back(std::move(scroll));
-
-    loads.push_back({"photo", {{photoScreen(kScreen), full}}});
-    return loads;
-}
-
-/**
- * Divide an area into parts, as a server does.
- * @param area    The area.
- * @param action  The function. Its parameter is the part.
- */
-void split(const Rect& area, const std::function<void(const Rect&)>& action) {
-    constexpr int kWidth = 480;
-    constexpr int kHeight = 135;
-    for (int y = 0; y < area.height; y += kHeight) {
-        for (int x = 0; x < area.width; x += kWidth) {
-            action({area.x + x, area.y + y, std::min(kWidth, area.width - x),
-                    std::min(kHeight, area.height - y)});
-        }
-    }
-}
+/** The largest part of an update, as in the messages of a server. */
+constexpr Size kPart{480, 135};
 
 /** The result of one measurement. */
 struct Result {
@@ -91,7 +41,7 @@ Result measure(const Load& load, std::int32_t number, TightFilter filter, int ro
     const auto encoder = makeEncoder(number, filter);
     ByteWriter data;
     for (const Update& update : load.updates) {
-        split(update.area, [&](const Rect& part) { encoder->encode(update.picture, part, data); });
+        split(update.area, kPart, [&](const Rect& part) { encoder->encode(update.picture, part, data); });
     }
     std::vector<double> times;
     Framebuffer picture;
@@ -106,7 +56,7 @@ Result measure(const Load& load, std::int32_t number, TightFilter filter, int ro
         ByteReader reader(stream);
         const auto start = std::chrono::steady_clock::now();
         for (const Update& update : load.updates) {
-            split(update.area, [&](const Rect& part) { (*decoder)->decode(reader, part, picture); });
+            split(update.area, kPart, [&](const Rect& part) { (*decoder)->decode(reader, part, picture); });
         }
         const std::chrono::duration<double, std::milli> time =
             std::chrono::steady_clock::now() - start;

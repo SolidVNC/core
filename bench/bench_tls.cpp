@@ -5,38 +5,20 @@
 //
 //   bench_tls [ROUNDS]
 #include <algorithm>
-#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <future>
 #include <vector>
 
 #include "crypto.h"
+#include "loads.h"
 #include "pipe.h"
 #include "solidvnc/tls/tls_stream.h"
 
 using namespace solidvnc;
+using solidvnc::test::fastest;
 
 namespace {
-
-/**
- * Measure an action. The fastest round has the least noise from the system.
- * @param rounds  The number of rounds.
- * @param action  The action.
- * @return The time of the fastest round in milliseconds.
- */
-template <class Action>
-double fastest(int rounds, Action action) {
-    double best = 1e9;
-    for (int round = 0; round < rounds; ++round) {
-        const auto start = std::chrono::steady_clock::now();
-        action();
-        const std::chrono::duration<double, std::milli> time =
-            std::chrono::steady_clock::now() - start;
-        best = std::min(best, time.count());
-    }
-    return best;
-}
 
 /** One cipher of TLS. */
 struct Cipher {

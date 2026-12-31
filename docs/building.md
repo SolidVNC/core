@@ -19,7 +19,7 @@ ctest --test-dir build --output-on-failure
 | Option | Default | Function |
 | --- | --- | --- |
 | `SOLIDVNC_TESTS` | on | Build the tests |
-| `SOLIDVNC_TOOLS` | on | Build `vncprobe`, the test client |
+| `SOLIDVNC_TOOLS` | on | Build `vncprobe`, the test client, and `vncdemo`, the test server |
 | `SOLIDVNC_BENCH` | off | Build the benchmarks |
 | `SOLIDVNC_FUZZ` | off | Build the fuzz test. This option needs clang. |
 | `SOLIDVNC_SANITIZE` | empty | Compile with sanitizers, for example `address,undefined` |

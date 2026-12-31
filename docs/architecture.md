@@ -4,21 +4,22 @@
 
 | Library | Directory | Function |
 | --- | --- | --- |
-| `solidvnc::base` | `src/base` | The session class, the picture, the network and the recordings |
+| `solidvnc::base` | `src/base` | The session classes, the picture, the network, the files and the recordings |
 | `solidvnc::tls` | `src/tls` | The encrypted connections and the identity of a server |
-| `solidvnc::rfb` | `src/rfb` | The client side of VNC. RFB is the name of its protocol. |
+| `solidvnc::rfb` | `src/rfb` | The client side and the server side of VNC. RFB is the name of its protocol. |
 
 `rfb` uses `tls`, and the two use `base`. A new protocol gets its own library, which also uses
 `base`. No library uses MFC or a different interface toolkit.
 
 ## Sessions
 
-`Session` is the base class of all connections. A viewer uses only this
-class and `SessionListener`, thus it does not know the protocol.
-
-`Session::run()` has the steps that all protocols share: it changes the
+`SessionBase` is the base class of all connections, on the two sides.
+`SessionBase::run()` has the steps that all protocols share: it changes the
 state, operates the connection, and changes an exception to an end reason.
-The derived class supplies `open()`, `step()` and `interrupt()`. The public
+The derived class supplies `open()`, `step()` and `interrupt()`.
+
+`Session` is the base class of the client side. A viewer uses only this
+class and `SessionListener`, thus it does not know the protocol. The public
 send functions examine the state and the view-only mode. Then they call the
 `doSend...()` functions of the derived class.
 
@@ -69,11 +70,72 @@ A server can be hostile. These rules apply to all data from the network:
   small message cannot fill the memory.
 - `ClientOptions` has limits for the picture and for the clipboard text.
 
+## The VNC server
+
+The core has the protocol of the server. The program that uses it captures
+the screen, does the input, and decides who can connect.
+
+| Class | Function |
+| --- | --- |
+| `TcpListener` | Accepts connections on IPv4 and IPv6 |
+| `rfb::ServerScreen` | Keeps one picture for all of the clients |
+| `rfb::ServerSession` | Operates the connection to one client |
+| `rfb::ServerListener` | Gives the events of a session to the program |
+
+`tools/vncdemo.cpp` is a small example.
+
+| Part | Supported now |
+| --- | --- |
+| Security | [VeNCrypt with TLS](encryption.md), none, VNC password |
+| Encodings | Raw, Hextile, ZRLE, Tight |
+| Pixel formats | 8, 16 and 32 bits, and 8 bits with a color map |
+| Other functions | Mouse pointer shape, desktop size, screens, desktop name, compression level |
+
+To add an encoding, derive a class from `Encoder` and put it in
+`makeEncoder()`.
+
+### The path of a picture
+
+1. The capture thread calls `ServerScreen::update()` with the areas that
+   possibly changed. The function compares the pixels and copies the
+   different ones.
+2. Each session adds the changed areas to its `DamageMap`. The map divides
+   the screen into cells of 64 x 64 pixels.
+3. When the client asks for an update, the send thread of the session takes
+   the damage, copies the pixels, and encodes them.
+
+A slow client asks for fewer updates. The changes collect in its map, thus
+the client gets the newest picture and no old ones. A slow client does not
+stop the capture or the other clients.
+
+### Threads of the server
+
+- Call `ServerSession::run()` in its own thread. All `ServerListener` calls
+  come from that thread.
+- Each session starts one more thread, which sends the picture. It is the
+  only thread that sends after the sign-in.
+- All threads can call `stop()`, `sendClipboard()`, `sendBell()` and the
+  functions of `ServerScreen`. These functions do not wait for a client.
+- The calls of `update()` and `resize()` must come one after the other.
+- `onSignIn()` and `onApprove()` can use much time, for example to ask a
+  person.
+
+### Safety of the server
+
+- A client that does not complete the sign-in in 30 seconds is
+  disconnected. `ServerOptions::handshakeTimeout` changes this limit.
+- `ServerOptions` has a limit for the clipboard text.
+- A listener without `onSignIn()` refuses all clients.
+- `onPointer()` always gives a position in the picture.
+
 ## Limits of this version
 
 - **An old VNC server has no encryption.** The VNC password method is weak:
   it uses only 8 characters and DES. `SessionListener::onSecurity()` tells
   the viewer before the sign-in, so that it can warn the user.
+- The server does not send CopyRect, thus a window that moves uses more data.
+- A client that cannot draw the mouse pointer does not see it.
+- The server cannot tell that a client disconnected while `onApprove()` waits.
 - The client does not offer JPEG in the Tight encoding.
 - Clipboard text has only the Latin-1 characters. Other characters become
   question marks.
