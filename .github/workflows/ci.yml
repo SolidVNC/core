@@ -40,13 +40,16 @@ jobs:
         run: |
           tests='' rfb=false all=false
           if [ -z "$BASE" ]; then
-            tests='base|rfb' rfb=true all=true
+            tests='base|tls|rfb' rfb=true all=true
           else
             files=$(git diff --name-only "$BASE...HEAD")
             echo "$files"
-            # base is a part of rfb, and the build files are a part of both.
+            # base is a part of all libraries, and tls is a part of rfb.
             if grep -qE '^(CMakeLists.txt|cmake/|\.github/|(src|include/solidvnc|tests)/base/|tests/(support/|CMakeLists|main))' <<<"$files"; then
-              tests='base|rfb' rfb=true all=true
+              tests='base|tls|rfb' rfb=true all=true
+            elif grep -qE '^(src|include/solidvnc|tests)/tls/' <<<"$files"; then
+              # The encryption uses functions of the operating system.
+              tests='tls|rfb' rfb=true all=true
             elif grep -qE '^((src|include/solidvnc|tests)/rfb/|tests/(data|interop)/|tools/|fuzz/|bench/)' <<<"$files"; then
               tests='rfb' rfb=true
             fi
@@ -78,7 +81,7 @@ jobs:
         run: |
           cmake -B build -G Ninja -DSOLIDVNC_WERROR=ON ${{ matrix.options }}
           targets=$(sed 's/[^|]*/test_&/g; s/|/ /g' <<<"$TESTS")
-          [ "${{ matrix.name }}" != gcc ] || targets="$targets bench_decoders"
+          [ "${{ matrix.name }}" != gcc ] || targets="$targets bench_decoders bench_tls"
           cmake --build build --target $targets
       - name: Test
         run: ctest --test-dir build --output-on-failure -R "^($TESTS)\$"
@@ -94,7 +97,7 @@ jobs:
           name: interop
           packages: >-
             tigervnc-standalone-server tigervnc-tools x11vnc xvfb xterm
-            x11-xserver-utils hsetroot imagemagick
+            x11-xserver-utils hsetroot imagemagick openssl
       - name: Build
         run: |
           cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSOLIDVNC_TESTS=OFF
@@ -129,6 +132,7 @@ jobs:
         run: |
           mkdir -p corpus
           build/fuzz/make_corpus corpus
+          cp fuzz/seeds/* corpus
           build/fuzz/fuzz_session -max_total_time=${{ github.event_name == 'push' && 300 || 60 }} \
             -max_len=65536 -timeout=10 corpus
       - uses: actions/upload-artifact@v7
@@ -183,14 +187,14 @@ jobs:
         if: matrix.target == 'win95'
         run: |
           tool=$(find ~/.local/opt/clang-retro -name check-imports.py | head -n 1)
-          python3 "$tool" build/tests/test_base.exe build/tests/test_rfb.exe build/tools/vncprobe.exe
+          python3 "$tool" build/tests/test_base.exe build/tests/test_tls.exe build/tests/test_rfb.exe build/tools/vncprobe.exe
       - uses: actions/upload-artifact@v7
         with:
           name: retro-${{ matrix.target }}
           path: |
             build/tests/test_*
             build/tools/vncprobe*
-            build/bench/bench_decoders*
+            build/bench/bench_*
             !**/CMakeFiles
           retention-days: 7
 
@@ -220,8 +224,8 @@ jobs:
         shell: bash
         run: |
           chmod -R +x programs
-          for program in programs/tests/test_base* programs/tests/test_rfb*; do "$program"; done
-          programs/bench/bench_decoders* 5
+          for program in programs/tests/test_*; do "$program"; done
+          for program in programs/bench/bench_*; do "$program" 5; done
       - name: Find why a program does not start
         if: failure() && runner.os == 'Windows'
         shell: bash

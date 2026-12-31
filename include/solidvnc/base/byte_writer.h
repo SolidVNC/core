@@ -75,6 +75,11 @@ public:
     /** Get the message. */
     std::span<const std::uint8_t> data() const noexcept { return bytes_; }
 
+    /** Write zeros on a message that has a secret. */
+    void wipe() noexcept {
+        for (volatile std::uint8_t& byte : bytes_) byte = 0;
+    }
+
 private:
     std::vector<std::uint8_t> bytes_;
 };

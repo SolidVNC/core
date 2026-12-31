@@ -28,6 +28,8 @@ else()
   target_include_directories(solidvnc_zlib SYSTEM PUBLIC ${zlib_SOURCE_DIR})
 endif()
 
+include(${CMAKE_CURRENT_LIST_DIR}/mbedtls.cmake)
+
 if(SOLIDVNC_TESTS)
   FetchContent_Declare(doctest
     GIT_REPOSITORY https://github.com/doctest/doctest.git

@@ -51,7 +51,9 @@ struct Arguments {
         "  -m X,Y    move the mouse pointer to this position\n"
         "  -q MS     stop after this time without a change (default 1000)\n"
         "  -t SEC    the maximum time (default 30)\n"
-        "The password comes from the environment variable VNC_PASSWORD.\n",
+        "  -b BITS   the smallest encryption key to accept (default 0: no encryption)\n"
+        "The sign-in uses the environment variables VNC_USER and VNC_PASSWORD.\n"
+        "The program accepts all certificates. Use it for tests only.\n",
         stderr);
     std::exit(2);
 }
@@ -91,6 +93,7 @@ Arguments readArguments(int count, char** values) {
             case 'o': result.picture = value; break;
             case 'r': result.recording = value; break;
             case 'e': result.options.encodings.push_back(encodingNumber(value)); break;
+            case 'b': result.options.minimumKeyBits = std::atoi(value.c_str()); break;
             case 'k': result.type = value; break;
             case 'c': result.clipboard = value; break;
             case 'q': result.quietMilliseconds = std::atoi(value.c_str()); break;
@@ -122,10 +125,18 @@ public:
         return true;
     }
 
+    bool onIdentity(const ServerIdentity& identity) override {
+        std::printf("certificate: %s\nfingerprint: %s\ncatchphrase: %s\n",
+                    identity.subject.c_str(), identity.fingerprint.c_str(),
+                    identity.catchphrase.c_str());
+        return true;
+    }
+
     std::optional<Credentials> onCredentials(const CredentialRequest&) override {
+        const char* user = std::getenv("VNC_USER");
         const char* password = std::getenv("VNC_PASSWORD");
         if (password == nullptr) return std::nullopt;
-        return Credentials{"", password};
+        return Credentials{user != nullptr ? user : "", password};
     }
 
     void onNameChanged(const std::string& name) override {

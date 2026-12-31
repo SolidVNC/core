@@ -57,6 +57,7 @@ class EventLog : public SessionListener {
 public:
     void onStateChanged(SessionState state) override { states.push_back(state); }
     bool onSecurity(const SecurityInfo& info) override;
+    bool onIdentity(const ServerIdentity& identity) override;
     std::optional<Credentials> onCredentials(const CredentialRequest& request) override;
     void onNameChanged(const std::string& name) override { names.push_back(name); }
     void onLayoutChanged(Size size, const std::vector<Monitor>& list) override;
@@ -66,10 +67,14 @@ public:
     void onBell() override { ++bells; }
 
     std::optional<std::string> password;
+    std::string userName;
     bool acceptSecurity = true;
+    bool acceptIdentity = true;
 
     std::vector<SessionState> states;
     std::vector<SecurityInfo> security;
+    std::vector<ServerIdentity> identities;
+    std::vector<bool> requests;  ///< For each request, if it needs a user name.
     std::vector<std::string> names;
     std::vector<Size> sizes;
     std::vector<Monitor> monitors;

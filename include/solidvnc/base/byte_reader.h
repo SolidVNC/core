@@ -23,6 +23,13 @@ public:
     explicit ByteReader(InputStream& source, std::size_t capacity = kDefaultCapacity);
 
     /**
+     * Read from a different stream, for example when the encryption starts.
+     * @param source  The new stream. It must exist longer than the reader.
+     * @throws ProtocolError  The buffer has data from the old stream.
+     */
+    void setSource(InputStream& source);
+
+    /**
      * Get bytes that are together in memory, and go to the next byte.
      * @param count  The number of bytes. It must not be more than capacity().
      * @return A pointer that is correct until the next call on this reader.
@@ -93,7 +100,7 @@ private:
      */
     void fill(std::size_t count);
 
-    InputStream& source_;
+    InputStream* source_;
     std::vector<std::uint8_t> buffer_;
     std::size_t begin_ = 0;
     std::size_t end_ = 0;

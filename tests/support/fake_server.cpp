@@ -38,9 +38,15 @@ bool EventLog::onSecurity(const SecurityInfo& info) {
     return acceptSecurity;
 }
 
-std::optional<Credentials> EventLog::onCredentials(const CredentialRequest&) {
+bool EventLog::onIdentity(const ServerIdentity& identity) {
+    identities.push_back(identity);
+    return acceptIdentity;
+}
+
+std::optional<Credentials> EventLog::onCredentials(const CredentialRequest& request) {
+    requests.push_back(request.needsUserName);
     if (!password) return std::nullopt;
-    return Credentials{"", *password};
+    return Credentials{userName, *password};
 }
 
 void EventLog::onLayoutChanged(Size size, const std::vector<Monitor>& list) {

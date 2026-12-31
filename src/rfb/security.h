@@ -4,41 +4,69 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <vector>
 
-#include "solidvnc/base/byte_reader.h"
+#include "connection.h"
 #include "solidvnc/base/session.h"
-#include "solidvnc/base/stream.h"
+#include "solidvnc/rfb/client_session.h"
 
 namespace solidvnc::rfb {
+
+/** The objects that a security method uses. */
+struct SignIn {
+    Connection& connection;
+    SessionListener& listener;
+    const ClientOptions& options;
+    SecurityInfo security;  ///< The protection that the connection has now.
+};
 
 /** One method to sign in to a VNC server. */
 class SecurityMethod {
 public:
+    /**
+     * Make a method.
+     * @param type  The number of the method in the public list.
+     */
+    explicit SecurityMethod(std::uint32_t type) : type_(type) {}
     virtual ~SecurityMethod() = default;
 
-    /** Get the number of the method in the public list. */
-    virtual std::uint8_t type() const noexcept = 0;
+    /** Get the number of the method. */
+    std::uint32_t type() const noexcept { return type_; }
 
-    /** Get the protection that the method gives. */
-    virtual SecurityInfo info() const = 0;
+    /**
+     * Get the protection that the method gives, or nothing if this is not
+     * known at the start. The method must then call approve() itself.
+     */
+    virtual std::optional<SecurityInfo> info() const = 0;
 
     /** Tell if servers before version 3.8 send a result for this method. */
     virtual bool alwaysHasResult() const noexcept { return true; }
 
     /**
      * Do the messages of the method, up to the SecurityResult message.
-     * @param reader    The data from the server.
-     * @param output    The data to the server.
-     * @param listener  Supplies the credentials.
+     * @param session  The objects of the session.
      */
-    virtual void signIn(ByteReader& reader, OutputStream& output, SessionListener& listener) = 0;
+    virtual void signIn(SignIn& session) = 0;
+
+private:
+    std::uint32_t type_;
 };
 
+using SecurityMethods = std::vector<std::unique_ptr<SecurityMethod>>;
+
 /** Make the methods that the client can use, with the preferred one first. */
-std::vector<std::unique_ptr<SecurityMethod>> makeSecurityMethods();
+SecurityMethods makeSecurityMethods();
+
+/**
+ * Ask the listener if the protection is sufficient.
+ * @param session  The objects of the session, with the current protection.
+ * @throws EncryptionError  The key is smaller than the options permit.
+ * @throws CancelledError   The user did not accept the protection.
+ */
+void approve(const SignIn& session);
 
 /**
  * Calculate the answer to the challenge of the old VNC password method.

@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-SolidVNC-Commercial
 #include <doctest/doctest.h>
 
+#include <future>
 #include <string>
 #include <string_view>
 
 #include "des.h"
 #include "fake_server.h"
+#include "pipe.h"
 #include "security.h"
+#include "solidvnc/tls/tls_stream.h"
 
 using namespace solidvnc;
 using namespace solidvnc::test;
@@ -21,6 +24,52 @@ namespace {
  */
 std::string written(const Played& played, std::size_t start, std::size_t length) {
     return std::string(played.written.begin(), played.written.end()).substr(start, length);
+}
+
+/**
+ * Operate a session with a server that uses VeNCrypt with a certificate.
+ * @param subtypes  The subtypes that the server offers.
+ * @param inside    The server data that goes through the encryption.
+ * @param log       Receives the events.
+ * @param options   The client settings.
+ * @return The result, and the data that the client wrote in the encryption.
+ */
+Played playEncrypted(const std::vector<std::uint32_t>& subtypes, const ByteWriter& inside,
+                     SessionListener& log, rfb::ClientOptions options = {}) {
+    static const tls::Credentials credentials = tls::Credentials::generate("test-server");
+    auto [clientEnd, serverEnd] = makePipe();
+    auto server = std::async(std::launch::async, [&, stream = serverEnd.get()] {
+        std::vector<std::uint8_t> written;
+        try {
+            ByteWriter start;
+            start.text("RFB 003.008\n").u8(2).u8(19).u8(2).u8(0).u8(2).u8(0);
+            start.u8(static_cast<std::uint8_t>(subtypes.size()));
+            for (const std::uint32_t number : subtypes) start.u32(number);
+            stream->write(start.data());
+            // The version, the method, the VeNCrypt version and the subtype.
+            std::array<std::uint8_t, 12 + 1 + 2 + 4> answer{};
+            ByteReader(*stream, 64).read(answer);
+            stream->write(ByteWriter().u8(1).data());
+            auto secure = tls::TlsStream::accept(*stream, credentials);
+            secure->write(inside.data());
+            std::array<std::uint8_t, 1024> buffer;
+            while (const std::size_t count = secure->readSome(buffer)) {
+                written.insert(written.end(), buffer.begin(), buffer.begin() + count);
+                // The session is complete when the client asks for a picture.
+                if (written.size() > 80) stream->shutdown();
+            }
+        } catch (const Error&) {
+            // The client stopped the connection. The test examines its result.
+        }
+        return written;
+    });
+    Played played;
+    {
+        rfb::ClientSession session(std::move(clientEnd), log, std::move(options));
+        played.result = session.run();
+    }
+    played.written = server.get();
+    return played;
 }
 
 }  // namespace
@@ -140,5 +189,96 @@ TEST_CASE("The VNC password goes to the server as a DES answer") {
         const Played played = playScript(server.data(), log);
         CHECK(played.result.reason == EndReason::Cancelled);
         CHECK(played.written.size() == 12);
+    }
+}
+
+TEST_CASE("The client uses VeNCrypt with a certificate") {
+    ServerScript inside;
+    EventLog log;
+    log.password = "secret";
+    log.userName = "user";
+
+    SUBCASE("User name and password") {
+        inside.u32(0);
+        inside.init({8, 8}, "name");
+        rfb::ClientOptions options;
+        options.minimumKeyBits = 256;
+        const Played played = playEncrypted({258, 262}, inside, log, options);
+        CHECK_MESSAGE(played.result.reason == EndReason::ServerClosed, played.result.message);
+        CHECK(log.names == std::vector<std::string>{"name"});
+        CHECK(written(played, 0, 18) == std::string("\0\0\0\4\0\0\0\6usersecret", 18));
+        REQUIRE(log.security.size() == 1);
+        CHECK(log.security[0].name.substr(0, 17) == "TLS 1.3, 256-bit ");
+        CHECK(log.security[0].encryptionBits == 256);
+        CHECK(log.security[0].identified);
+        REQUIRE(log.identities.size() == 1);
+        CHECK(log.identities[0].subject == "test-server");
+        CHECK(log.requests == std::vector<bool>{true});
+    }
+    SUBCASE("VNC password") {
+        inside.pad(16).u32(0);
+        inside.init({8, 8}, "name");
+        const Played played = playEncrypted({261}, inside, log);
+        CHECK_MESSAGE(played.result.reason == EndReason::ServerClosed, played.result.message);
+        CHECK(log.names == std::vector<std::string>{"name"});
+        CHECK(log.requests == std::vector<bool>{false});
+    }
+    SUBCASE("The user does not accept the identity") {
+        log.acceptIdentity = false;
+        const Played played = playEncrypted({262}, inside, log);
+        CHECK(played.result.reason == EndReason::Cancelled);
+        CHECK(log.requests.empty());
+        CHECK(played.written.empty());
+    }
+}
+
+TEST_CASE("The client refuses servers that do not have the necessary encryption") {
+    EventLog log;
+    log.password = "secret";
+    rfb::ClientOptions options;
+    options.minimumKeyBits = 256;
+    ServerScript server;
+    server.text("RFB 003.008\n");
+    SUBCASE("Only the old methods") {
+        server.u8(2).u8(1).u8(2);
+        const Played played = playScript(server.data(), log, options);
+        CHECK(played.result.reason == EndReason::EncryptionFailed);
+        CHECK(played.written.size() == 12);
+    }
+    SUBCASE("Only methods without a certificate") {
+        server.u8(1).u8(19).u8(0).u8(2).u8(0).u8(2).u32(257).u32(258);
+        CHECK(playScript(server.data(), log, options).result.reason == EndReason::Unsupported);
+    }
+    CHECK(log.requests.empty());
+}
+
+TEST_CASE("The client refuses data that comes before the encryption") {
+    EventLog log;
+    ServerScript server;
+    server.text("RFB 003.008\n").u8(1).u8(19).u8(0).u8(2).u8(0).u8(1).u32(262).u8(1);
+    server.u32(0);
+    CHECK(playScript(server.data(), log).result.reason == EndReason::ProtocolError);
+}
+
+TEST_CASE("The client reports a server that refuses VeNCrypt") {
+    EventLog log;
+    ServerScript server;
+    server.text("RFB 003.008\n").u8(1).u8(19);
+    const auto reason = [&] { return playScript(server.data(), log).result.reason; };
+    SUBCASE("Old version") {
+        server.u8(0).u8(1);
+        CHECK(reason() == EndReason::Unsupported);
+    }
+    SUBCASE("Version not accepted") {
+        server.u8(0).u8(2).u8(1);
+        CHECK(reason() == EndReason::EncryptionFailed);
+    }
+    SUBCASE("Subtype not accepted") {
+        server.u8(0).u8(2).u8(0).u8(1).u32(262).u8(0);
+        CHECK(reason() == EndReason::EncryptionFailed);
+    }
+    SUBCASE("Not a TLS server") {
+        server.u8(0).u8(2).u8(0).u8(1).u32(262).u8(1);
+        CHECK(reason() == EndReason::EncryptionFailed);
     }
 }

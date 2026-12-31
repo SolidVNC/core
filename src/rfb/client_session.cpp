@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <stdexcept>
 
+#include "connection.h"
 #include "decoder.h"
 #include "pixels.h"
 #include "security.h"
@@ -74,9 +75,9 @@ std::vector<std::unique_ptr<Decoder>> selectDecoders(const std::vector<std::int3
 ClientSession::ClientSession(std::unique_ptr<Stream> stream, SessionListener& listener,
                              ClientOptions options)
     : Session(listener),
-      stream_(std::move(stream)),
+      connection_(std::make_unique<Connection>(std::move(stream))),
+      reader_(connection_->reader()),
       options_(std::move(options)),
-      reader_(*stream_),
       security_(makeSecurityMethods()),
       decoders_(selectDecoders(options_.encodings)) {}
 
@@ -87,9 +88,10 @@ Feature ClientSession::features() const noexcept {
 }
 
 void ClientSession::send(const ByteWriter& message) {
-    const std::scoped_lock lock(sendMutex_);
-    stream_->write(message.data());
+    connection_->send(message);
 }
+
+void ClientSession::interrupt() noexcept { connection_->shutdown(); }
 
 // --- Handshake ---
 
@@ -141,20 +143,28 @@ SecurityMethod& ClientSession::selectSecurity() {
         const std::uint8_t* types = reader_.take(count);
         offered.assign(types, types + count);
     }
+    bool tooWeak = false;
     for (const auto& method : security_) {
         if (std::find(offered.begin(), offered.end(), method->type()) == offered.end()) continue;
-        return *method;
+        const std::optional<SecurityInfo> info = method->info();
+        if (!info || info->encryptionBits >= options_.minimumKeyBits) return *method;
+        tooWeak = true;
     }
+    if (tooWeak) throw EncryptionError("The server does not have the encryption that you require.");
     throw UnsupportedError("The server has no security method that this client knows.");
 }
 
 void ClientSession::authenticate() {
     SecurityMethod& method = selectSecurity();
-    if (!listener().onSecurity(method.info())) {
-        throw CancelledError("The user did not accept the security of the connection.");
+    SignIn session{*connection_, listener(), options_, {}};
+    if (const std::optional<SecurityInfo> info = method.info()) {
+        session.security = *info;
+        approve(session);
     }
-    if (version_ != Version::V3_3) send(ByteWriter().u8(method.type()));
-    method.signIn(reader_, *stream_, listener());
+    if (version_ != Version::V3_3) {
+        send(ByteWriter().u8(static_cast<std::uint8_t>(method.type())));
+    }
+    method.signIn(session);
     if (version_ == Version::V3_8 || method.alwaysHasResult()) readSecurityResult();
 }
 

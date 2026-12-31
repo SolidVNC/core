@@ -11,6 +11,7 @@
 
 #include "solidvnc/base/error.h"
 #include "solidvnc/base/framebuffer.h"
+#include "solidvnc/base/identity.h"
 
 namespace solidvnc {
 
@@ -47,6 +48,7 @@ struct SecurityInfo {
     std::string name;            ///< The name of the method, for a person.
     int encryptionBits = 0;      ///< The key size, or 0 if the data is not encrypted.
     bool weakPassword = false;   ///< The method does not protect the password well.
+    bool identified = false;     ///< The server has an identity that the user can examine.
 };
 
 /** The data that a server wants for the sign-in. */
@@ -112,6 +114,18 @@ public:
     virtual bool onSecurity(const SecurityInfo& info) {
         static_cast<void>(info);
         return true;
+    }
+
+    /**
+     * The server showed its identity. This call comes after onSecurity() and
+     * before the client sends a password. Compare the identity with the list
+     * of known servers, or ask the user.
+     * @param identity  The identity.
+     * @return False to stop. This is the result if a listener does not have the function.
+     */
+    virtual bool onIdentity(const ServerIdentity& identity) {
+        static_cast<void>(identity);
+        return false;
     }
 
     /**

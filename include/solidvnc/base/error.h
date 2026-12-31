@@ -16,6 +16,7 @@ enum class EndReason {
     Refused,               ///< The server refused the connection before the sign-in.
     Cancelled,             ///< The local user gave no credentials.
     Unsupported,           ///< The two computers have no common method.
+    EncryptionFailed,      ///< The two computers could not make a secure connection.
     LimitExceeded,         ///< The server asked for more than the limits permit.
     InternalError,         ///< The local computer had a failure.
 };
@@ -59,6 +60,7 @@ using AuthenticationError = ErrorOf<EndReason::AuthenticationFailed>;
 using RefusedError = ErrorOf<EndReason::Refused>;
 using CancelledError = ErrorOf<EndReason::Cancelled>;
 using UnsupportedError = ErrorOf<EndReason::Unsupported>;
+using EncryptionError = ErrorOf<EndReason::EncryptionFailed>;
 using LimitError = ErrorOf<EndReason::LimitExceeded>;
 
 }  // namespace solidvnc

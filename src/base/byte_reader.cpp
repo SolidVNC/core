@@ -9,7 +9,13 @@
 namespace solidvnc {
 
 ByteReader::ByteReader(InputStream& source, std::size_t capacity)
-    : source_(source), buffer_(capacity) {}
+    : source_(&source), buffer_(capacity) {}
+
+void ByteReader::setSource(InputStream& source) {
+    // Data that came before the encryption can be from an attacker.
+    if (buffered() != 0) throw ProtocolError("The server sent data before the encryption started.");
+    source_ = &source;
+}
 
 void ByteReader::fill(std::size_t count) {
     if (count > buffer_.size()) throw std::length_error("ByteReader: the request is too large");
@@ -22,7 +28,7 @@ void ByteReader::fill(std::size_t count) {
         begin_ = 0;
     }
     while (end_ - begin_ < count) {
-        const std::size_t got = source_.readSome(std::span(buffer_).subspan(end_));
+        const std::size_t got = source_->readSome(std::span(buffer_).subspan(end_));
         if (got == 0) throw ServerClosedError("The data stream ended too early.");
         end_ += got;
     }
@@ -40,7 +46,7 @@ void ByteReader::read(std::span<std::uint8_t> out) {
     out = out.subspan(ready);
     // Put large blocks directly in the destination. This prevents one copy.
     while (out.size() >= buffer_.size() / 4) {
-        const std::size_t got = source_.readSome(out);
+        const std::size_t got = source_->readSome(out);
         if (got == 0) throw ServerClosedError("The data stream ended too early.");
         out = out.subspan(got);
     }

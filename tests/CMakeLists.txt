@@ -17,3 +17,7 @@ endfunction()
 solidvnc_test(base base/test_base.cpp base/test_session.cpp base/test_tcp.cpp)
 solidvnc_test(rfb rfb/test_decoders.cpp rfb/test_handshake.cpp rfb/test_messages.cpp
   rfb/test_recordings.cpp)
+
+solidvnc_test(tls tls/test_tls.cpp)
+target_include_directories(test_tls PRIVATE ${PROJECT_SOURCE_DIR}/src/tls)
+target_link_libraries(test_tls PRIVATE solidvnc_mbedtls)

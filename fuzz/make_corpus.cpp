@@ -62,6 +62,10 @@ int main(int count, char** values) {
     password.text("RFB 003.008\n").u8(1).u8(2).pad(16).u32(0);
     password.init(kSize);
     save("password", password);
+    // fuzz/seeds has the same subtypes with the TLS messages of a real server.
+    ServerScript encrypted;
+    encrypted.text("RFB 003.008\n").u8(1).u8(19).u8(0).u8(2).u8(0).u8(2).u32(257).u32(262).u8(1);
+    save("vencrypt", encrypted);
     ServerScript old;
     old.text("RFB 003.003\n").u32(1);
     old.init(kSize);

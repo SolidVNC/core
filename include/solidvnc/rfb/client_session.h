@@ -13,6 +13,7 @@
 
 namespace solidvnc::rfb {
 
+class Connection;
 class Decoder;
 class SecurityMethod;
 
@@ -26,6 +27,19 @@ struct ClientOptions {
      * all of the encodings in the default sequence.
      */
     std::vector<std::int32_t> encodings;
+
+    /**
+     * The smallest encryption key to accept, in bits. 0 also permits
+     * connections without encryption. 256 is the setting "Require 256-bit
+     * encryption".
+     */
+    int minimumKeyBits = 0;
+
+    /**
+     * Tell if the server must have a certificate. This is necessary for
+     * safe encryption, thus each limit for the key also asks for it.
+     */
+    bool requireIdentity() const noexcept { return minimumKeyBits > 0; }
 
     /** The maximum number of pixels of the remote picture. */
     std::uint64_t maxPixels = 64ULL * 1024 * 1024;
@@ -53,7 +67,7 @@ public:
 protected:
     void open() override;
     void step() override;
-    void interrupt() noexcept override { stream_->shutdown(); }
+    void interrupt() noexcept override;
     void doSendKey(std::uint32_t keysym, bool down) override;
     void doSendPointer(Point position, std::uint8_t buttons) override;
     void doSendClipboard(std::string_view text) override;
@@ -127,10 +141,9 @@ private:
      */
     void send(const ByteWriter& message);
 
-    std::unique_ptr<Stream> stream_;
+    std::unique_ptr<Connection> connection_;
+    ByteReader& reader_;
     ClientOptions options_;
-    ByteReader reader_;
-    std::mutex sendMutex_;
     Version version_ = Version::V3_8;
     std::vector<std::unique_ptr<SecurityMethod>> security_;
     std::vector<std::unique_ptr<Decoder>> decoders_;

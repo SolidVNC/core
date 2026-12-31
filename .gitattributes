@@ -1,1 +1,2 @@
 *.rec binary
+fuzz/seeds/* binary

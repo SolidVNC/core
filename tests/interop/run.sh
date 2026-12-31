@@ -12,7 +12,7 @@
 # same as the picture of the X server. With RECORDINGS, the script does not
 # compare. It makes small recordings and their list for test_recordings.cpp.
 # Needs Xvnc (TigerVNC), x11vnc, Xvfb,
-# xterm, xsetroot, hsetroot and ImageMagick.
+# xterm, xsetroot, hsetroot, openssl and ImageMagick.
 set -euo pipefail
 probe=$(realpath "${1:?usage: run.sh VNCPROBE [RECORDINGS]}")
 recordings=${2:-}
@@ -99,13 +99,21 @@ check() {
   # A TigerVNC server draws the pointer in the picture until the client moves
   # it to a new position.
   row=$((row + 1))
+  echo "The program failed." >"$work/difference"
   if "$probe" -q 400 -m "300,$row" -o "$work/client.ppm" "$@" "$address" >"$work/log" 2>&1 &&
     import -window root "$work/server.ppm" &&
-    [ "$(compare -metric AE "$work/client.ppm" "$work/server.ppm" null: 2>&1 | cut -d' ' -f1)" = 0 ]; then
+    { compare -metric AE "$work/client.ppm" "$work/server.ppm" "$work/compare.png" \
+      >"$work/difference" 2>&1 || true; } &&
+    [ "$(cut -d' ' -f1 "$work/difference")" = 0 ]; then
     echo "ok      $name"
   else
-    echo "FAILED  $name"
+    echo "FAILED  $name, different pixels: $(cat "$work/difference")"
     cat "$work/log"
+    # The area that is different helps to find the cause.
+    [ ! -f "$work/compare.png" ] || compare -metric AE "$work/client.ppm" "$work/server.ppm" \
+      -compose src "$work/compare.png" 2>/dev/null || true
+    [ ! -f "$work/compare.png" ] || convert "$work/compare.png" -fill black +opaque '#f10009cd' \
+      -format 'area: %@\n' info: 2>/dev/null || true
     failed=1
   fi
 }
@@ -136,6 +144,52 @@ else
   echo "ok      tigervnc-wrong-password ($(tail -n 1 "$work/log"))"
 fi
 [ -n "$recordings" ] || DISPLAY=:72 check tigervnc-resize 127.0.0.1::5972 -s 400x300
+
+# TigerVNC with VeNCrypt. The recordings have no encrypted sessions, because
+# the keys are different each time.
+if [ -z "$recordings" ]; then
+  openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj /CN=interop \
+    -keyout "$work/key.pem" -out "$work/cert.pem" 2>/dev/null
+  fingerprint=$(openssl x509 -in "$work/cert.pem" -noout -fingerprint -sha256 | cut -d= -f2)
+
+  # Test one security type. The third argument is a text that must be in the
+  # output of vncprobe.
+  #   $1     the display number
+  #   $2     the security types of the server
+  #   $3     the necessary text
+  #   $4     the GnuTLS priorities of the server
+  #   $5...  more options for vncprobe
+  check_tls() {
+    local display=$1 types=$2 text=$3 priority=$4
+    shift 4
+    Xvnc ":$display" -geometry 200x150 -depth 24 -SecurityTypes "$types" \
+      -rfbport "59$display" -PasswordFile "$work/passwd" -localhost \
+      -GnuTLSPriority "$priority" -X509Cert "$work/cert.pem" -X509Key "$work/key.pem" \
+      >"$work/xvnc$display.log" 2>&1 &
+    pids+=($!)
+    wait_display ":$display"
+    DISPLAY=:$display xsetroot -solid '#30c060'
+    DISPLAY=:$display check "tigervnc-$types-$display" "127.0.0.1::59$display" "$@"
+    if ! grep -qF -- "$text" "$work/log"; then
+      echo "FAILED  tigervnc-$types-$display does not have: $text"
+      cat "$work/log"
+      failed=1
+    fi
+  }
+  check_tls 74 X509Vnc "security: TLS 1.3, 256-bit" NORMAL -b 256
+  check_tls 75 X509None "fingerprint: $fingerprint" NORMAL:-VERS-TLS1.3 -b 256
+  check_tls 76 TLSVnc "security: TLS 1.2, 256-bit AES" NORMAL
+  check_tls 77 TLSNone "security: TLS 1.2, 256-bit AES" NORMAL
+  check_tls 78 X509Vnc "128-bit AES" NORMAL:-AES-256-GCM:-CHACHA20-POLY1305
+  for port in 5972 5976 5978; do
+    if "$probe" -b 256 "127.0.0.1::$port" >"$work/log" 2>&1; then
+      echo "FAILED  require-256-bit-$port"
+      failed=1
+    else
+      echo "ok      require-256-bit-$port ($(tail -n 1 "$work/log"))"
+    fi
+  done
+fi
 
 # x11vnc uses LibVNCServer, which has its own encoders.
 Xvfb :73 -screen 0 ${size}x24 >"$work/xvfb.log" 2>&1 &

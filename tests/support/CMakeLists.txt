@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-SolidVNC-Commercial
-add_library(solidvnc_test_support STATIC encoders.cpp fake_server.cpp screens.cpp)
+add_library(solidvnc_test_support STATIC encoders.cpp fake_server.cpp pipe.cpp screens.cpp)
 target_include_directories(solidvnc_test_support PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
   ${PROJECT_SOURCE_DIR}/src/rfb)
-target_link_libraries(solidvnc_test_support PUBLIC solidvnc::rfb PRIVATE solidvnc_zlib)
+target_link_libraries(solidvnc_test_support PUBLIC solidvnc::rfb solidvnc::tls PRIVATE solidvnc_zlib)
 solidvnc_options(solidvnc_test_support)

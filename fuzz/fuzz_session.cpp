@@ -15,6 +15,8 @@ namespace {
 /** Reads all of the values that a viewer uses. */
 class Viewer final : public SessionListener {
 public:
+    bool onIdentity(const ServerIdentity&) override { return true; }
+
     std::optional<Credentials> onCredentials(const CredentialRequest&) override {
         return Credentials{"user", "password"};
     }
