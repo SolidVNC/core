@@ -350,10 +350,17 @@ jobs:
             -DSOLIDVNC_TESTS=OFF -DSOLIDVNC_TOOLS=OFF ${{ matrix.options }}
           cmake --build build --config Release --parallel
 
-  # One result for the branch rules. A job that did not run is not a failure.
+  # One result for the branch rules. A job that was not necessary is not a
+  # failure. The step shows each result, because GitHub can stop a job that
+  # found no free computer.
   result:
     if: always()
     needs: [changes, linux, interop, interop-rdp, fuzz, retro, retro-test, native, mobile]
     runs-on: ubuntu-24.04
     steps:
-      - run: ${{ !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+      - name: Examine the results
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
+          jq -e 'all(.[]; .result == "success" or .result == "skipped")' <<<"$NEEDS"
