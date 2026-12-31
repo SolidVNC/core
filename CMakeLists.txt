@@ -26,6 +26,7 @@ include(cmake/targets.cmake)
 solidvnc_library(base
   src/base/byte_reader.cpp
   src/base/endpoint.cpp
+  src/base/files.cpp
   src/base/framebuffer.cpp
   src/base/identity.cpp
   src/base/recording.cpp
@@ -33,10 +34,16 @@ solidvnc_library(base
   src/base/socket.cpp
   src/base/tcp_listener.cpp
   src/base/tcp_stream.cpp
-  src/base/text.cpp)
+  src/base/text.cpp
+  src/base/unicode.cpp)
 target_link_libraries(solidvnc_base PUBLIC Threads::Threads)
 if(WIN32)
   target_link_libraries(solidvnc_base PRIVATE wsock32)
+  # Windows 95 has no Unicode functions. All other systems use them.
+  if(NOT CLANG_RETRO_TARGET STREQUAL "win95")
+    set_source_files_properties(src/base/files.cpp PROPERTIES
+      COMPILE_DEFINITIONS "UNICODE;_UNICODE")
+  endif()
 endif()
 
 solidvnc_library(tls

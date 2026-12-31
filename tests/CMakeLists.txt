@@ -14,7 +14,7 @@ function(solidvnc_test name)
   add_test(NAME ${name} COMMAND test_${name})
 endfunction()
 
-solidvnc_test(base base/test_base.cpp base/test_session.cpp base/test_tcp.cpp)
+solidvnc_test(base base/test_base.cpp base/test_files.cpp base/test_session.cpp base/test_tcp.cpp)
 solidvnc_test(rfb rfb/test_decoders.cpp rfb/test_encoders.cpp rfb/test_handshake.cpp
   rfb/test_messages.cpp rfb/test_recordings.cpp rfb/test_server.cpp)
 
