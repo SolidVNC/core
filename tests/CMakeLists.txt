@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-SolidVNC-Commercial
+
+# Add one test program for one library.
+#
+# Parameters:
+#   name  The name of the library.
+#   ARGN  The source files.
+function(solidvnc_test name)
+  add_executable(test_${name} main.cpp ${ARGN})
+  target_link_libraries(test_${name} PRIVATE solidvnc_test_support solidvnc_doctest)
+  target_compile_definitions(test_${name} PRIVATE
+    TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
+  solidvnc_options(test_${name})
+  add_test(NAME ${name} COMMAND test_${name})
+endfunction()
+
+solidvnc_test(base base/test_base.cpp base/test_session.cpp base/test_tcp.cpp)
+solidvnc_test(rfb rfb/test_decoders.cpp rfb/test_handshake.cpp rfb/test_messages.cpp
+  rfb/test_recordings.cpp)

@@ -1,0 +1,278 @@
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-SolidVNC-Commercial
+#
+# A pull request builds and tests only the libraries that changed. A merge
+# to main builds and tests everything. Refer to docs/testing.md.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  FETCHCONTENT_BASE_DIR: ${{ github.workspace }}/.deps
+  CCACHE_DIR: ${{ github.workspace }}/.ccache
+  CCACHE_MAXSIZE: 200M
+
+jobs:
+  # Find the libraries that the change has an effect on.
+  changes:
+    runs-on: ubuntu-24.04
+    outputs:
+      tests: ${{ steps.find.outputs.tests }}
+      rfb: ${{ steps.find.outputs.rfb }}
+      all: ${{ steps.find.outputs.all }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: find
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          tests='' rfb=false all=false
+          if [ -z "$BASE" ]; then
+            tests='base|rfb' rfb=true all=true
+          else
+            files=$(git diff --name-only "$BASE...HEAD")
+            echo "$files"
+            # base is a part of rfb, and the build files are a part of both.
+            if grep -qE '^(CMakeLists.txt|cmake/|\.github/|(src|include/solidvnc|tests)/base/|tests/(support/|CMakeLists|main))' <<<"$files"; then
+              tests='base|rfb' rfb=true all=true
+            elif grep -qE '^((src|include/solidvnc|tests)/rfb/|tests/(data|interop)/|tools/|fuzz/|bench/)' <<<"$files"; then
+              tests='rfb' rfb=true
+            fi
+          fi
+          { echo "tests=$tests"; echo "rfb=$rfb"; echo "all=$all"; } | tee -a "$GITHUB_OUTPUT"
+
+  linux:
+    needs: changes
+    if: needs.changes.outputs.tests != ''
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: gcc, cc: gcc, cxx: g++, options: -DCMAKE_BUILD_TYPE=Release -DSOLIDVNC_BENCH=ON }
+          - { name: clang-asan, cc: clang, cxx: clang++, options: '-DCMAKE_BUILD_TYPE=RelWithDebInfo -DSOLIDVNC_SANITIZE=address,undefined' }
+          - { name: clang-tsan, cc: clang, cxx: clang++, options: -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSOLIDVNC_SANITIZE=thread }
+    name: linux (${{ matrix.name }})
+    env:
+      CC: ${{ matrix.cc }}
+      CXX: ${{ matrix.cxx }}
+      TESTS: ${{ needs.changes.outputs.tests }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/prepare
+        with:
+          name: linux-${{ matrix.name }}
+      - name: Build
+        run: |
+          cmake -B build -G Ninja -DSOLIDVNC_WERROR=ON ${{ matrix.options }}
+          targets=$(sed 's/[^|]*/test_&/g; s/|/ /g' <<<"$TESTS")
+          [ "${{ matrix.name }}" != gcc ] || targets="$targets bench_decoders"
+          cmake --build build --target $targets
+      - name: Test
+        run: ctest --test-dir build --output-on-failure -R "^($TESTS)\$"
+
+  interop:
+    needs: changes
+    if: needs.changes.outputs.rfb == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/prepare
+        with:
+          name: interop
+          packages: >-
+            tigervnc-standalone-server tigervnc-tools x11vnc xvfb xterm
+            x11-xserver-utils hsetroot imagemagick
+      - name: Build
+        run: |
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSOLIDVNC_TESTS=OFF
+          cmake --build build
+      - name: Test with TigerVNC and x11vnc
+        run: tests/interop/run.sh build/tools/vncprobe
+
+  fuzz:
+    needs: changes
+    if: needs.changes.outputs.rfb == 'true'
+    runs-on: ubuntu-24.04
+    env:
+      CC: clang
+      CXX: clang++
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/prepare
+        with:
+          name: fuzz
+      - name: Build
+        run: |
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSOLIDVNC_FUZZ=ON \
+            -DSOLIDVNC_SANITIZE=address,undefined -DSOLIDVNC_TESTS=OFF -DSOLIDVNC_TOOLS=OFF
+          cmake --build build
+      # The inputs that the fuzzer found help the next run.
+      - uses: actions/cache@v6
+        with:
+          path: corpus
+          key: corpus-${{ github.sha }}
+          restore-keys: corpus-
+      - name: Fuzz
+        run: |
+          mkdir -p corpus
+          build/fuzz/make_corpus corpus
+          build/fuzz/fuzz_session -max_total_time=${{ github.event_name == 'push' && 300 || 60 }} \
+            -max_len=65536 -timeout=10 corpus
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: fuzz-failure
+          path: crash-*
+          if-no-files-found: ignore
+
+  # Windows 95 to 11 and macOS, with the clang-retro compiler.
+  retro:
+    needs: changes
+    if: needs.changes.outputs.all == 'true'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: win95, sysroot: win9x-msvcrt }
+          - { target: winxp, sysroot: win2k-xp }
+          - { target: win10-x64, sysroot: win-vista-x64 }
+          - { target: macos11, sysroot: macos11 }
+    name: clang-retro (${{ matrix.target }})
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/prepare
+        with:
+          name: retro-${{ matrix.target }}
+      # The key changes when clang-retro has a new nightly release.
+      - name: Find the clang-retro release
+        id: release
+        run: |
+          curl -fsSL --retry 3 -o sums \
+            https://github.com/clang-retro/toolchain/releases/download/nightly/SHA256SUMS
+          echo "key=$(sha256sum sums | cut -c1-16)" >>"$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        id: toolchain
+        with:
+          path: ~/.local/opt/clang-retro
+          key: clang-retro-${{ matrix.sysroot }}-${{ steps.release.outputs.key }}
+      - name: Install clang-retro
+        if: steps.toolchain.outputs.cache-hit != 'true'
+        run: curl -fsSL --retry 3 https://clang-retro.github.io/install.sh | sh -s -- ${{ matrix.sysroot }}
+      - name: Build
+        run: |
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_TOOLCHAIN_FILE=cmake/clang-retro.cmake \
+            -DCLANG_RETRO_TARGET=${{ matrix.target }} -DSOLIDVNC_BENCH=ON
+          cmake --build build
+      - name: Examine the imports for Windows 95
+        if: matrix.target == 'win95'
+        run: |
+          tool=$(find ~/.local/opt/clang-retro -name check-imports.py | head -n 1)
+          python3 "$tool" build/tests/test_base.exe build/tests/test_rfb.exe build/tools/vncprobe.exe
+      - uses: actions/upload-artifact@v7
+        with:
+          name: retro-${{ matrix.target }}
+          path: |
+            build/tests/test_*
+            build/tools/vncprobe*
+            build/bench/bench_decoders*
+            !**/CMakeFiles
+          retention-days: 7
+
+  # Operate the clang-retro programs on current systems.
+  retro-test:
+    needs: retro
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: win95, os: windows-latest }
+          - { target: winxp, os: windows-latest }
+          - { target: win10-x64, os: windows-latest }
+          - { target: macos11, os: macos-latest }
+    name: run ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    env:
+      SOLIDVNC_TEST_DATA: ${{ github.workspace }}/tests/data
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: retro-${{ matrix.target }}
+          path: programs
+      - name: Test
+        shell: bash
+        run: |
+          chmod -R +x programs
+          for program in programs/tests/test_base* programs/tests/test_rfb*; do "$program"; done
+          programs/bench/bench_decoders* 5
+
+  native:
+    needs: changes
+    if: needs.changes.outputs.all == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/prepare
+        with:
+          name: native-${{ matrix.os }}
+      - name: Build
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Release -DSOLIDVNC_WERROR=ON -DSOLIDVNC_BENCH=ON
+          cmake --build build --config Release --parallel
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure
+
+  mobile:
+    needs: changes
+    if: needs.changes.outputs.all == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: iPhone
+            os: macos-latest
+            options: -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0
+          - name: Android arm64
+            os: ubuntu-24.04
+            options: >-
+              -DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK_LATEST_HOME/build/cmake/android.toolchain.cmake
+              -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/prepare
+        with:
+          name: mobile-${{ matrix.os }}
+      - name: Build the libraries
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Release -DSOLIDVNC_WERROR=ON \
+            -DSOLIDVNC_TESTS=OFF -DSOLIDVNC_TOOLS=OFF ${{ matrix.options }}
+          cmake --build build --config Release --parallel
+
+  # One result for the branch rules. A job that did not run is not a failure.
+  result:
+    if: always()
+    needs: [changes, linux, interop, fuzz, retro, retro-test, native, mobile]
+    runs-on: ubuntu-24.04
+    steps:
+      - run: ${{ !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}

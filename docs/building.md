@@ -1,0 +1,72 @@
+# Build SolidVNC core
+
+## What you must have
+
+- CMake 3.24 or later, and Ninja or a different build tool
+- A compiler for C++20: clang 16, GCC 12, Visual Studio 2022, or later
+- Git. CMake uses it to get the [dependencies](dependencies.md).
+
+## Build and test
+
+```sh
+cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+ctest --test-dir build --output-on-failure
+```
+
+## Options
+
+| Option | Default | Function |
+| --- | --- | --- |
+| `SOLIDVNC_TESTS` | on | Build the tests |
+| `SOLIDVNC_TOOLS` | on | Build `vncprobe`, the test client |
+| `SOLIDVNC_BENCH` | off | Build the benchmarks |
+| `SOLIDVNC_FUZZ` | off | Build the fuzz test. This option needs clang. |
+| `SOLIDVNC_SANITIZE` | empty | Compile with sanitizers, for example `address,undefined` |
+| `SOLIDVNC_WERROR` | off | Stop when the compiler gives a warning |
+| `SOLIDVNC_SYSTEM_ZLIB` | off | Use the zlib of the system |
+
+The tests and the tools are off when a different project includes this one.
+
+## Build for old Windows and macOS with clang-retro
+
+1. Install [clang-retro](https://clang-retro.github.io/) with the sysroot
+   of the system. This example is for Windows 95, 98 and ME:
+
+   ```sh
+   curl -fsSL https://clang-retro.github.io/install.sh | sh -s -- win9x-msvcrt
+   ```
+
+2. Build with the toolchain file:
+
+   ```sh
+   cmake -B build-win95 -G Ninja -DCMAKE_BUILD_TYPE=Release \
+     -DCMAKE_TOOLCHAIN_FILE=cmake/clang-retro.cmake -DCLANG_RETRO_TARGET=win95
+   cmake --build build-win95
+   ```
+
+CI uses the targets `win95`, `winxp`, `win10-x64` and `macos11`. The program
+for Windows 95 needs `msvcrt.dll`. The first versions of Windows 95 do not
+have this file.
+
+## Build for iPhone and Android
+
+Build only the libraries:
+
+```sh
+cmake -B build-ios -G Ninja -DCMAKE_SYSTEM_NAME=iOS \
+  -DSOLIDVNC_TESTS=OFF -DSOLIDVNC_TOOLS=OFF
+cmake -B build-android -G Ninja \
+  -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
+  -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 \
+  -DSOLIDVNC_TESTS=OFF -DSOLIDVNC_TOOLS=OFF
+```
+
+## Use the library
+
+Add this repository to your CMake project, then link with `solidvnc::rfb`:
+
+```cmake
+add_subdirectory(core)
+target_link_libraries(my_viewer PRIVATE solidvnc::rfb)
+```

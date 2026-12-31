@@ -1,0 +1,83 @@
+# Test SolidVNC core
+
+## Unit tests
+
+There is one test program for each library: `test_base` and `test_rfb`.
+Refer to [Build](building.md).
+
+`tests/support` has a simple encoder for each encoding. The decoder tests
+encode synthetic screens, decode them, and compare the pictures.
+
+## Tests with real servers
+
+`tests/interop/run.sh` starts TigerVNC and x11vnc on your computer. It
+compares the picture of the client with the picture of the X server, pixel
+by pixel. On Ubuntu:
+
+```sh
+sudo apt-get install tigervnc-standalone-server tigervnc-tools x11vnc xvfb \
+  xterm x11-xserver-utils hsetroot imagemagick
+tests/interop/run.sh build/tools/vncprobe
+```
+
+## vncprobe
+
+`vncprobe` connects to a server, waits until the picture is stable, and
+stops. Start it without options to see its options. Example:
+
+```sh
+VNC_PASSWORD=secret build/tools/vncprobe -o screen.ppm example-pc:1
+```
+
+## Recordings
+
+A recording has all of the bytes of one session. The tests play the
+recordings in `tests/data` on each system. A version of SolidVNC in a
+different language must give the same pictures and the same client data.
+
+The file starts with the 8 bytes `SVNCREC1`. Blocks follow until the end of
+the file:
+
+| Bytes | Contents |
+| --- | --- |
+| 1 | `S` for server data, `C` for client data |
+| 4 | The length, big-endian |
+| Length | The data |
+
+To make the recordings again, for example after a change to the sequence of
+the encodings:
+
+```sh
+tests/interop/run.sh build/tools/vncprobe tests/data
+```
+
+**A recording contains the screen and the typed keys.** Do not record a
+session with private data.
+
+## Fuzz test
+
+The fuzz test sends random server data to the client. It needs clang.
+
+```sh
+cmake -B build-fuzz -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER=clang \
+  -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSOLIDVNC_FUZZ=ON \
+  -DSOLIDVNC_SANITIZE=address,undefined -DSOLIDVNC_TESTS=OFF
+cmake --build build-fuzz
+mkdir -p corpus
+build-fuzz/fuzz/make_corpus corpus
+build-fuzz/fuzz/fuzz_session -max_total_time=60 corpus
+```
+
+## CI
+
+A pull request builds and tests only the libraries that changed, and the
+libraries that use them:
+
+| Change | Jobs |
+| --- | --- |
+| `rfb`, or its tests | Tests of `rfb` on Linux, real servers, fuzz test |
+| `base`, or the build files | All tests on all systems |
+| Documentation | None |
+
+A merge to `main` builds and tests everything. CI keeps the object files
+and the downloads for the next run.
