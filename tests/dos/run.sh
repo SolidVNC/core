@@ -17,7 +17,9 @@ trap 'rm -rf "$work"' EXIT
 # The state is 0 if the program ends and tells that all is correct.
 run_program() {
     local drive=$work/$(basename "$1" .exe)
-    mkdir -p "$drive"
+    # DOS has no random numbers, thus supply them. Refer to docs/encryption.md.
+    mkdir -p "$drive/SETTINGS"
+    head -c 32 /dev/urandom >"$drive/SETTINGS/random.dat"
     cp "$1" "$drive/TEST.EXE"
     [ -z "${DATA:-}" ] || cp -r "$DATA" "$drive/data"
     cat >"$work/dosbox.conf" <<END

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-SolidVNC-Commercial
 //
-// Random numbers for DOS, which has no source of its own. The program collects
-// noise until it has sufficient bits. docs/encryption.md tells the method.
+// Random numbers for DOS, which has no source of its own. The noise comes from
+// the user, one time. docs/encryption.md tells the method.
 // The header shows its functions only with this name.
 #define MBEDTLS_DECLARE_PRIVATE_IDENTIFIERS
 #include <cpuid.h>
@@ -11,183 +11,213 @@
 
 #include <algorithm>
 #include <array>
-#include <cmath>
-#include <cstdint>
+#include <cstdlib>
 #include <cstring>
+#include <mutex>
 #include <stdexcept>
 #include <string_view>
 
 #include "crypto.h"
 #include "solidvnc/base/files.h"
+#include "solidvnc/tls/random.h"
 
 namespace solidvnc::tls {
 namespace {
 
 using Hash = std::array<unsigned char, 32>;
 
-/** The random bits that a hash needs. */
-constexpr double kWantedBits = 256;
+/** The random bits that the program needs. */
+constexpr int kWantedBits = 256;
 
 /**
- * The part of the calculated noise that the program accepts. An attacker can
- * know a large part of the behavior of the clocks.
+ * The random bits that the program counts for one event of the user. The time
+ * of an event has more, but an attacker can know the habits of people.
  */
-constexpr double kAcceptedPart = 1.0 / 16;
+constexpr int kEventBits = 2;
 
-/** The number of measurements in one test, and the maximum number of tests. */
-constexpr int kMeasurements = 2048;
-constexpr int kMaximumTests = 16;
+/**
+ * The minimum difference between two intervals, in steps of the timer (2 ms).
+ * A key that stays down makes events at a constant rate, and these are not
+ * random.
+ */
+constexpr int kDifference = 1193182 / 500;
 
 constexpr std::string_view kSeedFile = "random.dat";
 
-/** Calculates a SHA-256 value of many parts. The PSA functions need random numbers first. */
-class Mixer {
+/**
+ * Read the position in the current BIOS tick, in steps of the timer. The clock
+ * of the C library has only the ticks, 18.2 in one second.
+ */
+std::uint16_t timerPosition() {
+    unsigned status = 0;
+    unsigned value = 0;
+    // At 0, the status and the value can be from different halves.
+    while (value == 0) {
+        outportb(0x43, 0xC2);  // Hold the status and the value of channel 0.
+        status = inportb(0x40);
+        value = inportb(0x40);
+        value |= static_cast<unsigned>(inportb(0x40)) << 8;
+    }
+    // The value goes down. In mode 3 it does so two times in one tick, in
+    // steps of 2, and bit 7 of the status tells which half it is.
+    const unsigned elapsed = 0x10000 - value;
+    if ((status & 0x06) != 0x06) return static_cast<std::uint16_t>(elapsed);
+    return static_cast<std::uint16_t>(elapsed / 2 + ((status & 0x80) != 0 ? 0 : 0x8000));
+}
+
+/**
+ * Calculate a SHA-256 value of a purpose and some data. The PSA functions are
+ * not possible here, because they need random numbers first.
+ * @param purpose  A text. Different purposes give independent results.
+ * @param parts    The data.
+ * @throws std::runtime_error  The library failed.
+ */
+template <class... Parts>
+Hash hash(std::string_view purpose, const Parts&... parts) {
+    mbedtls_sha256_context context;
+    mbedtls_sha256_init(&context);
+    Hash result{};
+    bool good = mbedtls_sha256_starts(&context, 0) == 0;
+    const auto add = [&](const void* data, std::size_t size) {
+        good = good && mbedtls_sha256_update(&context, static_cast<const unsigned char*>(data), size) == 0;
+    };
+    add(purpose.data(), purpose.size());
+    (add(&parts, sizeof parts), ...);
+    good = good && mbedtls_sha256_finish(&context, result.data()) == 0;
+    mbedtls_sha256_free(&context);
+    if (!good) throw std::runtime_error("SHA-256 failed.");
+    return result;
+}
+
+/** The secret value that gives the random numbers. */
+class Pool {
 public:
-    Mixer() {
-        mbedtls_sha256_init(&context_);
-        good_ = mbedtls_sha256_starts(&context_, 0) == 0;
+    /** Get the pool of the program. */
+    static Pool& instance() {
+        static Pool pool;
+        return pool;
     }
-    ~Mixer() { mbedtls_sha256_free(&context_); }
-    Mixer(const Mixer&) = delete;
-    Mixer& operator=(const Mixer&) = delete;
 
-    /**
-     * Add bytes.
-     * @param data  The first byte.
-     * @param size  The number of bytes.
-     */
-    void add(const void* data, std::size_t size) {
-        good_ = good_ && mbedtls_sha256_update(&context_, static_cast<const unsigned char*>(data), size) == 0;
+    /** Tell if the pool has sufficient noise. */
+    bool ready() {
+        const std::lock_guard lock(mutex_);
+        return bits_ >= kWantedBits;
     }
 
     /**
-     * Get the result.
-     * @param hash  Receives the hash.
-     * @return False after a failure.
+     * Add an event of the user.
+     * @param value  The data of the event.
+     * @return The part of the necessary bits that the pool has.
      */
-    bool finish(Hash& hash) { return good_ && mbedtls_sha256_finish(&context_, hash.data()) == 0; }
+    double addEvent(std::uint32_t value) {
+        const std::lock_guard lock(mutex_);
+        // The numbers are 16 bits, thus the program looks only at the position
+        // in a tick, and not at the number of ticks.
+        const std::uint16_t now = timerPosition();
+        const auto interval = static_cast<std::uint16_t>(now - lastTime_);
+        const auto change = static_cast<std::int16_t>(interval - lastInterval_);
+        const bool constantRate = std::abs(static_cast<int>(change)) < kDifference;
+        lastTime_ = now;
+        lastInterval_ = interval;
+        state_ = hash("event", state_, value, now);
+        if (!constantRate && bits_ < kWantedBits) {
+            bits_ += kEventBits;
+            // From now on, the program does not ask the user again.
+            if (bits_ >= kWantedBits) writeSeed();
+        }
+        return std::min(1.0, static_cast<double>(bits_) / kWantedBits);
+    }
+
+    /**
+     * Make random numbers.
+     * @param out  The destination.
+     * @return False if the pool does not have sufficient noise.
+     */
+    bool fill(std::span<unsigned char> out) {
+        const std::lock_guard lock(mutex_);
+        if (bits_ < kWantedBits) return false;
+        addSystemNoise();
+        for (std::uint32_t block = 0; !out.empty(); ++block) {
+            const Hash part = hash("output", state_, block);
+            const std::size_t size = std::min(out.size(), part.size());
+            std::memcpy(out.data(), part.data(), size);
+            out = out.subspan(size);
+        }
+        // A person who gets the new value cannot calculate the old numbers.
+        state_ = hash("next", state_);
+        return true;
+    }
 
 private:
-    mbedtls_sha256_context context_;
-    bool good_ = false;
+    Pool() {
+        addSystemNoise();
+        addProcessorNumbers();
+        readSeed();
+    }
+
+    /** Add the time and the time stamp counter. The program counts no bits for them. */
+    void addSystemNoise() {
+        std::array<unsigned char, 64> noise{};
+        if (getentropy(noise.data(), noise.size()) == 0) state_ = hash("system", state_, noise);
+    }
+
+    /** Add the random numbers of the processor, if it has them. */
+    void addProcessorNumbers() {
+        unsigned a = 0, b = 0, c = 0, d = 0;
+        if (__get_cpuid(1, &a, &b, &c, &d) == 0 || (c & bit_RDRND) == 0) return;
+        for (int i = 0; i < 16; ++i) {
+            std::uint32_t value = 0;
+            unsigned char good = 0;
+            __asm__ volatile("rdrand %0; setc %1" : "=r"(value), "=qm"(good) : : "cc");
+            state_ = hash("processor", state_, value);
+            if (good != 0) bits_ += 32;
+        }
+    }
+
+    /**
+     * Use the file from the last time. The program counts its bits only if it
+     * can replace the file. If not, each start would use the same value.
+     */
+    void readSeed() {
+        const auto old = readFile(joinPath(settingsDirectory(), kSeedFile));
+        if (!old || old->size() < sizeof(Hash)) return;
+        for (std::size_t i = 0; i + sizeof(Hash) <= old->size(); i += sizeof(Hash)) {
+            Hash part{};
+            std::memcpy(part.data(), old->data() + i, sizeof part);
+            state_ = hash("seed", state_, part);
+        }
+        if (writeSeed()) bits_ += kWantedBits;
+    }
+
+    /**
+     * Write the file for the next time.
+     * @return False if this is not possible, for example on a read-only disk.
+     */
+    bool writeSeed() {
+        const Hash seed = hash("file", state_);
+        state_ = hash("next", state_);
+        try {
+            writeFile(joinPath(settingsDirectory(), kSeedFile),
+                      {reinterpret_cast<const char*>(seed.data()), seed.size()});
+            return true;
+        } catch (const std::runtime_error&) {
+            return false;
+        }
+    }
+
+    std::mutex mutex_;
+    Hash state_{};
+    int bits_ = 0;
+    std::uint16_t lastTime_ = 0;
+    std::uint16_t lastInterval_ = 0;
 };
-
-/** Read the timer of the PC, which counts down at 1.19 MHz. */
-std::uint16_t readTimer() {
-    outportb(0x43, 0);  // Hold the value of channel 0.
-    const unsigned low = inportb(0x40);
-    return static_cast<std::uint16_t>(low | static_cast<unsigned>(inportb(0x40)) << 8);
-}
-
-/**
- * Measure a constant quantity of work with the timer. The processor and the
- * timer have different oscillators, thus the result changes.
- * @param mixer  Receives the results.
- * @return The number of random bits that the program accepts.
- */
-double addClockNoise(Mixer& mixer) {
-    std::array<std::uint16_t, kMeasurements> times{};
-    std::uint16_t last = readTimer();
-    for (std::uint16_t& time : times) {
-        for (volatile int i = 0; i < 100; i = i + 1) {}
-        const std::uint16_t now = readTimer();
-        time = static_cast<std::uint16_t>(last - now);
-        last = now;
-    }
-    mixer.add(times.data(), sizeof times);
-    // The most frequent result gives the smallest number of bits.
-    std::sort(times.begin(), times.end());
-    std::ptrdiff_t most = 0;
-    for (auto start = times.begin(); start != times.end();) {
-        const auto end = std::upper_bound(start, times.end(), *start);
-        most = std::max(most, end - start);
-        start = end;
-    }
-    return -std::log2(static_cast<double>(most) / kMeasurements) * kMeasurements * kAcceptedPart;
-}
-
-/**
- * Use the random numbers of the processor, if it has them.
- * @param mixer  Receives the numbers.
- * @return The number of random bits.
- */
-double addProcessorNoise(Mixer& mixer) {
-    unsigned a = 0, b = 0, c = 0, d = 0;
-    if (__get_cpuid(1, &a, &b, &c, &d) == 0 || (c & bit_RDRND) == 0) return 0;
-    double bits = 0;
-    for (int i = 0; i < 16; ++i) {
-        std::uint32_t value = 0;
-        unsigned char good = 0;
-        __asm__ volatile("rdrand %0; setc %1" : "=r"(value), "=qm"(good) : : "cc");
-        mixer.add(&value, sizeof value);
-        if (good != 0) bits += 32;
-    }
-    return bits;
-}
-
-/**
- * Use the noise of the last times that the program operated, and keep a new
- * value for the next time. The program does not count bits for the file,
- * because a different person can know it.
- * @param mixer  Receives the old value.
- */
-void addSeedFile(Mixer& mixer) {
-    const auto old = readFile(joinPath(settingsDirectory(), kSeedFile));
-    if (old) mixer.add(old->data(), old->size());
-}
-
-/**
- * Write the file for the next time.
- * @param state  The secret value of this time.
- */
-void writeSeedFile(const Hash& state) {
-    constexpr std::string_view kPurpose = "seed file";
-    Mixer mixer;
-    mixer.add(state.data(), state.size());
-    mixer.add(kPurpose.data(), kPurpose.size());
-    Hash seed{};
-    if (!mixer.finish(seed)) return;
-    try {
-        writeFile(joinPath(settingsDirectory(), kSeedFile),
-                  {reinterpret_cast<const char*>(seed.data()), seed.size()});
-    } catch (const std::runtime_error&) {
-        // The disk can be read-only. The file is only an addition.
-    }
-}
-
-/**
- * Collect noise from all sources.
- * @param state  Receives the secret value.
- * @return False if there is not sufficient noise.
- */
-bool collect(Hash& state) {
-    Mixer mixer;
-    addSeedFile(mixer);
-    // The C library adds the time and the time stamp counter.
-    std::array<unsigned char, 256> noise{};
-    if (getentropy(noise.data(), noise.size()) == 0) mixer.add(noise.data(), noise.size());
-    double bits = addProcessorNoise(mixer);
-    for (int i = 0; i < kMaximumTests && (i == 0 || bits < kWantedBits); ++i) bits += addClockNoise(mixer);
-    return bits >= kWantedBits && mixer.finish(state);
-}
 
 }  // namespace
 
-bool systemRandom(std::span<unsigned char> out) {
-    Hash state{};
-    if (!collect(state)) return false;
-    writeSeedFile(state);
-    for (std::uint32_t block = 0; !out.empty(); ++block) {
-        Mixer mixer;
-        mixer.add(state.data(), state.size());
-        mixer.add(&block, sizeof block);
-        Hash hash{};
-        if (!mixer.finish(hash)) return false;
-        const std::size_t size = std::min(out.size(), hash.size());
-        std::memcpy(out.data(), hash.data(), size);
-        out = out.subspan(size);
-    }
-    return true;
-}
+bool randomReady() { return Pool::instance().ready(); }
+
+double addRandomEvent(std::uint32_t value) { return Pool::instance().addEvent(value); }
+
+bool systemRandom(std::span<unsigned char> out) { return Pool::instance().fill(out); }
 
 }  // namespace solidvnc::tls

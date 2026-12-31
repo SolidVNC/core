@@ -115,38 +115,43 @@ The keys need random numbers from the operating system:
 | --- | --- |
 | Windows XP and later | `RtlGenRandom` |
 | Windows 95 OSR2, NT 4.0, 98, ME, 2000 | CryptoAPI |
-| DOS | The program collects noise. Refer to [DOS](#random-numbers-on-dos). |
+| DOS | The user. Refer to [Random numbers on DOS](#random-numbers-on-dos). |
 | Other systems | `/dev/urandom` |
 
 The first version of Windows 95 has no CryptoAPI. Internet Explorer 3.02 or
 later installs it. Without a source, the connection stops with an error.
-SolidVNC never uses the time of day or a different weak source as the only
-source.
+SolidVNC never uses the clock or a different weak source as the only source.
 
 ### Random numbers on DOS
 
-DOS has no random numbers. `src/tls/random_dos.cpp` collects noise from these
-sources and calculates one SHA-256 value from all of it:
+DOS has no random numbers. The user makes them one time:
 
-| Source | Bits that the program counts |
-| --- | --- |
-| The `RDRAND` instruction, if the processor has it | All |
-| The difference between the oscillators of the processor and of the timer | A part of the measured noise |
-| The time and the time stamp counter | None |
-| The file `random.dat` from the last time | None |
+1. Before the first encrypted connection, the program asks the user to move
+   the mouse or to push keys. It uses the time and the value of each event.
+2. The program counts 2 bits for each event, and needs 256 bits. It does not
+   count events that come at a constant rate, for example from a key that
+   stays down.
+3. The program then writes the file `random.dat` to the directory of the
+   settings. From then on, it uses this file and does not ask again.
 
-To measure the noise, the program does the same work 2,048 times and reads
-the timer (1.19 MHz) after each time. The most frequent result gives the
-smallest number of bits. The program accepts 1/16 of this number, because an
-attacker can know a large part of the behavior of the clocks.
+Each start reads `random.dat` and replaces it immediately with a new value.
+If the program cannot write the file, it does not accept the old value. The
+program adds the time to the value, but counts no bits for it. If the
+processor has the `RDRAND` instruction, the program uses it and asks the user
+nothing.
 
-The program needs 256 bits. If 16 tests do not give 256 bits, the connection
-stops with an error. The program then writes a new `random.dat` to the
-directory of the settings. This file is not the key and cannot give the key.
+- **Keep `random.dat` secret, and do not copy it to a second computer.** A
+  person who has the file before a start can possibly calculate the keys.
+  DOS does not protect files.
+- For automatic tests, put 32 random bytes from a different computer in
+  `random.dat`.
 
-**The random numbers on DOS are weaker than on other systems when the
-processor has no `RDRAND`.** The noise is an estimate, and no operating
-system examines it.
+A program that uses the core asks `randomReady()` before a connection, and
+calls `addRandomEvent()` for each event. Refer to
+`include/solidvnc/tls/random.h`.
+
+The noise of the clocks is not sufficient. The timer and the processor can
+make a regular pattern that looks random, for example in an emulator.
 
 ## The changes to Mbed TLS
 
