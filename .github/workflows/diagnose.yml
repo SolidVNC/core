@@ -12,46 +12,30 @@ jobs:
       - uses: actions/checkout@v7
       - run: sudo apt-get install -y ninja-build >/dev/null
       - run: |
-          curl -fsSL --retry 3 https://clang-retro.github.io/install.sh | sh -s -- win-vista-x64 >/dev/null 2>&1
+          curl -fsSL --retry 3 https://clang-retro.github.io/install.sh | sh -s -- win-vista-x64 win-vista >/dev/null 2>&1
           B=~/.local/opt/clang-retro/bin
           mkdir out; cd out
           cat >hello.c <<'X'
           #include <stdio.h>
           int main(void) { puts("hello"); return 0; }
           X
-          cat >stream.cpp <<'X'
-          #include <iostream>
-          int main() { std::cout << "stream\n"; }
-          X
-          cat >throw.cpp <<'X'
-          #include <cstdio>
-          #include <stdexcept>
-          int main() { try { throw std::runtime_error("x"); } catch (std::exception&) { puts("caught"); } }
-          X
-          cat >tls.cpp <<'X'
-          #include <cstdio>
-          #include <string>
-          thread_local std::string s = "tls";
-          int main() { puts(s.c_str()); }
-          X
-          cat >sock.c <<'X'
-          #include <winsock2.h>
-          #include <stdio.h>
-          int main(void) { WSADATA d; printf("%d\n", WSAStartup(0x101, &d)); return 0; }
-          X
-          for c in win10-x64 vista-x64; do
-            $B/clang --config=$c.cfg -O2 hello.c -o hello-$c.exe
-            $B/clang --config=$c.cfg -O2 sock.c -o sock-$c.exe -lwsock32
-            for p in stream throw tls; do $B/clang++ --config=$c.cfg -O2 $p.cpp -o $p-$c.exe; done
+          for c in vista-x64 win7-x64 win8-x64 win81-x64 win10-x64 win81 win10; do
+            $B/clang --config=$c.cfg -O2 hello.c -o hello-$c.exe || true
           done
-          $B/clang++ --config=win10-x64.cfg -O2 stream.cpp -o stream-fixed.exe -Wl,--disable-dynamicbase || true
-          $B/clang++ --config=win10-x64.cfg -O2 stream.cpp -o stream-low.exe -Wl,--disable-high-entropy-va || true
+          $B/clang --config=win10-x64.cfg -O2 hello.c -o hello-10-as-6.2.exe -Wl,--subsystem,console:6.2
+          $B/clang --config=vista-x64.cfg -O2 hello.c -o hello-vista-as-10.exe -Wl,--subsystem,console:10.0
+          # The same program, with the default value in its security cookie.
+          cat >cookie.c <<'X'
+          #include <stdint.h>
+          uintptr_t __security_cookie = 0x2B992DDFA232ull;
+          uintptr_t __security_cookie_complement = ~0x2B992DDFA232ull;
+          void __security_init_cookie(void) {}
+          void __report_gsfailure(uintptr_t c) { __builtin_trap(); }
+          X
+          $B/clang --config=win10-x64.cfg -O2 hello.c cookie.c -o hello-cookie.exe || true
+          $B/llvm-readobj --coff-load-config hello-win10-x64.exe
+          $B/llvm-objdump -s -j .data hello-win10-x64.exe
           cd ..
-          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=cmake/clang-retro.cmake -DCLANG_RETRO_TARGET=win10-x64 >/dev/null
-          cmake --build build --target vncprobe -v | tail -2
-          cp build/tools/vncprobe.exe out/
-          for f in out/hello-win10-x64.exe out/vncprobe.exe; do
-            echo "== $f"; $B/llvm-objdump -p $f | head -400; $B/llvm-objdump -h $f; done
       - uses: actions/upload-artifact@v7
         with: { name: diagnose, path: out/*.exe }
   run:
@@ -65,14 +49,5 @@ jobs:
           foreach ($f in Get-ChildItem out/*.exe) {
             $text = & $f.FullName 2>&1 | Select-Object -First 2
             "{0}: {1:x8} {2}" -f $f.Name, $LASTEXITCODE, "$text"
-          }
-          $cdb = "C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe"
-          "cdb: $(Test-Path $cdb)"
-          foreach ($n in "vncprobe.exe", "hello-win10-x64.exe") {
-            $k = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\$n"
-            New-Item $k -Force | Out-Null
-            Set-ItemProperty $k GlobalFlag 2 -Type DWord
-            "== $n"
-            & $cdb -c "g;q" "out\$n" 2>&1 | Select-Object -Last 60
           }
           exit 0

@@ -149,7 +149,7 @@ jobs:
         include:
           - { target: win95, sysroot: win9x-msvcrt }
           - { target: winxp, sysroot: win2k-xp }
-          - { target: win10-x64, sysroot: win-vista-x64 }
+          - { target: win7-x64, sysroot: win-vista-x64 }
           - { target: macos11-arm64, sysroot: macos11 }
           - { target: macos11-x86_64, sysroot: macos11 }
     name: clang-retro (${{ matrix.target }})
@@ -203,7 +203,7 @@ jobs:
         include:
           - { target: win95, os: windows-latest }
           - { target: winxp, os: windows-latest }
-          - { target: win10-x64, os: windows-latest }
+          - { target: win7-x64, os: windows-latest }
           - { target: macos11-arm64, os: macos-latest }
           - { target: macos11-x86_64, os: macos-latest }
     name: run ${{ matrix.target }}

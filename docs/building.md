@@ -45,9 +45,12 @@ The tests and the tools are off when a different project includes this one.
    cmake --build build-win95
    ```
 
-CI uses the targets `win95`, `winxp`, `win10-x64`, `macos11-arm64` and
+CI uses the targets `win95`, `winxp`, `win7-x64`, `macos11-arm64` and
 `macos11-x86_64`. The program for Windows 95 needs `msvcrt.dll`. The first
 versions of Windows 95 do not have this file.
+
+For 64-bit Windows 10 and 11, use the target `win7-x64`. Windows does not
+start the programs of the target `win10-x64` (error 0xC000007B).
 
 Do not use the target `macos11`. It makes object files for two processors,
 and `llvm-ar` cannot make a symbol index for these files. Build for each
