@@ -6,6 +6,7 @@ option(SOLIDVNC_TESTS "Build the tests" ${PROJECT_IS_TOP_LEVEL})
 option(SOLIDVNC_BENCH "Build the benchmarks" OFF)
 option(SOLIDVNC_FUZZ "Build the fuzz tests (clang only)" OFF)
 option(SOLIDVNC_TOOLS "Build the test client" ${PROJECT_IS_TOP_LEVEL})
+option(SOLIDVNC_RDP "Build the RDP library, which needs FreeRDP 3" OFF)
 option(SOLIDVNC_WERROR "Stop the build on a compiler warning" OFF)
 option(SOLIDVNC_SYSTEM_ZLIB "Use the zlib of the system" OFF)
 set(SOLIDVNC_SANITIZE "" CACHE STRING "Sanitizers for all targets, for example address,undefined")
@@ -24,6 +25,7 @@ include(cmake/dependencies.cmake)
 include(cmake/targets.cmake)
 
 solidvnc_library(base
+  src/base/approval.cpp
   src/base/byte_reader.cpp
   src/base/endpoint.cpp
   src/base/files.cpp
@@ -66,6 +68,18 @@ solidvnc_library(rfb
   src/rfb/server_session.cpp
   src/rfb/server_sign_in.cpp)
 target_link_libraries(solidvnc_rfb PUBLIC solidvnc::base solidvnc::tls PRIVATE solidvnc_zlib)
+
+if(SOLIDVNC_RDP)
+  include(cmake/freerdp.cmake)
+  solidvnc_library(rdp
+    src/rdp/client_session.cpp
+    src/rdp/clipboard.cpp
+    src/rdp/engine.cpp
+    src/rdp/errors.cpp
+    src/rdp/input.cpp
+    src/rdp/pointer.cpp)
+  target_link_libraries(solidvnc_rdp PUBLIC solidvnc::base PRIVATE solidvnc::tls solidvnc_freerdp)
+endif()
 
 if(SOLIDVNC_TOOLS)
   add_subdirectory(tools)

@@ -14,14 +14,15 @@ Windows 11, macOS, Linux, iPhone and Android.
 server can do it. It also shows a short phrase, so that two people can
 confirm by telephone that they have the correct computer.
 
-**It is ready for more than VNC.** RDP and X11 connections will use the same
-base.
+**It is ready for more than VNC.** It can also connect to a computer that uses
+RDP, for example a Windows computer. X11 connections will use the same base.
 
 ## Status
 
 This is early work, and there is no release. The library can connect to a
 VNC server, show the screen, and send the keyboard, the mouse and text. It
-can also be the server for VNC viewers.
+can also be the server for VNC viewers. The RDP client is new. We did not
+test it with a real Windows computer yet.
 Some VNC servers have no encryption. Use them only on a network that you
 trust.
 

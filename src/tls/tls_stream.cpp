@@ -86,6 +86,7 @@ private:
 };
 
 using Key = Owned<mbedtls_pk_context, mbedtls_pk_init, mbedtls_pk_free>;
+using Pem = Owned<mbedtls_pem_context, mbedtls_pem_init, mbedtls_pem_free>;
 using Certificate = Owned<mbedtls_x509_crt, mbedtls_x509_crt_init, mbedtls_x509_crt_free>;
 using CertificateWriter = Owned<mbedtls_x509write_cert, mbedtls_x509write_crt_init,
                                 mbedtls_x509write_crt_free>;
@@ -125,7 +126,29 @@ const unsigned char* pemBytes(const std::string& text) {
     return reinterpret_cast<const unsigned char*>(text.c_str());
 }
 
+constexpr char kPemBegin[] = "-----BEGIN CERTIFICATE-----\n";
+constexpr char kPemEnd[] = "-----END CERTIFICATE-----\n";
+
 }  // namespace
+
+ServerIdentity identityFromPem(const std::string& certificate) {
+    useCrypto();
+    Pem pem;
+    std::size_t used = 0;
+    // The text can have the line ends of Windows, thus look for the marks only.
+    const std::string begin(kPemBegin, sizeof kPemBegin - 2);
+    const std::string end(kPemEnd, sizeof kPemEnd - 2);
+    check(mbedtls_pem_read_buffer(pem.get(), begin.c_str(), end.c_str(), pemBytes(certificate),
+                                  nullptr, 0, &used),
+          "read the certificate");
+    std::size_t length = 0;
+    const unsigned char* bytes = mbedtls_pem_get_buffer(pem.get(), &length);
+    // An old server can have a signature that Mbed TLS does not know. The
+    // fingerprint is still correct, and only the name is not available.
+    Certificate parsed;
+    const bool known = mbedtls_x509_crt_parse_der(parsed.get(), bytes, length) == 0;
+    return makeIdentity({bytes, length}, known ? commonName(*parsed.get()) : std::string());
+}
 
 void randomBytes(std::span<std::uint8_t> out) {
     useCrypto();
@@ -218,8 +241,7 @@ std::string Credentials::certificatePem() const {
     for (const mbedtls_x509_crt* item = data_->certificate.get(); item; item = item->next) {
         std::vector<unsigned char> text(item->raw.len * 2 + 256);
         std::size_t length = 0;
-        check(mbedtls_pem_write_buffer("-----BEGIN CERTIFICATE-----\n",
-                                       "-----END CERTIFICATE-----\n", item->raw.p, item->raw.len,
+        check(mbedtls_pem_write_buffer(kPemBegin, kPemEnd, item->raw.p, item->raw.len,
                                        text.data(), text.size(), &length),
               "write the certificate");
         all += reinterpret_cast<const char*>(text.data());
