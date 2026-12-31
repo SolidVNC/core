@@ -9,14 +9,11 @@
 #include <string_view>
 #include <vector>
 
-#include "solidvnc/base/error.h"
 #include "solidvnc/base/framebuffer.h"
 #include "solidvnc/base/identity.h"
+#include "solidvnc/base/session_base.h"
 
 namespace solidvnc {
-
-/** The step that a session is in. */
-enum class SessionState { Idle, Connecting, Authenticating, Connected, Ended };
 
 /** The optional functions of a session. Join the values with the | operator. */
 enum class Feature : std::uint32_t {
@@ -184,45 +181,20 @@ public:
     virtual void onBell() {}
 };
 
-/** The result of a session. */
-struct SessionResult {
-    EndReason reason = EndReason::Stopped;
-    std::string message;
-};
-
 /**
  * The base class of the connections to a remote screen.
  *
  * VNC, RDP and X11 sessions have the same functions for a viewer. This
- * class has the steps that are the same for all of them: the state, the
- * end reason and the view-only check. A derived class supplies the
- * protocol in the open(), step() and interrupt() functions.
- *
- * Call run() in its own thread. All other public functions are safe in
- * all threads.
+ * class has the parts that are the same for all of them: the listener, the
+ * send functions and the view-only check.
  */
-class Session {
+class Session : public SessionBase {
 public:
     /**
      * Make a session.
      * @param listener  Receives the events. It must exist longer than the session.
      */
     explicit Session(SessionListener& listener) : listener_(listener) {}
-    virtual ~Session() = default;
-    Session(const Session&) = delete;
-    Session& operator=(const Session&) = delete;
-
-    /**
-     * Operate the session until it ends. Call this function one time only.
-     * @return The cause of the end.
-     */
-    SessionResult run();
-
-    /** End the session. The function does not wait for the end of run(). */
-    void stop() noexcept;
-
-    /** Get the current step. */
-    SessionState state() const noexcept { return state_; }
 
     /** Get the optional functions that this connection has now. */
     virtual Feature features() const noexcept = 0;
@@ -267,14 +239,7 @@ public:
     bool requestDesktopSize(Size size);
 
 protected:
-    /** Do the handshake. The state is Connecting at the start. */
-    virtual void open() = 0;
-
-    /** Wait for one message from the server and use it. */
-    virtual void step() = 0;
-
-    /** Make open() and step() stop soon. Any thread can call this function. */
-    virtual void interrupt() noexcept = 0;
+    void stateChanged(SessionState state) override { listener_.onStateChanged(state); }
 
     /**
      * Send a key. The base class checked the state.
@@ -302,12 +267,6 @@ protected:
      */
     virtual void doRequestDesktopSize(Size size) { static_cast<void>(size); }
 
-    /**
-     * Go to a new step and tell the listener.
-     * @param state  The new step.
-     */
-    void setState(SessionState state);
-
     /** Get the receiver of the events. */
     SessionListener& listener() noexcept { return listener_; }
 
@@ -321,8 +280,6 @@ private:
     bool sendInput(Action action);
 
     SessionListener& listener_;
-    std::atomic<SessionState> state_{SessionState::Idle};
-    std::atomic<bool> stopping_{false};
     std::atomic<bool> viewOnly_{false};
 };
 

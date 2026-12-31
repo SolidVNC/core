@@ -5,7 +5,7 @@
 
 namespace solidvnc {
 
-SessionResult Session::run() {
+SessionResult SessionBase::run() {
     SessionResult result;
     try {
         setState(SessionState::Connecting);
@@ -22,23 +22,24 @@ SessionResult Session::run() {
     // An error after stop() is only the effect of the closed connection.
     if (stopping_) result = {};
     interrupt();
+    finish();
     setState(SessionState::Ended);
     return result;
 }
 
-void Session::stop() noexcept {
+void SessionBase::stop() noexcept {
     stopping_ = true;
     interrupt();
 }
 
-void Session::setState(SessionState state) {
+void SessionBase::setState(SessionState state) {
     state_ = state;
-    listener_.onStateChanged(state);
+    stateChanged(state);
 }
 
 template <class Action>
 bool Session::sendInput(Action action) {
-    if (state_ != SessionState::Connected || stopping_ || viewOnly_) return false;
+    if (state() != SessionState::Connected || stopping() || viewOnly_) return false;
     try {
         action();
         return true;

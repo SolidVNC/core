@@ -6,6 +6,8 @@
 
 #include "connection.h"
 #include "decoder.h"
+#include "messages.h"
+#include "monitors.h"
 #include "pixels.h"
 #include "security.h"
 #include "solidvnc/base/text.h"
@@ -14,37 +16,8 @@
 namespace solidvnc::rfb {
 namespace {
 
-constexpr std::uint32_t kMaxText = 64 * 1024;
-constexpr int kMaxCursorSide = 1024;
 constexpr std::uint16_t kUnknownCount = 0xFFFF;
 constexpr std::size_t kMaxDamage = 4096;
-
-/** The numbers of the messages from the client. */
-enum ClientMessage : std::uint8_t {
-    kSetPixelFormat = 0,
-    kSetEncodings = 2,
-    kUpdateRequest = 3,
-    kKeyEvent = 4,
-    kPointerEvent = 5,
-    kClientCutText = 6,
-    kSetDesktopSize = 251,
-};
-
-/** The numbers of the messages from the server. */
-enum ServerMessage : std::uint8_t {
-    kUpdate = 0,
-    kColorMap = 1,
-    kBell = 2,
-    kServerCutText = 3,
-};
-
-/**
- * Limit a position or a length to the values that the protocol can send.
- * @param value  The position or the length.
- */
-std::uint16_t clampToU16(int value) {
-    return static_cast<std::uint16_t>(std::clamp(value, 0, 0xFFFF));
-}
 
 /**
  * Select the decoders for a session.
@@ -305,14 +278,7 @@ void ClientSession::readExtendedSize(const Rect& area) {
     reader_.skip(3);
     std::vector<Monitor> monitors;
     for (int i = 0; i < count; ++i) {
-        Monitor monitor;
-        monitor.id = reader_.u32();
-        monitor.area.x = reader_.u16();
-        monitor.area.y = reader_.u16();
-        monitor.area.width = reader_.u16();
-        monitor.area.height = reader_.u16();
-        monitor.flags = reader_.u32();
-        monitors.push_back(monitor);
+        monitors.push_back(readMonitor(reader_));
     }
     canResize_ = true;
     // y is an error code if the server refused the request of this client.
@@ -376,8 +342,11 @@ void ClientSession::doRequestDesktopSize(Size size) {
         const std::scoped_lock lock(layoutMutex_);
         if (!monitors_.empty()) monitor = monitors_.front();
     }
-    send(ByteWriter().u8(kSetDesktopSize).pad(1).u16(width).u16(height).u8(1).pad(1)
-             .u32(monitor.id).u16(0).u16(0).u16(width).u16(height).u32(monitor.flags));
+    monitor.area = {0, 0, width, height};
+    ByteWriter message;
+    message.u8(kSetDesktopSize).pad(1).u16(width).u16(height).u8(1).pad(1);
+    putMonitor(message, monitor);
+    send(message);
 }
 
 }  // namespace solidvnc::rfb

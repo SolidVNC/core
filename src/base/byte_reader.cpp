@@ -13,7 +13,7 @@ ByteReader::ByteReader(InputStream& source, std::size_t capacity)
 
 void ByteReader::setSource(InputStream& source) {
     // Data that came before the encryption can be from an attacker.
-    if (buffered() != 0) throw ProtocolError("The server sent data before the encryption started.");
+    if (buffered() != 0) throw ProtocolError("The other computer sent data before the encryption started.");
     source_ = &source;
 }
 

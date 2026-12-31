@@ -16,6 +16,7 @@ inline constexpr std::int32_t kTrle = 15;
 inline constexpr std::int32_t kZrle = 16;
 
 // These numbers do not contain pixels. They tell the server about a function.
+inline constexpr std::int32_t kFirstCompressLevel = -256;  ///< Level 0. Level 9 is -247.
 inline constexpr std::int32_t kDesktopSize = -223;
 inline constexpr std::int32_t kLastRect = -224;
 inline constexpr std::int32_t kCursor = -239;

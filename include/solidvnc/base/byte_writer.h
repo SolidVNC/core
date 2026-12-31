@@ -72,6 +72,35 @@ public:
         return *this;
     }
 
+    /**
+     * Add bytes that the caller writes.
+     * @param count  The number of bytes.
+     * @return The first new byte. The pointer is correct until the next call on this writer.
+     */
+    std::uint8_t* extend(std::size_t count) {
+        bytes_.resize(bytes_.size() + count);
+        return bytes_.data() + bytes_.size() - count;
+    }
+
+    /** Get the number of bytes. */
+    std::size_t size() const noexcept { return bytes_.size(); }
+
+    /**
+     * Change one byte of the message.
+     * @param position  The position. It must be less than size().
+     * @param value     The new value.
+     */
+    void setU8(std::size_t position, std::uint8_t value) { bytes_[position] = value; }
+
+    /**
+     * Remove the bytes after a position, for example the end of extend().
+     * @param count  The number of bytes that stay. It must not be more than size().
+     */
+    void truncate(std::size_t count) { bytes_.resize(count); }
+
+    /** Remove the message, but keep the memory for the next one. */
+    void clear() noexcept { bytes_.clear(); }
+
     /** Get the message. */
     std::span<const std::uint8_t> data() const noexcept { return bytes_; }
 

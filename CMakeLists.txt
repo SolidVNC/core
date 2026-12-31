@@ -30,6 +30,8 @@ solidvnc_library(base
   src/base/identity.cpp
   src/base/recording.cpp
   src/base/session.cpp
+  src/base/socket.cpp
+  src/base/tcp_listener.cpp
   src/base/tcp_stream.cpp
   src/base/text.cpp)
 target_link_libraries(solidvnc_base PUBLIC Threads::Threads)
@@ -45,11 +47,18 @@ target_link_libraries(solidvnc_tls PUBLIC solidvnc::base PRIVATE solidvnc_mbedtl
 
 solidvnc_library(rfb
   src/rfb/client_session.cpp
+  src/rfb/damage_map.cpp
   src/rfb/decoders.cpp
+  src/rfb/deflate_writer.cpp
   src/rfb/des.cpp
+  src/rfb/encoders.cpp
   src/rfb/inflate_reader.cpp
-  src/rfb/security.cpp)
-target_link_libraries(solidvnc_rfb PUBLIC solidvnc::base PRIVATE solidvnc::tls solidvnc_zlib)
+  src/rfb/pixel_format.cpp
+  src/rfb/security.cpp
+  src/rfb/server_screen.cpp
+  src/rfb/server_session.cpp
+  src/rfb/server_sign_in.cpp)
+target_link_libraries(solidvnc_rfb PUBLIC solidvnc::base solidvnc::tls PRIVATE solidvnc_zlib)
 
 if(SOLIDVNC_TOOLS)
   add_subdirectory(tools)

@@ -9,15 +9,16 @@ namespace solidvnc {
 /** The cause of the end of a session. */
 enum class EndReason {
     Stopped,               ///< The local user stopped the session.
-    ServerClosed,          ///< The server closed the connection.
+    ServerClosed,          ///< The other computer closed the connection.
     NetworkError,          ///< The network connection failed.
-    ProtocolError,         ///< The server sent data that is not correct.
-    AuthenticationFailed,  ///< The server refused the credentials.
+    ProtocolError,         ///< The other computer sent data that is not correct.
+    AuthenticationFailed,  ///< The server did not accept the credentials.
     Refused,               ///< The server refused the connection before the sign-in.
     Cancelled,             ///< The local user gave no credentials.
     Unsupported,           ///< The two computers have no common method.
     EncryptionFailed,      ///< The two computers could not make a secure connection.
-    LimitExceeded,         ///< The server asked for more than the limits permit.
+    LimitExceeded,         ///< The other computer asked for more than the limits permit.
+    TimedOut,              ///< The other computer was too slow in the handshake.
     InternalError,         ///< The local computer had a failure.
 };
 
@@ -62,5 +63,6 @@ using CancelledError = ErrorOf<EndReason::Cancelled>;
 using UnsupportedError = ErrorOf<EndReason::Unsupported>;
 using EncryptionError = ErrorOf<EndReason::EncryptionFailed>;
 using LimitError = ErrorOf<EndReason::LimitExceeded>;
+using TimeoutError = ErrorOf<EndReason::TimedOut>;
 
 }  // namespace solidvnc

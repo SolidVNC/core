@@ -35,14 +35,21 @@ public:
     void write(std::span<const std::uint8_t> data) override;
     void shutdown() noexcept override;
 
+    /** Get the numeric address and the port of the other computer. */
+    const Endpoint& remote() const noexcept { return remote_; }
+
 private:
+    friend class TcpListener;
+
     /**
      * Take a socket that has a connection.
      * @param handle  The socket. The object closes it.
+     * @param remote  The address of the other computer.
      */
-    explicit TcpStream(std::intptr_t handle);
+    TcpStream(std::intptr_t handle, Endpoint remote);
 
     std::intptr_t handle_;
+    Endpoint remote_;
     std::atomic<bool> stopped_{false};
 };
 
