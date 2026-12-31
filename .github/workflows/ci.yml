@@ -222,6 +222,10 @@ jobs:
           chmod -R +x programs
           for program in programs/tests/test_base* programs/tests/test_rfb*; do "$program"; done
           programs/bench/bench_decoders* 5
+      - name: Find why a program does not start
+        if: failure() && runner.os == 'Windows'
+        shell: bash
+        run: python tests/start_check.py programs/*/*.exe
 
   native:
     needs: changes
