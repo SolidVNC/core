@@ -18,8 +18,12 @@ home=$work/home
 
 # Stop the session and remove the user, then do the usual work at the end.
 clean() {
-  pkill -KILL -u "$PROBE_USER" || true
-  userdel "$PROBE_USER" || true
+  for _ in $(seq 50); do
+    pkill -KILL -u "$PROBE_USER" || true
+    userdel "$PROBE_USER" 2>/dev/null && return
+    sleep 0.1
+  done
+  echo "error: cannot remove the user $PROBE_USER" >&2
 }
 trap 'clean; kill "${pids[@]}" 2>/dev/null || true; rm -rf "$work"' EXIT
 
@@ -86,21 +90,33 @@ expect() {
   fi
 }
 
-# The commands go to the terminal in the session. They copy the clipboard to
-# a file, and then put a new text in it.
-"$probe" -q 3000 -m 100,100 -s 900x700 -c 'from the client' -o "$work/client.ppm" -k \
-  'echo "typed ~#{}" >typed; sleep 1; xclip -o -selection clipboard >clip
-printf "from the server" | xclip -selection clipboard
-' 127.0.0.1::5983 >"$work/log" 2>&1 || failed=1
+# Connect to the session. All connections have the same session.
+#   $1     the name of the log
+#   $2...  the options of rdpprobe
+connect() {
+  local log=$work/$1.log
+  shift
+  "$probe" "$@" 127.0.0.1::5983 >"$log" 2>&1 || failed=1
+  cat "$log" >>"$work/all.log"
+}
+
+connect resize -s 900x700 -o "$work/client.ppm"
 fingerprint=$(openssl x509 -in "$work/cert.pem" -noout -fingerprint -sha256 | cut -d= -f2)
-expect certificate grep -qF "fingerprint: $fingerprint" "$work/log"
-expect keyboard grep -qxF 'typed ~#{}' "$home/typed"
-expect clipboard-to-server grep -qF 'from the client' "$home/clip"
-expect clipboard-from-server grep -qF 'clipboard: from the server' "$work/log"
-expect new-size grep -qF 'size: 900x700' "$work/log"
+expect certificate grep -qF "fingerprint: $fingerprint" "$work/resize.log"
+expect new-size grep -qF 'size: 900x700' "$work/resize.log"
 color=$(convert "$work/client.ppm" -format '%[hex:p{800,600}]' info: || true)
 expect picture [ "$color" = 3060C0 ]
+
+# The commands go to the terminal in the session. They copy the clipboard to
+# a file, and then put a new text in it.
+connect text -q 3000 -m 100,100 -c 'from the client' -k \
+  'echo "typed ~#{}" >typed; sleep 1; xclip -o -selection clipboard >clip
+printf "from the server" | xclip -selection clipboard
+'
+expect keyboard grep -qxF 'typed ~#{}' "$home/typed"
+expect clipboard-to-server grep -qF 'from the client' "$home/clip"
+expect clipboard-from-server grep -qF 'clipboard: from the server' "$work/text.log"
 if [ $failed != 0 ]; then
-  cat "$work/log" "$work/xrdp.log" "$work/sesman.log"
+  cat "$work/all.log" "$work/xrdp.log" "$work/sesman.log"
 fi
 exit $failed

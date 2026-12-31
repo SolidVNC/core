@@ -121,6 +121,16 @@ private:
     Size checkedSize() const;
 
     /**
+     * Tell if the connection stopped because of a new screen size.
+     *
+     * xrdp 0.9 can send a part of the picture at an incorrect time while the
+     * size changes. FreeRDP then stops. The session on the server continues,
+     * thus a new connection solves this. The function permits it one time
+     * for each request.
+     */
+    bool failedResize();
+
+    /**
      * Ask the user about the security and the certificate.
      * @param certificate  The certificate as PEM text.
      */
@@ -188,6 +198,7 @@ private:
     Clipboard clipboard_;
     DispClientContext* display_ = nullptr;
     std::atomic<bool> canResize_{false};
+    bool resizing_ = false;  ///< The client asked for a new size.
 };
 
 }  // namespace solidvnc::rdp

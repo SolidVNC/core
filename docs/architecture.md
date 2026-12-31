@@ -185,6 +185,8 @@ stop the capture or the other clients.
 - The RDP client has no sound, printers, local disks or gateway.
 - An RDP server without TLS, for example Windows XP, does not operate with the
   RDP client. The old RDP encryption is not safe.
+- xrdp 0.9 sometimes stops the connection while the screen size changes. The
+  client then connects again without a question.
 - xrdp 0.9 ignores typed characters that are not on a US keyboard.
 - A game that reads the positions of the keys does not see typed letters in an
   RDP session.

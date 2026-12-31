@@ -9,6 +9,7 @@
 #include <freerdp/client/channels.h>
 #include <freerdp/client/rdpgfx.h>
 #include <freerdp/codec/color.h>
+#include <freerdp/error.h>
 #include <freerdp/gdi/gdi.h>
 #include <freerdp/gdi/gfx.h>
 #include <freerdp/settings.h>
@@ -200,9 +201,17 @@ void ClientSession::Engine::wait() {
 
     const BOOL result = freerdp_check_event_handles(context);
     rethrow();
-    if (!result || freerdp_shall_disconnect_context(context)) {
-        throwError(freerdp_get_last_error(context), true);
-    }
+    if (result && !freerdp_shall_disconnect_context(context)) return;
+    if (failedResize() && freerdp_reconnect(instance_.get())) return rethrow();
+    rethrow();
+    throwError(freerdp_get_last_error(context), true);
+}
+
+bool ClientSession::Engine::failedResize() {
+    if (!std::exchange(resizing_, false) || session_.stopping()) return false;
+    const rdpContext* const context = instance_->context;
+    return freerdp_get_last_error(context) == FREERDP_ERROR_SUCCESS &&
+           freerdp_get_state(context) < CONNECTION_STATE_ACTIVE;
 }
 
 void ClientSession::Engine::abort() noexcept {
@@ -510,7 +519,7 @@ void ClientSession::Engine::requestDesktopSize(Size size) {
         std::clamp(size.height, kMinDesktop.height, kMaxDesktop.height));
     layout.DesktopScaleFactor = 100;
     layout.DeviceScaleFactor = 100;
-    static_cast<void>(display_->SendMonitorLayout(display_, 1, &layout));
+    resizing_ = display_->SendMonitorLayout(display_, 1, &layout) == CHANNEL_RC_OK;
 }
 
 }  // namespace solidvnc::rdp
