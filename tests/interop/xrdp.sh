@@ -69,8 +69,6 @@ password=ask
 ip=127.0.0.1
 port=-1
 EOF
-# sesman does not start if a stopped service left this file.
-rm -f /run/xrdp/xrdp-sesman.pid
 xrdp-sesman -n -c "$work/sesman.ini" >"$work/sesman.out" 2>&1 &
 pids+=($!)
 wait_port 3350 "$work"/sesman.{out,log}
