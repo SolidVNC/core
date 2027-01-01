@@ -21,6 +21,7 @@
 #include "solidvnc/rfb/compression.h"
 #include "solidvnc/rfb/server_screen.h"
 #include "solidvnc/tls/tls_stream.h"
+#include "solidvnc/video/video_codec.h"
 
 namespace solidvnc::rfb {
 
@@ -31,6 +32,7 @@ class Encoder;
 class HandshakeTimer;
 class PeerChannel;
 class PixelFormat;
+class VideoSender;
 
 /** The settings of a VNC server session. */
 struct ServerOptions {
@@ -86,6 +88,13 @@ struct ServerOptions {
      * sound without compression, for a slow processor and a fast network.
      */
     int soundBitRate = kDefaultSoundBitRate;
+
+    /**
+     * The video functions, for example video::systemCodec(). They must exist
+     * longer than the session. The session then sends the part of the screen
+     * that plays video as H.264, if the client can read it. Null is for no video.
+     */
+    const video::VideoCodec* video = nullptr;
 };
 
 /** The method that a client selected for the sign-in. */
@@ -375,6 +384,9 @@ private:
     /** Tell if there is something to send now. The caller has the lock. */
     bool canSend() const;
 
+    /** Look for a video that started or stopped. The caller has the lock. */
+    void followVideo();
+
     /** Take all that the session must send now. The caller has the lock. */
     Update takeUpdate();
 
@@ -406,7 +418,14 @@ private:
      * @param update  The changes.
      * @param out     The start of the message.
      */
-    void sendPixels(const Update& update, ByteWriter& out);
+    void sendPixels(Update& update, ByteWriter& out);
+
+    /**
+     * Encode the video.
+     * @param update  The changes. The function changes them if it cannot encode the video.
+     * @return The rectangle of the video. It is empty if there is none.
+     */
+    ByteWriter encodeVideo(Update& update);
 
     ServerScreen* screen_;
     const tls::Credentials& credentials_;
@@ -423,6 +442,7 @@ private:
     // Only the thread that sends uses these objects.
     std::map<std::int32_t, std::unique_ptr<Encoder>> encoders_;
     std::vector<Pixel> pixels_;
+    std::unique_ptr<VideoSender> video_;
 
     std::thread sender_;
     std::condition_variable wake_;
@@ -438,6 +458,10 @@ private:
     bool knowsScreens_ = false;
     Size clientSize_;  ///< The size that the client has now.
     std::unique_ptr<DamageMap> damage_;
+    std::unique_ptr<DamageMap> blurred_;  ///< The areas of old video, which need exact pixels.
+    bool knowsVideo_ = false;
+    bool videoFailed_ = false;  ///< The computer cannot encode video.
+    std::optional<Rect> videoArea_;
     bool updateRequested_ = false;
     bool colorMapChanged_ = false;
     bool cursorChanged_ = false;

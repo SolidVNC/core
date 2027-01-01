@@ -14,6 +14,7 @@ inline constexpr std::int32_t kZlib = 6;
 inline constexpr std::int32_t kTight = 7;
 inline constexpr std::int32_t kTrle = 15;
 inline constexpr std::int32_t kZrle = 16;
+inline constexpr std::int32_t kH264 = 50;  ///< "Open H.264", for video.
 
 /**
  * ZRLE tiles that zstd compressed, with one more type of tile for photos.
@@ -37,5 +38,11 @@ inline constexpr std::int32_t kPeerChannel = 0x535A0002;
 /** Add the largest zstd window of the client, as a power of 2. */
 inline constexpr std::int32_t kFirstZstdWindow = 0x535A0100;
 inline constexpr std::int32_t kLastZstdWindow = kFirstZstdWindow + 31;
+
+/**
+ * Tell if only SolidVNC uses a number.
+ * @param number  The number.
+ */
+inline constexpr bool isOurs(std::int32_t number) noexcept { return number >> 16 == 0x535A; }
 
 }  // namespace solidvnc::rfb::encoding

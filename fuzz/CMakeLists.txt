@@ -13,6 +13,7 @@ function(solidvnc_fuzz name library)
 endfunction()
 
 solidvnc_fuzz(fuzz_session rfb)
+target_include_directories(fuzz_session PRIVATE ${PROJECT_SOURCE_DIR}/tests/support)
 solidvnc_fuzz(fuzz_server rfb)
 solidvnc_fuzz(fuzz_peer rfb)
 target_include_directories(fuzz_peer PRIVATE ${PROJECT_SOURCE_DIR}/src/rfb)

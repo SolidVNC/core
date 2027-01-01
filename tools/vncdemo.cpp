@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <list>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -24,6 +25,7 @@ struct Arguments {
     std::string picture;
     std::string certificate;
     int moves = 0;
+    int frames = 0;
     rfb::ServerOptions options;
 };
 
@@ -38,6 +40,7 @@ struct Arguments {
         "  -v        also accept the old VNC password method\n"
         "  -n        also accept clients without a password\n"
         "  -m COUNT  move a square this number of times, then restore the picture\n"
+        "  -f COUNT  play this number of frames of a video, then restore the picture\n"
         "The sign-in uses the environment variables VNC_USER and VNC_PASSWORD.\n",
         stderr);
     std::exit(2);
@@ -63,6 +66,7 @@ Arguments parse(int count, char** values) {
         else if (option == "-v") arguments.options.acceptVncPassword = true;
         else if (option == "-n") arguments.options.acceptNoPassword = true;
         else if (option == "-m") arguments.moves = std::stoi(value());
+        else if (option == "-f") arguments.frames = std::stoi(value());
         else if (option[0] == '-' || !arguments.picture.empty()) usage();
         else arguments.picture = option;
     }
@@ -96,6 +100,28 @@ Framebuffer readPicture(const std::string& path) {
     if (!file) throw std::runtime_error("The picture " + path + " is not complete.");
     return picture;
 }
+
+/** Writes the size of each video that the server encodes. */
+class VideoLog final : public video::VideoCodec {
+public:
+    /**
+     * Make the log.
+     * @param codec  The functions of the system.
+     */
+    explicit VideoLog(const video::VideoCodec& codec) : codec_(codec) {}
+
+    std::unique_ptr<video::VideoEncoder> makeEncoder(const video::VideoFormat& format) const override {
+        auto encoder = codec_.makeEncoder(format);
+        std::printf("video: %dx%d%s\n", format.size.width, format.size.height, encoder ? "" : " failed");
+        std::fflush(stdout);
+        return encoder;
+    }
+    std::unique_ptr<video::VideoDecoder> makeDecoder(Size size) const override { return codec_.makeDecoder(size); }
+    bool canDecode() const override { return codec_.canDecode(); }
+
+private:
+    const video::VideoCodec& codec_;
+};
 
 /** One client. It writes its events to the standard output. */
 class Client final : public rfb::ServerListener {
@@ -184,6 +210,26 @@ void moveSquare(rfb::ServerScreen& screen, const Framebuffer& picture, int count
     screen.update(picture, all);
 }
 
+/**
+ * Play a video in the center of the picture, and then restore the picture.
+ * @param screen   The screen.
+ * @param picture  The picture. The video shows its center, which moves.
+ * @param count    The number of frames.
+ */
+void playVideo(rfb::ServerScreen& screen, const Framebuffer& picture, int count) {
+    const Size size = picture.size();
+    const Rect window{size.width / 4, size.height / 4, size.width / 2, size.height / 2};
+    Framebuffer frame = picture;
+    for (int i = 0; i < count; ++i) {
+        for (int y = window.y; y < window.y + window.height; ++y) {
+            std::copy_n(picture.row(y) + i * 2 % window.width, window.width, frame.row(y) + window.x);
+        }
+        screen.update(frame, std::span(&window, 1));
+        std::this_thread::sleep_for(std::chrono::milliseconds(33));
+    }
+    screen.update(picture, std::span(&window, 1));
+}
+
 }  // namespace
 
 /**
@@ -193,7 +239,7 @@ void moveSquare(rfb::ServerScreen& screen, const Framebuffer& picture, int count
  */
 int main(int count, char** values) {
     try {
-        const Arguments arguments = parse(count, values);
+        Arguments arguments = parse(count, values);
         const Framebuffer picture = readPicture(arguments.picture);
         const tls::Credentials credentials = tls::Credentials::generate("localhost");
         if (!arguments.certificate.empty()) {
@@ -208,12 +254,16 @@ int main(int count, char** values) {
                     credentials.identity().catchphrase.c_str());
         std::fflush(stdout);
 
+        std::optional<VideoLog> videoLog;
+        const video::VideoCodec* codec = arguments.frames > 0 ? video::systemCodec() : nullptr;
+        if (codec != nullptr) arguments.options.video = &videoLog.emplace(*codec);
         std::list<Client> clients;
         while (std::unique_ptr<TcpStream> stream = listener.accept()) {
             clients.remove_if([](const Client& client) { return client.ended(); });
             clients.emplace_back(std::move(stream), screen, credentials, arguments.options);
             if (screen.layout().size == picture.size()) {
                 moveSquare(screen, picture, arguments.moves);
+                playVideo(screen, picture, arguments.frames);
             }
         }
         return 0;

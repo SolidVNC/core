@@ -144,6 +144,38 @@ solidvnc_library(p2p
 target_include_directories(solidvnc_p2p PRIVATE ${PROJECT_SOURCE_DIR}/src/base ${PROJECT_SOURCE_DIR}/src/tls)
 target_link_libraries(solidvnc_p2p PUBLIC solidvnc::base PRIVATE solidvnc::tls solidvnc_mbedtls)
 
+# The H.264 functions of the operating system.
+if(ANDROID)
+  set(solidvnc_video android)
+elseif(CMAKE_SYSTEM_NAME MATCHES "Linux|BSD" AND NOT solidvnc_dos)
+  set(solidvnc_video gstreamer)
+elseif(WIN32 AND NOT CLANG_RETRO_TARGET STREQUAL "win95")
+  set(solidvnc_video windows)
+elseif(APPLE)
+  include(CheckIncludeFileCXX)
+  check_include_file_cxx(VideoToolbox/VideoToolbox.h SOLIDVNC_HAS_VIDEOTOOLBOX)
+  if(SOLIDVNC_HAS_VIDEOTOOLBOX)
+    set(solidvnc_video apple)
+  else()
+    set(solidvnc_video none)
+  endif()
+else()
+  set(solidvnc_video none)
+endif()
+solidvnc_library(video
+  src/video/h264.cpp
+  src/video/nv12.cpp
+  src/video/system_${solidvnc_video}.cpp)
+target_link_libraries(solidvnc_video PUBLIC solidvnc::base)
+if(solidvnc_video STREQUAL "gstreamer")
+  target_link_libraries(solidvnc_video PRIVATE ${CMAKE_DL_LIBS})
+elseif(solidvnc_video STREQUAL "android")
+  target_link_libraries(solidvnc_video PRIVATE mediandk)
+elseif(solidvnc_video STREQUAL "apple")
+  target_link_libraries(solidvnc_video PRIVATE "-framework VideoToolbox" "-framework CoreMedia"
+    "-framework CoreVideo" "-framework CoreFoundation")
+endif()
+
 solidvnc_library(rfb
   src/rfb/client_session.cpp
   src/rfb/damage_map.cpp
@@ -163,8 +195,12 @@ solidvnc_library(rfb
   src/rfb/server_sign_in.cpp
   src/rfb/sound_codec.cpp
   src/rfb/sound_messages.cpp
+  src/rfb/video_decoder.cpp
+  src/rfb/video_finder.cpp
+  src/rfb/video_sender.cpp
   src/rfb/zstd_codec.cpp)
-target_link_libraries(solidvnc_rfb PUBLIC solidvnc::base solidvnc::tls PRIVATE solidvnc_zlib
+target_include_directories(solidvnc_rfb PRIVATE ${PROJECT_SOURCE_DIR}/src/video)
+target_link_libraries(solidvnc_rfb PUBLIC solidvnc::base solidvnc::tls solidvnc::video PRIVATE solidvnc_zlib
   solidvnc_zstd solidvnc_opus)
 
 solidvnc_library(record

@@ -35,6 +35,7 @@ jobs:
       retro: ${{ steps.find.outputs.retro }}
       retro_tests: ${{ steps.find.outputs.retro_tests }}
       freerdp: ${{ steps.find.outputs.freerdp }}
+      android: ${{ steps.find.outputs.android }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -43,9 +44,9 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          rfb=false rdp=false ica=false record=false print=false files=false sso=false p2p=false tls=false all=false freerdp=false
+          rfb=false rdp=false ica=false record=false print=false files=false sso=false p2p=false tls=false all=false freerdp=false android=false
           if [ -z "$BASE" ]; then
-            all=true freerdp=true
+            all=true freerdp=true android=true
           else
             files=$(git diff --name-only "$BASE...HEAD")
             echo "$files"
@@ -56,7 +57,7 @@ jobs:
             fi
             # The encryption uses functions of the operating system.
             if changed '^(src|include/solidvnc|tests)/tls/'; then tls=true; fi
-            if changed '^((src|include/solidvnc|tests)/rfb/|tests/data/|tests/interop/[^ikp]|tools/(vnc|probe|CMakeLists)|(fuzz|bench)/)'; then
+            if changed '^((src|include/solidvnc|tests)/(rfb|video)/|tests/data/|tests/interop/[^ikp]|tools/(vnc|probe|CMakeLists)|(fuzz|bench)/)'; then
               rfb=true
             fi
             if changed '^((src|include/solidvnc|tests)/rdp/|third_party/freerdp/|tests/(rdp_native|interop/[^ikp])|tools/(rdp|native|probe|CMakeLists)|fuzz/(CMake|make|viewer|fuzz_rdp)|bench/(CMake|loads|bench_rdp))'; then
@@ -69,8 +70,9 @@ jobs:
             if changed '^((src|include/solidvnc|tests)/p2p/|tests/interop/p2p|tools/p2p|fuzz/(CMake|make|fuzz_p2p)|bench/(CMake|bench_p2p))'; then
               p2p=true
             fi
+            if changed '^((src|include/solidvnc|tests)/video/|tests/(android|data)/|\.github/)'; then android=true; fi
             # These functions are different on each operating system.
-            if changed '^src/p2p/datagram_sockets'; then all=true; fi
+            if changed '^src/(p2p/datagram_sockets|video/system_)'; then all=true; fi
             if changed '^((src|include/solidvnc|tests)/sso/|tests/interop/kerberos|fuzz/fuzz_open_id)'; then sso=true; fi
             if changed '^((src|include/solidvnc|tests)/files/|bench/(CMake|loads|bench_files))'; then files=true; fi
             if changed '^((src|include/solidvnc|tests)/print/|fuzz/(CMake|make|fuzz_print)|bench/(CMake|loads|bench_print))'; then
@@ -83,7 +85,7 @@ jobs:
           tests=
           if $all; then tests='base|' ica=true files=true sso=true p2p=true; fi
           if $all || $tls; then tests+='tls|' rfb=true rdp=true all=true; fi
-          if $rfb; then tests+='rfb|' record=true print=true; fi
+          if $rfb; then tests+='rfb|video|' record=true print=true; fi
           if $record; then tests+='record|'; fi
           if $print; then tests+='print|'; fi
           if $files || $rfb; then tests+='files|'; fi
@@ -120,6 +122,7 @@ jobs:
             echo "retro=[$(tr -d '\n ' <<<"$retro")]"
             echo "retro_tests=[$(tr -d '\n ' <<<"$retro_tests")]"
             echo "freerdp=$freerdp"
+            echo "android=$android"
           } | tee -a "$GITHUB_OUTPUT"
 
   linux:
@@ -150,7 +153,7 @@ jobs:
             -DSOLIDVNC_RDP=${{ needs.changes.outputs.rdp }} ${{ matrix.options }}
           targets=$(sed 's/[^|]*/test_&/g; s/|/ /g' <<<"$TESTS")
           if [ "${{ matrix.name }}" = gcc ]; then
-            [[ $TESTS != *rfb* ]] || targets="$targets bench_decoders bench_encoders bench_tls"
+            [[ $TESTS != *rfb* ]] || targets="$targets bench_decoders bench_encoders bench_tls bench_video"
             [[ $TESTS != *rdp* ]] || targets="$targets bench_rdp"
             [[ $TESTS != *ica* ]] || targets="$targets bench_ica"
             [[ $TESTS != *p2p* ]] || targets="$targets bench_p2p"
@@ -161,6 +164,11 @@ jobs:
           cmake --build build --target $targets
       - name: Test
         run: ctest --test-dir build --output-on-failure -R "^($TESTS)\$"
+      - name: Test the video functions of the system
+        if: matrix.name != 'clang-tsan' && contains(needs.changes.outputs.tests, 'video')
+        run: |
+          sudo apt-get install -y -qq --no-install-recommends gstreamer1.0-plugins-base gstreamer1.0-plugins-bad
+          SOLIDVNC_NEEDS_VIDEO=1 build/tests/test_video
       - name: Test with a Kerberos server
         if: contains(needs.changes.outputs.tests, 'sso')
         run: |
@@ -191,6 +199,7 @@ jobs:
           packages: >-
             tigervnc-standalone-server tigervnc-tools x11vnc xvfb xterm
             x11-xserver-utils hsetroot imagemagick openssl tigervnc-viewer
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-bad
       - name: Build
         run: |
           cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSOLIDVNC_TESTS=OFF
@@ -198,7 +207,7 @@ jobs:
       - name: Test with TigerVNC and x11vnc
         run: tests/interop/run.sh build/tools/vncprobe
       - name: Test the server side with the viewer of TigerVNC
-        run: tests/interop/server.sh build/tools/vncdemo
+        run: tests/interop/server.sh build/tools/vncdemo build/tools/vncprobe
 
   interop-rdp:
     needs: changes
@@ -347,6 +356,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       SOLIDVNC_TEST_DATA: ${{ github.workspace }}/tests/data
+      # The computers of GitHub have Media Foundation and VideoToolbox.
+      SOLIDVNC_NEEDS_VIDEO: ${{ matrix.target != 'win95' && '1' || '' }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -497,6 +508,7 @@ jobs:
         run: ctest --test-dir build -C Release --output-on-failure
         env:
           SOLIDVNC_OPENID_ISSUER: https://accounts.google.com
+          SOLIDVNC_NEEDS_VIDEO: 1
       # GitHub has few free Macs, thus the same one also builds for the iPhone.
       - name: Build the libraries for the iPhone
         if: runner.os == 'macOS' && needs.changes.outputs.all == 'true'
@@ -595,12 +607,34 @@ jobs:
             -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26
           cmake --build build --config Release --parallel
 
+  # The video decoder of Android, in the emulator.
+  android-test:
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
+    name: run Android
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/prepare
+        with:
+          name: android-test
+      - name: Build
+        run: |
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSOLIDVNC_TOOLS=OFF \
+            -DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK_LATEST_HOME/build/cmake/android.toolchain.cmake \
+            -DANDROID_ABI=x86_64 -DANDROID_PLATFORM=android-26 -DANDROID_STL=c++_static
+          cmake --build build --target test_video
+      - name: Test
+        run: |
+          sudo chmod 666 /dev/kvm
+          DATA=tests/data tests/android/run.sh build/tests/test_video
+
   # One result for the branch rules. A job that was not necessary is not a
   # failure. The step shows each result, because GitHub can stop a job that
   # found no free computer.
   result:
     if: always()
-    needs: [changes, linux, interop, interop-rdp, fuzz, retro, retro-test, dos, old-mac, native, freerdp, android]
+    needs: [changes, linux, interop, interop-rdp, fuzz, retro, retro-test, dos, old-mac, native, freerdp, android, android-test]
     runs-on: ubuntu-24.04
     steps:
       - name: Examine the results

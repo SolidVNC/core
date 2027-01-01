@@ -6,12 +6,16 @@
 namespace solidvnc::rfb {
 
 void DamageMap::resize(Size size) {
+    clear(size);
+    add({0, 0, size.width, size.height});
+}
+
+void DamageMap::clear(Size size) {
     size_ = size;
     columns_ = (size.width + kCell - 1) / kCell;
     const int rows = (size.height + kCell - 1) / kCell;
     cells_.assign(static_cast<std::size_t>(columns_) * static_cast<std::size_t>(rows), Rect{});
     count_ = 0;
-    add({0, 0, size.width, size.height});
 }
 
 void DamageMap::add(const Rect& area) {
@@ -39,15 +43,17 @@ void DamageMap::add(const Rect& area) {
     }
 }
 
-std::vector<Rect> DamageMap::take() {
+std::vector<Rect> DamageMap::take(int limit) {
     std::vector<Rect> list;
     // The rectangles that end at the top of the current row of cells.
     std::vector<std::size_t> above;
-    for (std::size_t start = 0; count_ > 0 && start < cells_.size(); start += columns_) {
+    for (std::size_t start = 0; count_ > 0 && limit > 0 && start < cells_.size(); start += columns_) {
         std::vector<std::size_t> current;
-        for (int column = 0; column < columns_; ++column) {
+        for (int column = 0; column < columns_ && limit > 0; ++column) {
             Rect& cell = cells_[start + column];
             if (cell.empty()) continue;
+            --count_;
+            --limit;
             // Join the cells of a row if they have the same height.
             Rect* const left = current.empty() ? nullptr : &list[current.back()];
             if (left != nullptr && left->x + left->width == cell.x && left->y == cell.y &&
@@ -75,7 +81,6 @@ std::vector<Rect> DamageMap::take() {
         above = std::move(current);
     }
     std::erase_if(list, [](const Rect& area) { return area.empty(); });
-    count_ = 0;
     return list;
 }
 

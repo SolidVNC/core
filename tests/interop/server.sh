@@ -3,9 +3,11 @@
 #
 # Test the server side with the viewer of TigerVNC on this computer.
 #
-#   tests/interop/server.sh VNCDEMO
+#   tests/interop/server.sh VNCDEMO [VNCPROBE]
 #
-#   VNCDEMO  the path of the vncdemo program
+#   VNCDEMO   the path of the vncdemo program
+#   VNCPROBE  the path of the vncprobe program. It gets a video. This computer
+#             must have H.264 functions (GStreamer with openh264).
 #
 # The picture of the viewer must be the same as the picture of the server.
 # Needs xtigervncviewer, vncpasswd, Xvfb, xsetroot and ImageMagick.
@@ -26,6 +28,8 @@ wait_display :81
 wait_port 5981
 export DISPLAY=:81
 
+port=5981
+
 # Start the viewer and compare the pictures.
 #   $1     the name of the test
 #   $2     the largest permitted difference, from 0 (the same) to 1
@@ -35,7 +39,7 @@ check() {
   shift 2
   : >"$work/log"
   xtigervncviewer -FullScreen -RemoteResize=0 -AlertOnFatalError=0 -ReconnectOnError=0 \
-    -X509CA="$work/cert.pem" "$@" localhost::5981 >"$work/viewer.log" 2>&1 &
+    -X509CA="$work/cert.pem" "$@" localhost::$port >"$work/viewer.log" 2>&1 &
   viewer=$!
   pids+=($viewer)
   for _ in $(seq 40); do
@@ -65,4 +69,28 @@ check viewer-64-colors 0.2 -AutoSelect=0 -FullColor=0 -LowColorLevel=1 -Preferre
 for types in X509Plain X509Vnc X509None VncAuth None; do
   check "viewer-$types" 0 -SecurityTypes=$types
 done
+
+# TigerVNC also knows H.264, but it must not get it: version 1.13 writes out of
+# its memory. After the video, the picture must be the same again.
+"$demo" -p 5982 -c "$work/cert.pem" -b 0 -n -f 90 "$work/server.ppm" >"$work/video.log" &
+pids+=($!)
+wait_port 5982
+port=5982
+check viewer-video 0
+if grep "^video" "$work/video.log"; then
+  echo "FAILED  TigerVNC got H.264"
+  failed=1
+fi
+
+# The client of this library gets the video.
+if [ -n "${2:-}" ]; then
+  "$2" -e h264 -o "$work/video.ppm" localhost::5982 >"$work/probe.log" || failed=1
+  if cmp "$work/video.ppm" "$work/server.ppm" && grep -q "^video: 320x240$" "$work/video.log"; then
+    echo "ok      vncprobe-video"
+  else
+    echo "FAILED  vncprobe-video"
+    cat "$work/video.log" "$work/probe.log"
+    failed=1
+  fi
+fi
 exit $failed

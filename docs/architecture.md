@@ -8,6 +8,7 @@
 | `solidvnc::tls` | `src/tls` | The encrypted connections and the identity of a server |
 | `solidvnc::p2p` | `src/p2p` | The [direct connections](direct-connections.md) between two computers that are behind routers |
 | `solidvnc::rfb` | `src/rfb` | The client side and the server side of VNC. RFB is the name of its protocol. |
+| `solidvnc::video` | `src/video` | The H.264 functions of the system. Refer to [Video](video.md). |
 | `solidvnc::rdp` | `src/rdp` | The client side of RDP. It is optional and uses FreeRDP. |
 | `solidvnc::rdp_native` | `src/rdp/native` | The client side of RDP with [our own code](rdp.md). It will replace `solidvnc::rdp`. |
 | `solidvnc::sso` | `src/sso` | The tokens of [single sign-on](sign-in.md): it makes them for the client and examines them for the server |
@@ -151,7 +152,7 @@ the screen, does the input, and decides who can connect.
 | Part | Supported now |
 | --- | --- |
 | Security | [VeNCrypt with TLS](encryption.md), [single sign-on](sign-in.md), none, VNC password |
-| Encodings | Raw, Hextile, ZRLE, Tight, [zstd](zstd-encoding.md) |
+| Encodings | Raw, Hextile, ZRLE, Tight, [zstd](zstd-encoding.md), [H.264](video.md) for video |
 | Pixel formats | 8, 16 and 32 bits, and 8 bits with a color map |
 | Other functions | Mouse pointer shape, desktop size, screens, desktop name, compression level |
 

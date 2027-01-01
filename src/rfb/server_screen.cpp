@@ -2,9 +2,11 @@
 #include "solidvnc/rfb/server_screen.h"
 
 #include <algorithm>
+#include <array>
 #include <stdexcept>
 
 #include "messages.h"
+#include "video_finder.h"
 
 namespace solidvnc::rfb {
 namespace {
@@ -30,8 +32,9 @@ std::vector<Monitor> checkLayout(Size size, std::vector<Monitor> monitors) {
 }  // namespace
 
 ServerScreen::ServerScreen(Size size, std::string name, std::vector<Monitor> monitors)
-    : monitors_(checkLayout(size, std::move(monitors))), name_(std::move(name)) {
+    : monitors_(checkLayout(size, std::move(monitors))), name_(std::move(name)), video_(std::make_unique<VideoFinder>()) {
     picture_.resize(size);
+    video_->resize(size);
 }
 
 ServerScreen::~ServerScreen() = default;
@@ -53,7 +56,12 @@ void ServerScreen::update(const Pixel* pixels, std::ptrdiff_t stride,
             }
         }
     }
-    if (!changed.empty()) notify(Change::Picture, changed);
+    if (changed.empty()) return;
+    {
+        const std::scoped_lock lock(mutex_);
+        video_->add(changed, VideoFinder::Clock::now(), [this](const Rect& area) { return isPhoto(area); });
+    }
+    notify(Change::Picture, changed);
 }
 
 void ServerScreen::update(const Framebuffer& picture, std::span<const Rect> damage) {
@@ -91,11 +99,30 @@ Rect ServerScreen::copyChanged(const Pixel* pixels, std::ptrdiff_t stride, const
     return {area.x + left, area.y + first, right - left, last - first + 1};
 }
 
+bool ServerScreen::isPhoto(const Rect& area) const {
+    constexpr int kSide = 8;
+    constexpr std::ptrdiff_t kManyColors = 24;
+    std::array<Pixel, kSide * kSide> colors;
+    for (int i = 0; i < kSide * kSide; ++i) {
+        const int x = area.x + area.width * (i % kSide) / kSide;
+        const int y = area.y + area.height * (i / kSide) / kSide;
+        colors[static_cast<std::size_t>(i)] = picture_.row(y)[x];
+    }
+    std::ranges::sort(colors);
+    return std::unique(colors.begin(), colors.end()) - colors.begin() >= kManyColors;
+}
+
+std::optional<Rect> ServerScreen::videoArea() const {
+    const std::scoped_lock lock(mutex_);
+    return video_->area(VideoFinder::Clock::now());
+}
+
 void ServerScreen::resize(Size size, std::vector<Monitor> monitors) {
     monitors = checkLayout(size, std::move(monitors));
     {
         const std::scoped_lock lock(mutex_);
         picture_.resize(size);
+        video_->resize(size);
         monitors_ = std::move(monitors);
     }
     notify(Change::Layout);

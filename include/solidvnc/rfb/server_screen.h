@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -12,6 +13,8 @@
 #include "solidvnc/base/session.h"
 
 namespace solidvnc::rfb {
+
+class VideoFinder;
 
 /** The size of the shared picture, and the screens in it. */
 struct ScreenLayout {
@@ -87,6 +90,12 @@ public:
     /** Get the size and the screens. */
     ScreenLayout layout() const;
 
+    /**
+     * Get the part of the picture that plays video now.
+     * The sessions use it for clients that can receive video.
+     */
+    std::optional<Rect> videoArea() const;
+
     /** Get the shape of the mouse pointer. It is null before setCursor(). */
     std::shared_ptr<const CursorImage> cursor() const;
 
@@ -139,17 +148,24 @@ private:
     Rect copyChanged(const Pixel* pixels, std::ptrdiff_t stride, const Rect& area);
 
     /**
+     * Tell if an area has many colors, as a photo. The caller has the lock.
+     * @param area  The area.
+     */
+    bool isPhoto(const Rect& area) const;
+
+    /**
      * Tell all of the observers about a change.
      * @param change  The part of the screen.
      * @param damage  The changed areas.
      */
     void notify(Change change, std::span<const Rect> damage = {});
 
-    mutable std::mutex mutex_;  ///< Protects the four values below.
+    mutable std::mutex mutex_;  ///< Protects the five values below.
     Framebuffer picture_;
     std::vector<Monitor> monitors_;
     std::shared_ptr<const CursorImage> cursor_;
     std::string name_;
+    std::unique_ptr<VideoFinder> video_;
 
     std::mutex observersMutex_;
     std::vector<Observer*> observers_;

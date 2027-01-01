@@ -42,4 +42,33 @@ inline std::vector<Rect> cut(const std::vector<Rect>& areas, Size limit) {
     return list;
 }
 
+/**
+ * Remove an area from a list of areas.
+ * @param areas  The list. An area can become some smaller ones.
+ * @param hole   The area to remove.
+ * @return True if the list had a part of the area.
+ */
+inline bool remove(std::vector<Rect>& areas, const Rect& hole) {
+    std::vector<Rect> kept;
+    bool found = false;
+    for (const Rect& area : areas) {
+        const Rect inside = area.intersect(hole);
+        if (inside.empty()) {
+            kept.push_back(area);
+            continue;
+        }
+        found = true;
+        const int right = inside.x + inside.width;
+        const int bottom = inside.y + inside.height;
+        for (const Rect& part : {Rect{area.x, area.y, area.width, inside.y - area.y},
+                                 Rect{area.x, bottom, area.width, area.y + area.height - bottom},
+                                 Rect{area.x, inside.y, inside.x - area.x, inside.height},
+                                 Rect{right, inside.y, area.x + area.width - right, inside.height}}) {
+            if (!part.empty()) kept.push_back(part);
+        }
+    }
+    areas = std::move(kept);
+    return found;
+}
+
 }  // namespace solidvnc::rfb

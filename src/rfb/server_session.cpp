@@ -18,12 +18,18 @@
 #include "solidvnc/base/error.h"
 #include "solidvnc/base/text.h"
 #include "solidvnc/rfb/encodings.h"
+#include "video_sender.h"
 
 namespace solidvnc::rfb {
 namespace {
 
 constexpr std::size_t kMaxRectangles = 0xFFFE;
+constexpr std::size_t kExtra = 3;  ///< The pointer, the name and the video.
 constexpr std::size_t kSendSize = 64 * 1024;
+constexpr std::chrono::milliseconds kVideoTime{100};  ///< The time between two looks for the end of a video.
+
+/** The cells of old video in one update. Thus other changes do not wait for a full photo. */
+constexpr int kBlurredCells = 32;
 
 }  // namespace
 
@@ -45,6 +51,7 @@ struct ServerSession::Update {
     std::int32_t encoding = 0;
     Compression compression;
     std::vector<Rect> areas;
+    std::optional<Rect> video;  ///< The video area, if it changed.
 };
 
 ServerSession::ServerSession(std::unique_ptr<Stream> stream, ServerScreen& screen,
@@ -59,7 +66,9 @@ ServerSession::ServerSession(std::unique_ptr<Stream> stream, ServerScreen& scree
                                           [this] { wakeSender(); }, options.soundBitRate)),
       format_(std::make_shared<const PixelFormat>()),
       compression_(std::make_unique<Compression>()),
-      damage_(std::make_unique<DamageMap>()) {
+      damage_(std::make_unique<DamageMap>()),
+      blurred_(std::make_unique<DamageMap>()) {
+    if (options.video != nullptr) video_ = std::make_unique<VideoSender>(*options.video);
     if (!options.acceptUserName && !options.acceptVncPassword && !options.acceptNoPassword &&
         options.tokens.empty()) {
         throw std::invalid_argument("The options permit no sign-in method.");
@@ -144,6 +153,7 @@ void ServerSession::initialize() {
         const std::scoped_lock lock(mutex_);
         clientSize_ = screen_->layout().size;
         damage_->resize(clientSize_);
+        blurred_->clear(clientSize_);
         nameChanged_ = false;
         message.u16(clampToU16(clientSize_.width)).u16(clampToU16(clientSize_.height));
         format_->write(message);
@@ -190,9 +200,11 @@ void ServerSession::readEncodings() {
     std::vector<std::int32_t> encodings;
     Compression compression;
     compression.windowLog = 0;
-    bool cursor = false, name = false, size = false, screens = false;
+    bool cursor = false, name = false, size = false, screens = false, video = false;
+    bool solid = false;  // The client is a SolidVNC viewer.
     for (int count = reader.u16(); count > 0; --count) {
         const std::int32_t number = reader.s32();
+        solid = solid || encoding::isOurs(number);
         switch (number) {
             case encoding::kZstd:
             case encoding::kZrle:
@@ -201,6 +213,7 @@ void ServerSession::readEncodings() {
             case encoding::kRaw:
                 encodings.push_back(number);
                 break;
+            case encoding::kH264: video = true; break;
             case encoding::kCursor: cursor = true; break;
             case encoding::kDesktopName: name = true; break;
             case encoding::kDesktopSize: size = true; break;
@@ -230,6 +243,8 @@ void ServerSession::readEncodings() {
         // The first message with the screens tells the client that it can change the size.
         layoutChanged_ = layoutChanged_ || (screens && !knowsScreens_);
         knowsCursor_ = cursor;
+        // TigerVNC 1.13 writes out of its memory if the video is narrower than the picture.
+        knowsVideo_ = video && solid;
         knowsName_ = name;
         knowsSize_ = size;
         knowsScreens_ = screens;
@@ -387,7 +402,7 @@ bool ServerSession::canSend() const {
 }
 
 bool ServerSession::canUpdate() const {
-    return updateRequested_ && (!damage_->empty() || layoutChanged_ || resizeRefused_ ||
+    return updateRequested_ && (!damage_->empty() || !blurred_->empty() || layoutChanged_ || resizeRefused_ ||
                                 (cursorChanged_ && knowsCursor_) || (nameChanged_ && knowsName_));
 }
 
@@ -411,6 +426,8 @@ ServerSession::Update ServerSession::takeUpdate() {
         if (update.newLayout) {
             clientSize_ = update.layout.size;
             damage_->resize(clientSize_);
+            blurred_->clear(clientSize_);
+            videoArea_.reset();
         }
         return update;
     }
@@ -419,14 +436,37 @@ ServerSession::Update ServerSession::takeUpdate() {
     update.encoding = encoding_;
     update.compression = *compression_;
     update.areas = damage_->take();
+    const std::vector<Rect> blurred = blurred_->take(kBlurredCells);
+    update.areas.insert(update.areas.end(), blurred.begin(), blurred.end());
+    if (videoArea_ && remove(update.areas, *videoArea_)) update.video = videoArea_;
     return update;
+}
+
+void ServerSession::followVideo() {
+    // After a new size, the client must know it first.
+    const bool possible = video_ && knowsVideo_ && !videoFailed_ && !layoutChanged_;
+    std::optional<Rect> area = possible ? screen_->videoArea() : std::nullopt;
+    if (area && !area->fitsIn(clientSize_)) area.reset();
+    if (area == videoArea_) return;
+    if (videoArea_) blurred_->add(*videoArea_);
+    videoArea_ = area;
 }
 
 void ServerSession::sendChanges() {
     try {
         std::unique_lock lock(mutex_);
         for (;;) {
-            wake_.wait(lock, [this] { return ending_ || canSend(); });
+            const auto ready = [this] {
+                followVideo();
+                return ending_ || canSend();
+            };
+            while (!ready()) {
+                if (videoArea_) {
+                    wake_.wait_for(lock, kVideoTime);
+                } else {
+                    wake_.wait(lock);
+                }
+            }
             if (ending_) return;
             Update update = takeUpdate();
             lock.unlock();
@@ -510,17 +550,34 @@ void ServerSession::putCursor(const Update& update, ByteWriter& out) {
     }
 }
 
-void ServerSession::sendPixels(const Update& update, ByteWriter& out) {
+ByteWriter ServerSession::encodeVideo(Update& update) {
+    ByteWriter out;
+    if (!update.video) {
+        // Keep the encoder only while its video plays.
+        const std::scoped_lock lock(mutex_);
+        if (video_ && !videoArea_) video_->stop();
+    } else if (!video_->encode(*screen_, *update.video, out)) {
+        out.clear();
+        update.areas.push_back(*update.video);
+        const std::scoped_lock lock(mutex_);
+        videoFailed_ = true;
+    }
+    return out;
+}
+
+void ServerSession::sendPixels(Update& update, ByteWriter& out) {
+    const ByteWriter video = encodeVideo(update);
     std::unique_ptr<Encoder>& encoder = encoders_[update.encoding];
     if (!encoder) encoder = makeEncoder(update.encoding);
     std::vector<Rect> blocks = cut(update.areas, encoder->maxBlock());
-    if (blocks.size() > kMaxRectangles - 2) {
+    if (blocks.size() > kMaxRectangles - kExtra) {
         // The other areas come with the next update.
         const std::scoped_lock lock(mutex_);
-        for (std::size_t i = kMaxRectangles - 2; i < blocks.size(); ++i) damage_->add(blocks[i]);
-        blocks.resize(kMaxRectangles - 2);
+        for (std::size_t i = kMaxRectangles - kExtra; i < blocks.size(); ++i) damage_->add(blocks[i]);
+        blocks.resize(kMaxRectangles - kExtra);
     }
-    const std::size_t extra = (update.cursor ? 1U : 0U) + (update.name ? 1U : 0U);
+    const std::size_t extra = (update.cursor ? 1U : 0U) + (update.name ? 1U : 0U) +
+                              (video.size() != 0 ? 1U : 0U);
     out.u16(static_cast<std::uint16_t>(blocks.size() + extra));
     if (update.cursor) putCursor(update, out);
     if (update.name) {
@@ -541,6 +598,7 @@ void ServerSession::sendPixels(const Update& update, ByteWriter& out) {
             out.clear();
         }
     }
+    if (video.size() != 0) out.bytes(video.data());
     connection_->send(out);
 }
 
