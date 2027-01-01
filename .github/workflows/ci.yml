@@ -43,7 +43,7 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          rfb=false rdp=false ica=false tls=false all=false freerdp=false
+          rfb=false rdp=false ica=false files=false tls=false all=false freerdp=false
           if [ -z "$BASE" ]; then
             all=true freerdp=true
           else
@@ -66,11 +66,13 @@ jobs:
             if changed '^((src|include/solidvnc|tests)/ica/|tests/interop/ica|tools/(ica|probe|CMakeLists)|fuzz/(CMake|make|viewer|fuzz_ica)|bench/(CMake|loads|bench_ica))'; then
               ica=true
             fi
+            if changed '^((src|include/solidvnc|tests)/files/|bench/(CMake|loads|bench_files))'; then files=true; fi
           fi
           tests=
-          if $all; then tests='base|' ica=true; fi
+          if $all; then tests='base|' ica=true files=true; fi
           if $all || $tls; then tests+='tls|' rfb=true rdp=true all=true; fi
           if $rfb; then tests+='rfb|'; fi
+          if $files || $rfb; then tests+='files|'; fi
           if $rdp; then tests+='rdp|'; fi
           if $ica; then tests+='ica|'; fi
           fuzz=
@@ -128,6 +130,7 @@ jobs:
           if [ "${{ matrix.name }}" = gcc ]; then
             [[ $TESTS != *rfb* ]] || targets="$targets bench_decoders bench_encoders bench_tls"
             [[ $TESTS != *ica* ]] || targets="$targets bench_ica"
+            [[ $TESTS != *files* ]] || targets="$targets bench_files"
           fi
           cmake --build build --target $targets
       - name: Test
@@ -276,7 +279,7 @@ jobs:
         if: matrix.target == 'win95'
         run: |
           tool=$(find ~/.local/opt/clang-retro -name check-imports.py | head -n 1)
-          python3 "$tool" build/tests/test_base.exe build/tests/test_tls.exe build/tests/test_rfb.exe build/tests/test_ica.exe build/tools/vncprobe.exe build/tools/vncdemo.exe build/tools/icaprobe.exe
+          python3 "$tool" build/tests/test_base.exe build/tests/test_tls.exe build/tests/test_rfb.exe build/tests/test_ica.exe build/tests/test_files.exe build/tools/vncprobe.exe build/tools/vncdemo.exe build/tools/icaprobe.exe
       - name: Examine the imports for Windows XP
         if: matrix.target == 'winxp'
         run: |
@@ -353,7 +356,7 @@ jobs:
           cmake --build build
       - name: Test
         run: |
-          tests/dos/run.sh build/tests/test_base.exe build/tests/test_tls.exe
+          tests/dos/run.sh build/tests/test_base.exe build/tests/test_tls.exe build/tests/test_files.exe
           DATA=tests/data tests/dos/run.sh build/tests/test_rfb.exe
       - uses: actions/upload-artifact@v7
         with:

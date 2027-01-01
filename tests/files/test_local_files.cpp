@@ -41,7 +41,7 @@ public:
     /** Wait for the next result. */
     std::string next() {
         std::unique_lock lock(mutex_);
-        REQUIRE(changed_.wait_for(lock, std::chrono::seconds(20), [this] { return used_ < results_.size(); }));
+        REQUIRE(changed_.wait_for(lock, std::chrono::seconds(60), [this] { return used_ < results_.size(); }));
         return results_[used_++];
     }
 
@@ -71,7 +71,7 @@ FileBlock block(const std::string& text) {
 }  // namespace
 
 TEST_CASE("DiskFile reads and writes at a position") {
-    const TemporaryDirectory directory("test-disk");
+    const TemporaryDirectory directory("disk");
     const std::string path = directory.file("a.txt");
     DiskFile file;
     CHECK_FALSE(file.open(path, DiskFile::Mode::Read));
@@ -111,7 +111,7 @@ TEST_CASE("DiskFile reads and writes at a position") {
 }
 
 TEST_CASE("LocalFiles never replaces a file") {
-    const TemporaryDirectory directory("test-local");
+    const TemporaryDirectory directory("local");
     writeFile(directory.file("a.txt"), "old");
     DeskLog log;
     LocalFiles files(directory.path);
@@ -131,7 +131,7 @@ TEST_CASE("LocalFiles never replaces a file") {
 }
 
 TEST_CASE("LocalFiles keeps a part, and refuses an incorrect length") {
-    const TemporaryDirectory directory("test-local");
+    const TemporaryDirectory directory("local");
     DeskLog log;
     LocalFiles files(directory.path);
     files.start(log);
@@ -151,7 +151,7 @@ TEST_CASE("LocalFiles keeps a part, and refuses an incorrect length") {
 }
 
 TEST_CASE("LocalFiles does all of its work before its end") {
-    const TemporaryDirectory directory("test-local");
+    const TemporaryDirectory directory("local");
     DeskLog log;
     {
         LocalFiles files(directory.path);
@@ -164,7 +164,7 @@ TEST_CASE("LocalFiles does all of its work before its end") {
 }
 
 TEST_CASE("LocalFiles reads a file in parts") {
-    const TemporaryDirectory directory("test-local");
+    const TemporaryDirectory directory("local");
     writeFile(directory.file("a.txt"), "one two");
     DeskLog log;
     LocalFiles files(directory.path);
@@ -188,9 +188,9 @@ TEST_CASE("LocalFiles reads a file in parts") {
 
 #if !defined(_WIN32) && !defined(__MSDOS__)
 TEST_CASE("LocalFiles does not follow a link") {
-    const TemporaryDirectory directory("test-local");
-    const TemporaryDirectory other("test-other");
-    REQUIRE(symlink("../test-other", directory.file("link").c_str()) == 0);
+    const TemporaryDirectory directory("local");
+    const TemporaryDirectory other("other");
+    REQUIRE(symlink("../other", directory.file("link").c_str()) == 0);
     writeFile(other.file("b.txt"), "b");
     DeskLog log;
     LocalFiles files(directory.path);
@@ -202,6 +202,6 @@ TEST_CASE("LocalFiles does not follow a link") {
     CHECK(filesToSend(directory.file("link")).size() == 1);  // The user selected this link.
     writeFile(directory.file("a:b\\c."), "");
     REQUIRE(filesToSend(directory.path).size() == 1);
-    CHECK(filesToSend(directory.path)[0].name == "test-local/a_b_c_");
+    CHECK(filesToSend(directory.path)[0].name == "local/a_b_c_");
 }
 #endif
