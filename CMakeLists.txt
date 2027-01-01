@@ -87,6 +87,8 @@ solidvnc_library(ica
   src/ica/browser.cpp
   src/ica/canvas.cpp
   src/ica/client_session.cpp
+  src/ica/color_bitmap.cpp
+  src/ica/color_thinwire.cpp
   src/ica/commands.cpp
   src/ica/expander.cpp
   src/ica/framing.cpp
@@ -94,6 +96,9 @@ solidvnc_library(ica
   src/ica/layers.cpp
   src/ica/modules.cpp
   src/ica/object_cache.cpp
+  src/ica/object_ring.cpp
+  src/ica/palette_thinwire.cpp
+  src/ica/pixel_line.cpp
   src/ica/thinwire.cpp
   src/ica/thinwire_bitmaps.cpp
   src/ica/thinwire_copies.cpp

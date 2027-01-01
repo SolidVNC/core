@@ -48,7 +48,7 @@ namespace {
         "           Show the picture of a recording in a PPM file.\n"
         "A recording contains the password and the screen. Use a test account.\n"
         "\nThe options of \"open\":\n"
-        "  -n COLORS the number of colors, 16 or 256 (default 256)\n"
+        "  -n COLORS the number of colors: 16, 256, 32768 or 16777216 (the default)\n"
         "  -r FILE   write a recording of the session\n"
         "%s",
         kProbeHelp);
@@ -141,6 +141,7 @@ int open(int count, char** values) {
         stream = std::make_unique<RecordingStream>(std::move(stream), recording);
     }
     Probe events;
+    events.useCredentials({});  // The user can then sign in on the remote screen.
     ica::ClientSession session(std::move(stream), events, client);
     return operate("icaprobe", session, events, options);
 }
@@ -172,6 +173,7 @@ int replay(const std::string& file, const std::string& picture) {
     ica::ClientOptions options;
     options.basicKey = findKey(stream->expected());
     Probe events;
+    events.useCredentials({});
     ica::ClientSession session(std::move(stream), events, options);
     const SessionResult result = session.run();
     std::printf("updates: %d\nend: %s\n", events.updates(), result.message.c_str());

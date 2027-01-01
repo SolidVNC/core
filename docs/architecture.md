@@ -8,7 +8,7 @@
 | `solidvnc::tls` | `src/tls` | The encrypted connections and the identity of a server |
 | `solidvnc::rfb` | `src/rfb` | The client side and the server side of VNC. RFB is the name of its protocol. |
 | `solidvnc::rdp` | `src/rdp` | The client side of RDP. It is optional and uses FreeRDP. |
-| `solidvnc::ica` | `src/ica` | The client side of Citrix WinFrame and MetaFrame XP. Refer to [ICA](ica.md). |
+| `solidvnc::ica` | `src/ica` | The client side of Citrix ICA, for WinFrame and all later servers. Refer to [ICA](ica.md). |
 
 `rfb` and `rdp` use `tls`, and all of them use `base`. A new protocol gets its own library, which also uses
 `base`. No library uses MFC or a different interface toolkit.

@@ -5,37 +5,46 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
+#include "solidvnc/base/framebuffer.h"
 #include "solidvnc/base/geometry.h"
 
 namespace solidvnc::ica {
 
-/** A picture with one color number in each byte. The rows are together, from the top. */
-class Raster {
+/**
+ * A picture in memory. The rows are together, from the top.
+ * @tparam Value  The type of a pixel: a color number, or a full color.
+ */
+template <class Value>
+class BasicRaster {
 public:
     /**
-     * Make a picture. All of the color numbers are 0.
+     * Make a picture. All of the pixels are 0.
      * @param size  The size.
      */
-    explicit Raster(Size size = {})
+    explicit BasicRaster(Size size = {})
         : size_(size), pixels_(static_cast<std::size_t>(size.area())) {}
 
     /** Get the size. */
     Size size() const noexcept { return size_; }
 
-    /**
-     * Get the first pixel of a row.
-     * @param y  The row.
-     */
-    std::uint8_t* row(int y) noexcept { return pixels_.data() + offset(y); }
+    /** Get all of the pixels. */
+    std::span<Value> pixels() noexcept { return pixels_; }
 
     /**
      * Get the first pixel of a row.
      * @param y  The row.
      */
-    const std::uint8_t* row(int y) const noexcept { return pixels_.data() + offset(y); }
+    Value* row(int y) noexcept { return pixels_.data() + offset(y); }
+
+    /**
+     * Get the first pixel of a row.
+     * @param y  The row.
+     */
+    const Value* row(int y) const noexcept { return pixels_.data() + offset(y); }
 
 private:
     /**
@@ -47,24 +56,34 @@ private:
     }
 
     Size size_;
-    std::vector<std::uint8_t> pixels_;
+    std::vector<Value> pixels_;
 };
 
-/** A pattern of 8 by 8 pixels that fills an area. */
-struct Brush {
-    std::array<std::uint8_t, 64> colors{};  ///< The rows from the top.
-    Point origin;                           ///< The screen position of the first pixel.
+/** A picture with color numbers, for a screen that has a palette. */
+using Raster = BasicRaster<std::uint8_t>;
+
+/** A picture with full colors. */
+using ColorRaster = BasicRaster<Pixel>;
+
+/** A pattern that fills an area. It repeats in the two directions. */
+template <class Value>
+struct BasicBrush {
+    BasicRaster<Value> tile{{1, 1}};
+    Point origin;  ///< The screen position of the first pixel of a tile.
 
     /**
      * Make a brush of one color.
-     * @param color  The color number.
+     * @param color  The color.
      */
-    static Brush solid(std::uint8_t color) {
-        Brush brush;
-        brush.colors.fill(color);
+    static BasicBrush solid(Value color) {
+        BasicBrush brush;
+        *brush.tile.row(0) = color;
         return brush;
     }
 };
+
+using Brush = BasicBrush<std::uint8_t>;
+using ColorBrush = BasicBrush<Pixel>;
 
 /**
  * A raster operation of Windows with three operands. The bits of the number
@@ -93,13 +112,16 @@ public:
      * @param pattern  The pattern bits.
      * @param target   The bits of the destination.
      */
-    constexpr std::uint8_t combine(std::uint8_t pattern, std::uint8_t target) const {
-        unsigned result = 0;
-        if (code_ & 0x01) result |= ~pattern & ~target;
-        if (code_ & 0x02) result |= ~pattern & target;
-        if (code_ & 0x10) result |= pattern & ~target;
-        if (code_ & 0x20) result |= pattern & target;
-        return static_cast<std::uint8_t>(result);
+    template <class Value>
+    constexpr Value combine(std::type_identity_t<Value> pattern, Value target) const {
+        std::uint32_t result = 0;
+        const std::uint32_t p = pattern;
+        const std::uint32_t t = target;
+        if (code_ & 0x01) result |= ~p & ~t;
+        if (code_ & 0x02) result |= ~p & t;
+        if (code_ & 0x10) result |= p & ~t;
+        if (code_ & 0x20) result |= p & t;
+        return static_cast<Value>(result);
     }
 
 private:
@@ -109,16 +131,35 @@ private:
 constexpr RasterOp kCopySource{0xCC};
 constexpr RasterOp kCopyPattern{0xF0};
 
-/** The remote screen as color numbers, and the areas of it that changed. */
-class Canvas : public Raster {
+/**
+ * Get the operation for a pen. Windows has 16 of them, for the color of the
+ * pen and the color of the screen.
+ * @param mix  The low four bits of the Windows ROP2 number, which is from 1 to 16.
+ */
+constexpr RasterOp penOperation(int mix) {
+    const int code = (mix + 15) % 16;
+    return RasterOp(static_cast<std::uint8_t>((code >> 2) * 0x50 | (code & 3) * 0x05));
+}
+
+/**
+ * The remote screen, and the areas of it that changed.
+ * @tparam Value  The type of a pixel.
+ */
+template <class Value>
+class BasicCanvas : public BasicRaster<Value> {
 public:
+    using Raster = BasicRaster<Value>;
+    using Brush = BasicBrush<Value>;
+    using Raster::row;
+    using Raster::size;
+
     /**
      * Make a black screen.
-     * @param size    The size.
-     * @param colors  The number of colors: 16 or 256.
+     * @param area    The size.
+     * @param colors  The number of colors: 16, 256, or 1 << 24.
      */
-    explicit Canvas(Size size = {}, int colors = 256)
-        : Raster(size), colorMask_(static_cast<std::uint8_t>(colors - 1)) {}
+    explicit BasicCanvas(Size area = {}, int colors = kMaxColors)
+        : Raster(area), colorMask_(static_cast<Value>(colors - 1)) {}
 
     /**
      * Draw in an area. The parts that are not on the screen are ignored.
@@ -147,11 +188,11 @@ public:
      * @param op     The operation. It must not use a source.
      * @param color  The color number of the pattern.
      */
-    void plot(Point point, RasterOp op, std::uint8_t color) {
+    void plot(Point point, RasterOp op, Value color) {
         if (point.x < 0 || point.y < 0 || point.x >= size().width || point.y >= size().height) {
             return;
         }
-        std::uint8_t& pixel = row(point.y)[point.x];
+        Value& pixel = row(point.y)[point.x];
         pixel = op.combine(color, pixel) & colorMask_;
     }
 
@@ -160,10 +201,10 @@ public:
      * @param target  The area of the mask.
      * @param clip    The area that can change.
      * @param mask    One bit for each pixel. Each row starts with a new byte.
-     * @param color   The color number for the bits that are 1.
+     * @param color   The color for the bits that are 1.
      */
     void stencil(const Rect& target, const Rect& clip, std::span<const std::uint8_t> mask,
-                 std::uint8_t color);
+                 Value color);
 
     /**
      * Tell that an area changed.
@@ -187,12 +228,31 @@ public:
     void damageAll() { damage_.assign(1, screen()); }
 
 private:
+    static constexpr int kMaxColors = 1 << (sizeof(Value) == 1 ? 8 : 24);
+
     /** Get the area of the screen. */
     Rect screen() const noexcept { return {0, 0, size().width, size().height}; }
 
-    std::uint8_t colorMask_;
+    /**
+     * Make one row of a pattern in patternRow_.
+     * @param brush  The pattern.
+     * @param area   The area on the screen.
+     * @param y      The row on the screen.
+     */
+    void tileRow(const Brush& brush, const Rect& area, int y);
+
+    Value colorMask_;
     std::vector<Rect> damage_;
-    std::vector<std::uint8_t> patternRow_;
+    std::vector<Value> patternRow_;
 };
+
+/** A screen with a palette. */
+using Canvas = BasicCanvas<std::uint8_t>;
+
+/** A screen with full colors. */
+using ColorCanvas = BasicCanvas<Pixel>;
+
+extern template class BasicCanvas<std::uint8_t>;
+extern template class BasicCanvas<Pixel>;
 
 }  // namespace solidvnc::ica

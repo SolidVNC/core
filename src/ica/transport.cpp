@@ -33,9 +33,9 @@ void Transport::exchangeGreetings() {
     network_->write(kGreeting);
 }
 
-void Transport::sendModules(const ClientDescription& client) {
+void Transport::sendModules(const ClientDescription& client, Generation generation) {
     Bytes message;
-    for (const Bytes& record : describeModules(client)) {
+    for (const Bytes& record : describeModules(client, generation)) {
         message.push_back(kClientModule);
         putNumber(message, static_cast<std::uint32_t>(record.size()), 2);
         message.insert(message.end(), record.begin(), record.end());
@@ -60,7 +60,8 @@ void Transport::open(const ClientDescription& client, std::optional<std::uint8_t
         const std::uint16_t length = readU16(reader_.take(kSetupHeader - 1));
         const std::uint8_t* data = reader_.take(length);
         if (type == kRequest) {
-            sendModules(client);
+            // Servers with the newer handshake also send a list of their functions.
+            sendModules(client, length > 1 ? Generation::Modern : Generation::Classic);
         } else if (type == kServerModule) {
             constexpr std::size_t kIdentifier = 8;
             if (length <= kModuleClass) break;

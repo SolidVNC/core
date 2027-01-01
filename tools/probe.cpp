@@ -89,7 +89,7 @@ std::optional<Credentials> Probe::onCredentials(const CredentialRequest& request
     std::printf("sign-in: %s\n", request.needsUserName ? "user name and password" : "password");
     const char* user = std::getenv("PROBE_USER");
     const char* password = std::getenv("PROBE_PASSWORD");
-    if (password == nullptr) return std::nullopt;
+    if (password == nullptr) return credentials_;
     return Credentials{user != nullptr ? user : "", password};
 }
 
