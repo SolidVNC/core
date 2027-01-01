@@ -14,3 +14,8 @@ target_link_libraries(bench_record PRIVATE solidvnc::record)
 target_link_libraries(bench_print PRIVATE solidvnc::print)
 target_include_directories(bench_p2p PRIVATE ${PROJECT_SOURCE_DIR}/src/p2p)
 target_link_libraries(bench_p2p PRIVATE solidvnc::p2p)
+
+# This program does not use solidvnc_base, which replaces malloc() on old systems.
+add_executable(bench_heap bench_heap.cpp)
+target_link_libraries(bench_heap PRIVATE solidvnc_heap)
+solidvnc_options(bench_heap)

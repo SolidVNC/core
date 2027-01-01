@@ -263,15 +263,37 @@ The processor is not the limit. One core of the virtual machine can do the
 work of the two sides at 15 Gbit/s without the sockets. With real sockets and
 the routers of Linux, we measured 0.5 to 1.8 Gbit/s.
 
+## Memory on old systems
+
+`bench_heap` releases and gets blocks of memory when there are many blocks
+in use. The table gives the time of one release and one allocation.
+
+Computer: the emulator DOSBox-X at 20,000 instructions in one millisecond,
+approximately a 486 at 33 MHz.
+
+| Blocks in use | C library | `BlockHeap` |
+| --- | --- | --- |
+| 500 | 80 us | 14 us |
+| 2,000 | 214 us | 14 us |
+| 8,000 | 582 us | 14 us |
+
+### Decision
+
+The programs for DOS and the classic Mac OS use `BlockHeap`. A program with
+windows has thousands of blocks, and the C library of DOS looks at each free
+one. On the classic Mac OS, the C library calls the system for each block. The
+other systems keep the memory functions of their C library, which are as fast.
+
 ## Do the benchmarks again
 
 ```sh
 cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSOLIDVNC_BENCH=ON
-cmake --build build --target bench_decoders bench_encoders bench_files bench_ica \
+cmake --build build --target bench_decoders bench_encoders bench_files bench_heap bench_ica \
   bench_p2p bench_rdp bench_tls
 build/bench/bench_decoders
 build/bench/bench_encoders
 build/bench/bench_files
+build/bench/bench_heap
 build/bench/bench_ica
 build/bench/bench_p2p
 build/bench/bench_rdp

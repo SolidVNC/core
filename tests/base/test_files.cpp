@@ -80,7 +80,7 @@ TEST_CASE("A directory that is there keeps its files") {
 }
 
 // Windows and DOS have no file mode for the users.
-#if !defined(_WIN32) && !defined(__MSDOS__)
+#if !defined(_WIN32) && !defined(__MSDOS__) && !defined(macintosh)
 TEST_CASE("Only the owner can read a private file") {
     const TemporaryFile file("test-private.txt");
     const TemporaryFile old(file.path + ".new");

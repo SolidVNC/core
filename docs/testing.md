@@ -40,6 +40,22 @@ tests/dos/run.sh build-dos/tests/test_rdp_native.exe
 DATA=tests/data tests/dos/run.sh build-dos/tests/test_rfb.exe
 ```
 
+## Tests on the classic Mac OS
+
+`tests/classic/run.py` runs the test programs in the simulators of clang-retro,
+for the 68k and the PowerPC processors. The simulators supply a small part of
+the system: memory, files, threads and the network. They are not a Mac, thus
+also try a program on a Mac or in an emulator with the real system. Refer to
+[Build for old Macs](building.md#build-for-old-macs).
+
+```sh
+pip install unicorn
+tests/classic/run.py --data tests/data build-mac/tests/test_*.bin
+tests/classic/run.py --filter '*TLS*' build-mac/tests/test_rfb.bin
+```
+
+There is no simulator for Mac OS X 10.4. CI only builds these programs.
+
 ## Tests with real servers
 
 `tests/interop/run.sh` starts TigerVNC and x11vnc on your computer. It
