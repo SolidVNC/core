@@ -20,6 +20,8 @@ solidvnc_fuzz(fuzz_sign_in rfb)
 target_include_directories(fuzz_sign_in PRIVATE ${PROJECT_SOURCE_DIR}/src/rfb)
 solidvnc_fuzz(fuzz_open_id sso)
 solidvnc_fuzz(fuzz_ica ica)
+solidvnc_fuzz(fuzz_rdp rdp_native)
+target_link_libraries(fuzz_rdp PRIVATE solidvnc_rdp_test_support)
 solidvnc_fuzz(fuzz_record record)
 target_link_libraries(fuzz_record PRIVATE solidvnc_test_support)
 
@@ -29,6 +31,6 @@ target_include_directories(fuzz_print PRIVATE ${PROJECT_SOURCE_DIR}/src/rfb)
 # Makes the first inputs for the fuzz tests.
 add_executable(make_corpus make_corpus.cpp)
 target_link_libraries(make_corpus PRIVATE solidvnc_test_support solidvnc_ica_test_support
-  solidvnc::print solidvnc::record)
+  solidvnc_rdp_test_support solidvnc::print solidvnc::record)
 target_include_directories(make_corpus PRIVATE ${PROJECT_SOURCE_DIR}/src/rfb)
 solidvnc_options(make_corpus)

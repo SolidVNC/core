@@ -7,7 +7,7 @@
 #include <cstdint>
 #include <vector>
 
-#include "input.h"
+#include "../input.h"
 #include "pdu.h"
 #include "solidvnc/base/session.h"
 

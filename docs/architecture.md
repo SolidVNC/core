@@ -8,13 +8,14 @@
 | `solidvnc::tls` | `src/tls` | The encrypted connections and the identity of a server |
 | `solidvnc::rfb` | `src/rfb` | The client side and the server side of VNC. RFB is the name of its protocol. |
 | `solidvnc::rdp` | `src/rdp` | The client side of RDP. It is optional and uses FreeRDP. |
+| `solidvnc::rdp_native` | `src/rdp/native` | The client side of RDP with [our own code](rdp.md). It will replace `solidvnc::rdp`. |
 | `solidvnc::sso` | `src/sso` | The tokens of [single sign-on](sign-in.md): it makes them for the client and examines them for the server |
 | `solidvnc::record` | `src/record` | The [session recordings](session-recordings.md): a recorder and a player |
 | `solidvnc::files` | `src/files` | The [files of a transfer](peer-channel.md#files-on-the-disk): the list of the transfers, and the disk |
 | `solidvnc::print` | `src/print` | The pages of a [print job](printing.md) as pictures |
 | `solidvnc::ica` | `src/ica` | The client side of Citrix ICA, for WinFrame and all later servers. Refer to [ICA](ica.md). |
 
-`rfb` and `rdp` use `tls`, and all of them use `base`. `record` uses `rfb` for
+`rfb`, `rdp` and `rdp_native` use `tls`, and all of them use `base`. `record` uses `rfb` for
 its pictures, but it records all types of sessions. `print` uses the zstd
 functions of `rfb`. A new protocol gets its own
 library, which also uses `base`. No library uses MFC or a different interface
@@ -83,6 +84,7 @@ A server can be hostile. These rules apply to all data from the network:
 
 `rdp::ClientSession` is also a `Session`, thus a viewer uses it as a VNC
 session. FreeRDP does the protocol and opens the network connection.
+[Our own RDP client](rdp.md) will replace it.
 
 | Class | Function |
 | --- | --- |

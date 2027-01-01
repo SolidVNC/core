@@ -4,7 +4,7 @@
 // name. fuzz_session gets the data of VNC servers, one file for each encoding
 // and each handshake. fuzz_server gets the data of VNC clients, fuzz_peer gets
 // the messages between two SolidVNC computers, fuzz_print gets print jobs,
-// fuzz_ica gets the data of Citrix servers, and fuzz_record gets recordings.
+// fuzz_ica gets the data of Citrix servers, fuzz_rdp that of RDP servers, and fuzz_record gets recordings.
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
@@ -14,9 +14,11 @@
 #include <thread>
 
 #include "color_script.h"
+#include "der.h"
 #include "fake_server.h"
 #include "ica_server.h"
 #include "memory_file.h"
+#include "rdp_server.h"
 #include "screens.h"
 #include "solidvnc/print/page_images.h"
 #include "solidvnc/record/recorder.h"
@@ -292,6 +294,56 @@ void saveIcaServers(const std::filesystem::path& directory) {
     }
 }
 
+/**
+ * Write the data of RDP servers. The first byte selects the test.
+ * @param directory  The directory for the files.
+ */
+void saveRdpServers(const std::filesystem::path& directory) {
+    /** Write one input. */
+    const auto put = [&](const std::string& name, std::uint8_t test,
+                         std::span<const std::uint8_t> data) {
+        save(directory / name, ByteWriter().u8(test).bytes(data).data());
+    };
+    constexpr Size kSize{70, 20};
+    for (const int bits : kRdpColorBits) {
+        RdpServer server(kSize, bits);
+        for (const Framebuffer& picture :
+             {blockScreen(kSize, 2, 1), blockScreen(kSize, 12, 2), gradientScreen(kSize)}) {
+            server.draw(picture);
+        }
+        put("colors-" + std::to_string(bits), 0, server.data());
+    }
+    RdpServer pointers(kSize, 32);
+    rdp::PduWriter shape;
+    shape.le16(32).le16(3).le16(0).le16(0).le16(1).le16(1).le16(0).le16(4).zeros(4);
+    pointers.sendFast(11, shape.data()).sendFast(10, rdp::PduWriter().le16(3).data());
+    pointers.sendFast(5, {}).sendFast(6, {}).draw(gradientScreen(kSize), false);
+    pointers.send(rdp::PduWriter().le16(6).le16(0x16).le16(kRdpChannel)).activate({30, 30});
+    put("pointers", 0, pointers.data());
+
+    rdp::PduWriter challenge;
+    challenge.text("NTLMSSP").u8(0);
+    challenge.le32(2).le32(0).le32(0).le32(0xE28A8233).zeros(16).le16(4).le16(4).le32(48).zeros(4);
+    put("ntlm", 2, challenge.data());
+    using rdp::DerTag;
+    const rdp::Bytes token{challenge.data().begin(), challenge.data().end()};
+    put("nla", 1,
+        rdp::derItem(DerTag::Sequence,
+                     {rdp::derItem(rdp::contextTag(0), {rdp::derInteger(6)}),
+                      rdp::derItem(rdp::contextTag(1),
+                                   {rdp::derItem(DerTag::Sequence,
+                                                 {rdp::derItem(DerTag::Sequence,
+                                                               {rdp::derItem(rdp::contextTag(0),
+                                                                             {rdp::derItem(
+                                                                                 DerTag::OctetString,
+                                                                                 {token})})})})})}));
+    rdp::PduWriter license;
+    license.add({1, 3, 0, 0}).zeros(32).le32(1).le32(0).le32(0).le16(13).le16(4).le32(1);
+    license.le16(3).le16(0).le32(0);
+    put("license", 3, license.data());
+    put("security", 4, rdp::Bytes{3, 0, 0, 19, 14, 0xD0, 0, 0, 0, 0, 0, 2, 0, 8, 0, 1, 0, 0, 0});
+}
+
 }  // namespace
 
 /**
@@ -316,6 +368,7 @@ int main(int count, char** values) {
     make("fuzz_open_id", saveOpenIds);
     make("fuzz_print", savePages);
     make("fuzz_ica", saveIcaServers);
+    make("fuzz_rdp", saveRdpServers);
     make("fuzz_record", saveRecordings);
     return 0;
 }

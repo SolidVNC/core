@@ -10,7 +10,7 @@
 #include <vector>
 
 #include "bitmap.h"
-#include "input.h"
+#include "../input.h"
 #include "pointers.h"
 #include "share.h"
 #include "solidvnc/base/session.h"

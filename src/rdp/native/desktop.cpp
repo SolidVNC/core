@@ -6,7 +6,7 @@
 
 #include "license.h"
 #include "mcs.h"
-#include "pointer.h"
+#include "../pointer.h"
 #include "solidvnc/tls/random.h"
 #include "solidvnc/tls/tls_stream.h"
 

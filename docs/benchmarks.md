@@ -108,6 +108,25 @@ slowest part is the compression: it expands approximately 80 MB each second,
 which is much more than the networks of these servers can send. A full screen of
 noise is the exception. The Linux agent does not use this compression.
 
+## RDP
+
+`bench_rdp` measures the time of [our own RDP client](rdp.md) to decode one full
+screen of 1920 x 1080 pixels. The server sends it in tiles of 64 x 64 pixels.
+The computer was a virtual machine with GCC 13.
+
+| Bits | Text | Photo with noise | Color gradient |
+| --- | --- | --- | --- |
+| 8 | 162 KB, 3.7 ms | 48 KB, 3.3 ms | 48 KB, 3.2 ms |
+| 16 | 274 KB, 3.5 ms | 633 KB, 14 ms | 230 KB, 3.8 ms |
+| 24 | 385 KB, 2.6 ms | 6237 KB, 3.8 ms | 1080 KB, 4.0 ms |
+| 32 | 768 KB, 4.2 ms | 6710 KB, 11 ms | 909 KB, 4.6 ms |
+
+The small number of colors removes the noise from a photo with 8 bits.
+
+With 32 bits, the values of a photo first used 45 ms. One function call for each
+value was the cause. Now the decoder writes single values directly. The masks
+of a 16-bit photo are the slowest data for the run-length decoder.
+
 ## Decisions
 
 **The server uses zlib level 2.** Level 6 makes a text screen 14% smaller,
@@ -222,11 +241,12 @@ other side wait longer for its confirmation, thus the gain is not sufficient.
 
 ```sh
 cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSOLIDVNC_BENCH=ON
-cmake --build build --target bench_decoders bench_encoders bench_files bench_ica bench_tls
+cmake --build build --target bench_decoders bench_encoders bench_files bench_ica bench_rdp bench_tls
 build/bench/bench_decoders
 build/bench/bench_encoders
 build/bench/bench_files
 build/bench/bench_ica
+build/bench/bench_rdp
 build/bench/bench_tls
 ```
 

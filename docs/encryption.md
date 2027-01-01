@@ -66,7 +66,11 @@ change this. TigerVNC servers have no certificate in their default settings.
 
 ### Encryption of RDP
 
-FreeRDP encrypts RDP connections with OpenSSL, and not with `solidvnc::tls`.
+[Our own RDP client](rdp.md#security) uses `solidvnc::tls`. It follows all of
+the rules above. It also permits the CBC ciphers of TLS 1.2 as the last
+choice, because Windows 7 and 8 need them (`ClientSettings::oldCiphers`).
+
+The other RDP client uses FreeRDP. FreeRDP encrypts RDP connections with OpenSSL, and not with `solidvnc::tls`.
 The identity and the catchphrase of the server are the same as with VNC,
 because `tls::identityFromPem()` makes them from the certificate.
 
@@ -176,6 +180,9 @@ The configuration is in `src/tls/mbedtls`.
 without a certificate, and TigerVNC servers use one as their default. The
 client offers this suite only for method 2, and never with a certificate
 suite. The server side never accepts it.
+
+The script also lets Mbed TLS read a certificate with an empty name for the
+issuer. The RDP servers of FreeRDP make such a certificate.
 
 When you install a new version of Mbed TLS, do these steps:
 

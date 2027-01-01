@@ -284,10 +284,14 @@ void expandPlane(PduReader& in, std::uint8_t* plane, Size size) {
             }
             if (run + values == 0 || run + values > width - x) fail();
             for (const std::uint8_t value : in.take(values)) {
+                if (!above) {
+                    row[x++] = last = value;
+                    continue;
+                }
                 // The lowest bit of a difference is its sign.
-                last = !above ? value
-                              : static_cast<std::uint8_t>(value & 1 ? ~(value >> 1) : value >> 1);
-                repeat(1);
+                last = static_cast<std::uint8_t>(value >> 1 ^ -(value & 1));
+                row[x] = static_cast<std::uint8_t>(above[x] + last);
+                ++x;
             }
             repeat(run);
         }
@@ -350,6 +354,7 @@ int bytesPerPixel(int colorBits) {
 
 const std::vector<Pixel>& BitmapDecoder::decode(const Bitmap& bitmap, const Palette& palette) {
     const int bits = bitmap.colorBits;
+    static_cast<void>(bytesPerPixel(bits));  // Examine the number before its first use.
     const auto width = static_cast<std::size_t>(bitmap.size.width);
     pixels_.resize(static_cast<std::size_t>(bitmap.size.area()));
     if (pixels_.empty()) return pixels_;

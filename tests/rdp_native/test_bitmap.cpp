@@ -76,4 +76,5 @@ TEST_CASE("An incorrect RDP bitmap is an error") {
     CHECK_THROWS_AS(decode({0x30, 0x09}, size, 32), ProtocolError);         // A long run.
     CHECK_THROWS_AS(decode({1, 2, 3}, size, 24, false), ProtocolError);
     CHECK_THROWS_AS(decode({1, 2, 3}, size, 7, false), ProtocolError);
+    CHECK_THROWS_AS(decode({0x04}, size, 255), ProtocolError);
 }

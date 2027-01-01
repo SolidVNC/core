@@ -1,0 +1,91 @@
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-SolidVNC-Commercial
+#
+# Test nativeprobe with the RDP server of this Windows computer.
+#
+#   tests/interop/windows.ps1 NATIVEPROBE [DIRECTORY]
+#
+# The pictures go to the directory.
+#
+# The script permits remote connections, makes an administrator with a random
+# password, and changes the desktop of all users to a command window. It removes
+# only the user at the end. Thus start it only on a computer for tests. It needs
+# Windows Server, because other versions permit only one user at a time.
+param([Parameter(Mandatory)][string] $Probe, [string] $Directory = "$env:TEMP\solidvnc-rdp")
+$ErrorActionPreference = 'Stop'
+$Probe = (Resolve-Path $Probe).Path
+$user = 'solidvnc-test'
+$typed = Join-Path $env:PUBLIC 'typed.txt'
+$script:failed = $false
+$work = (New-Item -ItemType Directory -Force $Directory).FullName
+Remove-Item $typed -ErrorAction Ignore
+
+<#
+Show one result.
+  Name     The name of the test.
+  Correct  True if the test was successful.
+  Log      The output of the program, for a failure.
+#>
+function Show-Result([string] $Name, [bool] $Correct, $Log) {
+    if ($Correct) { Write-Host "ok      $Name"; return }
+    Write-Host "FAILED  $Name"
+    $Log | Out-Host
+    $script:failed = $true
+}
+
+<#
+Connect to the server, and return the output of the program.
+  Options  The options of nativeprobe.
+#>
+function Connect-Probe([string[]] $Options) {
+    $ErrorActionPreference = 'Continue'
+    & $Probe @Options '127.0.0.1::3389' 2>&1 | ForEach-Object { "$_" }
+}
+
+<#
+Count the different colors of a PPM picture, in a part of its pixels.
+  Path  The path of the file.
+#>
+function Measure-Colors([string] $Path) {
+    if (-not (Test-Path $Path)) { return 0 }
+    $data = [IO.File]::ReadAllBytes($Path)
+    $colors = [Collections.Generic.HashSet[int]]::new()
+    for ($i = 15; $i + 2 -lt $data.Length; $i += 9) {
+        [void] $colors.Add($data[$i] * 65536 + $data[$i + 1] * 256 + $data[$i + 2])
+    }
+    $colors.Count
+}
+
+$env:PROBE_USER = $user
+$env:PROBE_PASSWORD = 'Aa1-' + [Guid]::NewGuid()
+$password = ConvertTo-SecureString $env:PROBE_PASSWORD -AsPlainText -Force
+New-LocalUser $user -Password $password | Out-Null
+try {
+    # S-1-5-32-544 is the group of the administrators in all languages.
+    Add-LocalGroupMember -SID S-1-5-32-544 -Member $user
+    $server = 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server'
+    Set-ItemProperty $server fDenyTSConnections 0
+    Set-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' Shell 'cmd.exe'
+    Start-Service TermService
+
+    # Each number of color bits has its own compression. The first sign-in is
+    # slow, because Windows makes the files of the user.
+    $quiet = 20000
+    foreach ($bits in 32, 24, 16) {
+        $picture = Join-Path $work "$bits.ppm"
+        $log = Connect-Probe '-d', $bits, '-g', '1000x700', '-q', $quiet, '-t', '120', '-o', $picture
+        $count = Measure-Colors $picture
+        Show-Result "picture-$bits ($count colors)" ($count -ge 2) $log
+        $quiet = 4000
+    }
+    $log = Connect-Probe '-g', '1000x700', '-q', '5000', '-m', '100,100', '-o',
+        (Join-Path $work 'typed.ppm'), '-k', "echo typed {}~#>$typed`n"
+    $text = if (Test-Path $typed) { Get-Content $typed -Raw } else { '' }
+    Show-Result 'keyboard' ($text.Trim() -eq 'typed {}~#') ($log + $text)
+
+    $env:PROBE_PASSWORD = 'wrong'
+    $log = Connect-Probe '-t', '20'
+    Show-Result 'wrong-password' ("$log" -match 'did not accept the user name') $log
+} finally {
+    Remove-LocalUser $user
+}
+exit [int] $script:failed
