@@ -68,13 +68,18 @@ void ZstdWriter::compress(std::span<const std::uint8_t> data, int level, int win
     }
     if (level != level_ || windowLog != windowLog_) {
         // A frame has one level and one window.
-        if (level_ != 0) write({}, true, out);
+        finish(out);
         ZSTD_CCtx_setParameter(zstd_, ZSTD_c_compressionLevel, level);
         ZSTD_CCtx_setParameter(zstd_, ZSTD_c_windowLog, windowLog);
         level_ = level;
         windowLog_ = windowLog;
     }
     write(data, false, out);
+}
+
+void ZstdWriter::finish(ByteWriter& out) {
+    if (level_ != 0) write({}, true, out);
+    level_ = 0;
 }
 
 void ZstdWriter::write(std::span<const std::uint8_t> data, bool last, ByteWriter& out) {

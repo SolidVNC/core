@@ -20,9 +20,12 @@ class LocalFiles final : public FileDesk {
 public:
     /**
      * Keep the directory.
-     * @param directory  The directory for the received files.
+     * @param directory       The directory for the received files.
+     * @param printDirectory  The directory for the received print jobs, for
+     *                        example a temporary one. If it is empty, they go to
+     *                        the first directory.
      */
-    explicit LocalFiles(std::string directory);
+    explicit LocalFiles(std::string directory, std::string printDirectory = {});
 
     /** Close all files and keep the parts. */
     ~LocalFiles() override;

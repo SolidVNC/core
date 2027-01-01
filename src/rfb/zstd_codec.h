@@ -50,6 +50,12 @@ public:
      */
     void compress(std::span<const std::uint8_t> data, int level, int windowLog, ByteWriter& out);
 
+    /**
+     * End the stream. The next block starts a new one.
+     * @param out  The destination.
+     */
+    void finish(ByteWriter& out);
+
 private:
     /**
      * Give data to zstd until it wrote all of its output.

@@ -1,6 +1,6 @@
 # The channel between two SolidVNC computers
 
-Chat, file transfer and sound are not in the VNC standard. Two SolidVNC
+Chat, file transfer, sound and printing are not in the VNC standard. Two SolidVNC
 computers use this channel for them. It is a part of the usual VNC connection,
 and it does not change the picture or the input.
 
@@ -11,7 +11,7 @@ The third column tells what the core has now.
 | Chat | The two directions | Ready |
 | Files | The two directions, each with its own permission | Ready |
 | Sound | From the server to the client | Ready |
-| Printing | From the server to the client | Has a number, no design |
+| Printing | From the server to the client | Ready |
 
 ## Rules
 
@@ -70,7 +70,7 @@ short is an error, and the connection stops.
 | 1 | Files from the client to the server | `FilesToServer` |
 | 2 | Files from the server to the client | `FilesToClient` |
 | 3 | Sound from the server to the client | `Sound` |
-| 4 | Printing at the client | |
+| 4 | Printing at the client | `Printing` |
 | 5 | The client can record the session | `Recording` |
 
 | Size | Recording message |
@@ -122,6 +122,7 @@ the server uses even numbers, and no side uses a number again.
 | 5, end | The sender | None. All of the data was sent. |
 | 6, stop | The two sides | The reason (1 byte): 0 cancelled, 1 refused, 2 no access to the file, 3 no space on the disk, 4 interrupted, 5 other |
 | 7, saved | The receiver | None. The complete file is on the disk. |
+| 8, print job | The server | Offers a [print job](#printing) |
 
 - The sender stops when the data after the last position is equal to the
   limit. The usual limit is 1 MB. A slow disk thus does not fill the memory.
@@ -147,7 +148,8 @@ the server uses even numbers, and no side uses a number again.
 - Each side can stop a transfer at each time. Messages for a transfer that does
   not exist now are thus not an error. Other incorrect messages are an error,
   for example more data than the limit.
-- There can be 4 transfers at one time in each direction. The sender keeps the
+- There can be 4 transfers at one time in each direction, and 4 print jobs. The
+  sender keeps the
   other files for later.
 
 ### Files in the program
@@ -251,3 +253,36 @@ also the event for the sound of RDP.
 
 The server sends the format again when the sound starts again after a change of
 the permission. The client ignores the sound of a method that it does not know.
+
+## Printing
+
+[Printing](printing.md) tells how the programs use this part. The client sends
+this message with the number 4 of the channel, when printing starts to be in
+use and after each change:
+
+| Size | Printer message |
+| --- | --- |
+| 1 byte | 1 |
+| 1 byte | The properties, with one bit for each: 0 prints PDF, 1 prints XPS, 2 has colors, 3 prints on two sides |
+| 2 bytes | The dots in 25.4 mm, or 0 |
+| 2 bytes | The width of the paper in 0.1 mm, or 0 |
+| 2 bytes | The height of the paper in 0.1 mm, or 0 |
+| The remaining bytes | The UTF-8 name, up to 255 bytes. Without a name, there is no printer. |
+
+A print job is a file transfer from the server to the client. It uses the
+messages and the rules of [the files](#files), but its offer is different:
+
+| Size | Print job message |
+| --- | --- |
+| 1 byte | 8 |
+| 4 bytes | The number of the transfer |
+| 8 bytes | The size |
+| 8 bytes | The time, in seconds since 1970 |
+| 1 byte | The format: 0 page images, 1 PDF, 2 XPS |
+| 1 byte | The sides: 0 one, 1 two with the long edge, 2 two with the short edge |
+| 1 byte | 1 to print with colors, 0 for gray |
+| 2 bytes | The copies, 1 to 999 |
+| The remaining bytes | The UTF-8 title, up to 1024 bytes |
+
+The title is only for the screen, and it is never a file name. The client
+refuses a job with a format that its printer message does not have.

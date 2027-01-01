@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -18,6 +19,7 @@ using FileBlock = std::shared_ptr<const std::vector<std::uint8_t>>;
 struct FileToSend {
     std::string path;  ///< The full path.
     std::string name;  ///< The name for the other computer, with the folders from the selected folder.
+    std::optional<PrintJob> print = {};  ///< The settings of a print job. The name is then not necessary.
 };
 
 /** The number of an open file at a FileDesk. The user of the desk selects it, and uses it only one time. */
@@ -99,7 +101,8 @@ public:
      * Make a file for data from a different computer, or continue with its
      * part from an earlier connection. onWritten() tells the length of the part.
      * @param number  A new number.
-     * @param info    The properties. The name can have folders.
+     * @param info    The properties. The name can have folders. FileInfo::print
+     *                tells if the file is a print job.
      * @param source  The person or the computer that sends the file. A file never
      *                continues with a part from a different source.
      */

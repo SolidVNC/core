@@ -43,7 +43,7 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          rfb=false rdp=false ica=false record=false files=false sso=false tls=false all=false freerdp=false
+          rfb=false rdp=false ica=false record=false print=false files=false sso=false tls=false all=false freerdp=false
           if [ -z "$BASE" ]; then
             all=true freerdp=true
           else
@@ -68,6 +68,9 @@ jobs:
             fi
             if changed '^((src|include/solidvnc|tests)/sso/|tests/interop/kerberos|fuzz/fuzz_open_id)'; then sso=true; fi
             if changed '^((src|include/solidvnc|tests)/files/|bench/(CMake|loads|bench_files))'; then files=true; fi
+            if changed '^((src|include/solidvnc|tests)/print/|fuzz/(CMake|make|fuzz_print)|bench/(CMake|loads|bench_print))'; then
+              print=true
+            fi
             if changed '^((src|include/solidvnc|tests)/record/|fuzz/(CMake|make|fuzz_record)|bench/(CMake|loads|bench_record))'; then
               record=true
             fi
@@ -75,8 +78,9 @@ jobs:
           tests=
           if $all; then tests='base|' ica=true files=true sso=true; fi
           if $all || $tls; then tests+='tls|' rfb=true rdp=true all=true; fi
-          if $rfb; then tests+='rfb|' record=true; fi
+          if $rfb; then tests+='rfb|' record=true print=true; fi
           if $record; then tests+='record|'; fi
+          if $print; then tests+='print|'; fi
           if $files || $rfb; then tests+='files|'; fi
           if $sso; then tests+='sso|'; fi
           if $rdp; then tests+='rdp|'; fi
@@ -86,6 +90,7 @@ jobs:
           if $sso; then fuzz+=' fuzz_open_id'; fi
           if $ica; then fuzz+=' fuzz_ica'; fi
           if $record; then fuzz+=' fuzz_record'; fi
+          if $print; then fuzz+=' fuzz_print'; fi
 
           # The systems that the change has an effect on. Only these have FreeRDP.
           retro='{"target":"winxp","sysroot":"win2k-xp","os":"windows-latest","rdp":true},
@@ -140,6 +145,7 @@ jobs:
             [[ $TESTS != *ica* ]] || targets="$targets bench_ica"
             [[ $TESTS != *files* ]] || targets="$targets bench_files"
             [[ $TESTS != *record* ]] || targets="$targets bench_record"
+            [[ $TESTS != *print* ]] || targets="$targets bench_print"
           fi
           cmake --build build --target $targets
       - name: Test
@@ -293,7 +299,7 @@ jobs:
         if: matrix.target == 'win95'
         run: |
           tool=$(find ~/.local/opt/clang-retro -name check-imports.py | head -n 1)
-          python3 "$tool" build/tests/test_base.exe build/tests/test_tls.exe build/tests/test_rfb.exe build/tests/test_record.exe build/tests/test_ica.exe build/tests/test_files.exe build/tests/test_sso.exe build/tools/vncprobe.exe build/tools/vncdemo.exe build/tools/icaprobe.exe
+          python3 "$tool" build/tests/test_base.exe build/tests/test_tls.exe build/tests/test_rfb.exe build/tests/test_record.exe build/tests/test_print.exe build/tests/test_ica.exe build/tests/test_files.exe build/tests/test_sso.exe build/tools/vncprobe.exe build/tools/vncdemo.exe build/tools/icaprobe.exe
       - name: Examine the imports for Windows XP
         if: matrix.target == 'winxp'
         run: |

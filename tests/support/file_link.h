@@ -82,7 +82,17 @@ public:
         for (const FileToSend& file : filesToSend(path)) exchange.send(this->filePeer(), file);
     }
 
+    /** Get the print jobs that came, in their sequence. */
+    std::vector<FileTransfer> printJobs() {
+        const std::scoped_lock lock(mutex_);
+        return printJobs_;
+    }
+
 private:
+    void onPrintJob(const FileTransfer& job) override {
+        const std::scoped_lock lock(mutex_);
+        printJobs_.push_back(job);
+    }
     void onTransfersChanged() override {
         const std::scoped_lock lock(mutex_);
         changed_.notify_all();
@@ -91,6 +101,7 @@ private:
     std::string source_;
     std::mutex mutex_;
     std::condition_variable changed_;
+    std::vector<FileTransfer> printJobs_;
 
 public:
     FileExchange exchange;
@@ -130,7 +141,7 @@ public:
         serverOptions.acceptNoPassword = true;
         serverOptions.acceptUserName = false;
         rfb::ClientOptions clientOptions;
-        clientOptions.features = serverOptions.features = Feature::FilesToClient | Feature::FilesToServer;
+        clientOptions.features = serverOptions.features = Feature::FilesToClient | Feature::FilesToServer | Feature::Printing;
         auto [clientEnd, serverEnd] = makePipe();
         server_ = std::make_unique<rfb::ServerSession>(std::move(serverEnd), screen_, credentials(), server,
                                                        serverOptions);
@@ -148,6 +159,9 @@ public:
 
     /** Get the session of the server. */
     rfb::ServerSession& server() { return *server_; }
+
+    /** Get the session of the client. */
+    Session& client() { return *client_; }
 
 private:
     rfb::ServerScreen screen_;

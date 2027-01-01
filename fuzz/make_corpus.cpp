@@ -3,8 +3,8 @@
 // Writes the first inputs of the fuzz tests. Each test has a directory with its
 // name. fuzz_session gets the data of VNC servers, one file for each encoding
 // and each handshake. fuzz_server gets the data of VNC clients, fuzz_peer gets
-// the messages between two SolidVNC computers, fuzz_ica gets the data of
-// Citrix servers, and fuzz_record gets recordings.
+// the messages between two SolidVNC computers, fuzz_print gets print jobs,
+// fuzz_ica gets the data of Citrix servers, and fuzz_record gets recordings.
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
@@ -18,6 +18,7 @@
 #include "ica_server.h"
 #include "memory_file.h"
 #include "screens.h"
+#include "solidvnc/print/page_images.h"
 #include "solidvnc/record/recorder.h"
 #include "solidvnc/rfb/encodings.h"
 #include "zstd_codec.h"
@@ -167,6 +168,8 @@ void savePeers(const std::filesystem::path& directory) {
         put(ByteWriter().u8(4).u32(ours).u32(0).u32(50000));
         put(ByteWriter().u8(7).u32(ours));
         put(ByteWriter().u8(6).u32(theirs).u8(1));
+        put(ByteWriter().u8(8).u32(4).u32(0).u32(50).u32(0).u32(1).u8(1).u8(2).u8(1).u16(3).text("title"));
+        data.u8(4).u16(14).u8(1).u8(15).u16(300).u16(2100).u16(2970).text("printer");
         data.u8(3).u16(7).u8(1).u8(0).u8(2).u32(44100);
         data.u8(3).u16(9).u8(2).pad(8);
 
@@ -238,6 +241,32 @@ void saveRecordings(const std::filesystem::path& directory) {
 }
 
 /**
+ * Write print jobs. The fuzz test compresses them.
+ * @param directory  The directory for the files.
+ */
+void savePages(const std::filesystem::path& directory) {
+    for (const bool color : {false, true}) {
+        Bytes file;
+        MemoryFile out(file);
+        print::PageImageWriter writer(out);
+        const print::PageFormat format{20, 9, 300, color};
+        for (int page = 0; page < 2; ++page) {
+            writer.beginPage(format);
+            Bytes row(format.rowBytes(), 0xFF);
+            for (std::size_t y = 0; y < 9; ++y) {
+                if (y > 3) row[y] = static_cast<std::uint8_t>(y * 31);
+                writer.writeRows(row);
+            }
+        }
+        writer.finish();
+        Bytes raster(100'000);
+        std::span<const std::uint8_t> input(file);
+        raster.resize(rfb::makeZstdExpander(rfb::kDefaultWindowLog)->expand(input, raster));
+        save(directory / (color ? "color" : "gray"), raster);
+    }
+}
+
+/**
  * Write the data of Citrix servers.
  * @param directory  The directory for the files.
  */
@@ -285,6 +314,7 @@ int main(int count, char** values) {
     make("fuzz_peer", savePeers);
     make("fuzz_sign_in", saveSignIns);
     make("fuzz_open_id", saveOpenIds);
+    make("fuzz_print", savePages);
     make("fuzz_ica", saveIcaServers);
     make("fuzz_record", saveRecordings);
     return 0;

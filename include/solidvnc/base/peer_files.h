@@ -3,9 +3,12 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+
+#include "solidvnc/base/printing.h"
 
 namespace solidvnc {
 
@@ -14,10 +17,14 @@ using FileId = std::uint32_t;
 
 /** The properties of a file that one side offers. */
 struct FileInfo {
-    /** The UTF-8 name. For a file in a folder, it has the folders and "/" between them. */
+    /**
+     * The UTF-8 name. For a file in a folder, it has the folders and "/" between
+     * them. For a print job, the receiver gets a usual name for the format.
+     */
     std::string name;
     std::uint64_t size = 0;
     std::int64_t modified = 0;  ///< The last change, in seconds since 1970 (UTC).
+    std::optional<PrintJob> print = {};  ///< The settings, if this file is a print job.
 };
 
 /** The cause of the end of a file transfer that is not complete. */
@@ -30,7 +37,10 @@ enum class FileStop : std::uint8_t {
     Other = 5,
 };
 
-/** The largest number of transfers in one direction at one time. Offers are also transfers. */
+/**
+ * The largest number of transfers in one direction at one time. Offers are also
+ * transfers. Print jobs have their own count, thus they do not wait for files.
+ */
 inline constexpr int kMaxFileTransfers = 4;
 
 /** The usual limit for PeerFiles::accept(). */
@@ -54,6 +64,7 @@ bool isSafeFileName(std::string_view name);
  * - To receive a file: wait for onFileOffered(), call accept(), write the data
  *   of onFileData(), call confirm() for the data on the disk, and call saved()
  *   after onFileEnded().
+ * - A print job is a file with FileInfo::print. Only the server can offer it.
  *
  * All threads can call the functions. They return false if the transfer does
  * not exist now, for example because the other side stopped it. On a client,
@@ -65,9 +76,11 @@ public:
 
     /**
      * Offer a file to the other side.
-     * @param info  The properties. The name must be safe.
+     * @param info  The properties. The name must be safe, but a print job does
+     *              not use it.
      * @return The number of the transfer. 0 if the other side does not permit
-     *         files now, or if there are kMaxFileTransfers transfers.
+     *         files now, if there are kMaxFileTransfers transfers, or if the
+     *         client has no printer for the format of the print job.
      */
     virtual FileId offer(const FileInfo& info) = 0;
 
