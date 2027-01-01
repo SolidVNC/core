@@ -65,7 +65,8 @@ know if the printer has paper.
 2. `onPrinterChanged()` gives the printer of the client. Use its paper size and
    its resolution for the virtual printer.
 3. Select a format with `Printer::accepts()`. Write page images with
-   `print::PageImageWriter`.
+   `print::PageImageWriter`, or with `print::convertRaster()` if the system
+   supplies a PWG raster file.
 4. Call `FileExchange::send()` with the path, and the settings in
    `FileToSend::print`. The job waits if the client has no printer for it.
 5. Delete the file when its transfer is `Done` or `Stopped`.
@@ -76,7 +77,8 @@ A service that has more than one client must select the client for the job.
 
 The file is one [zstd](https://www.rfc-editor.org/rfc/rfc8878) stream with a
 window of up to 1 MB. Its contents are a PWG raster file (PWG 5102.4), which is
-also the format of many printers without a driver. The colors are sRGB or gray,
+also the format of many printers without a driver. `print::convertRaster()` changes
+such a file from a local program to page images. The colors are sRGB or gray,
 with 8 bits. CUPS can print the file after `zstd -d`.
 
 The reader does not trust the file. It keeps only one row in the memory, and

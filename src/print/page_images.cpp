@@ -287,9 +287,13 @@ class PageImageReader::Impl {
 public:
     /**
      * Keep the source.
-     * @param in  The source.
+     * @param in           The source.
+     * @param compression  Its compression.
      */
-    explicit Impl(InputStream& in) : zstd_(in), source_(zstd_), reader_(source_, kCapacity) {}
+    Impl(InputStream& in, PageCompression compression)
+        : zstd_(compression == PageCompression::Zstd ? std::make_unique<ZstdInput>(in) : nullptr),
+          source_(zstd_ ? *zstd_ : in),
+          reader_(source_, kCapacity) {}
 
     /** Refer to PageImageReader::nextPage(). */
     std::optional<PageFormat> nextPage() {
@@ -355,7 +359,7 @@ private:
 
     static constexpr std::size_t kCapacity = 64 * 1024;
 
-    ZstdInput zstd_;
+    std::unique_ptr<InputStream> zstd_;  ///< Null without compression.
     Lookahead source_;
     ByteReader reader_;
     PageFormat format_;
@@ -365,9 +369,24 @@ private:
     bool started_ = false;
 };
 
-PageImageReader::PageImageReader(InputStream& in) : impl_(std::make_unique<Impl>(in)) {}
+PageImageReader::PageImageReader(InputStream& in, PageCompression compression)
+    : impl_(std::make_unique<Impl>(in, compression)) {}
 PageImageReader::~PageImageReader() = default;
 std::optional<PageFormat> PageImageReader::nextPage() { return impl_->nextPage(); }
 bool PageImageReader::readRow(std::span<std::uint8_t> row) { return impl_->readRow(row); }
+
+int convertRaster(InputStream& in, OutputStream& out) {
+    PageImageReader reader(in, PageCompression::None);
+    PageImageWriter writer(out);
+    std::vector<std::uint8_t> row;
+    int pages = 0;
+    for (; const auto format = reader.nextPage(); ++pages) {
+        writer.beginPage(*format);
+        row.resize(format->rowBytes());
+        while (reader.readRow(row)) writer.writeRows(row);
+    }
+    writer.finish();
+    return pages;
+}
 
 }  // namespace solidvnc::print

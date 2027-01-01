@@ -71,6 +71,12 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
+/** The compression of the data that a PageImageReader reads. */
+enum class PageCompression {
+    Zstd,  ///< PrintFormat::PageImages.
+    None,  ///< A plain PWG raster file, for example from CUPS.
+};
+
 /** Reads pages. The data can come from a computer that is not safe. */
 class PageImageReader {
 public:
@@ -78,8 +84,9 @@ public:
      * Start to read a print job.
      * @param in  The source, for example openDiskStream(). It must exist longer
      *            than the reader.
+     * @param compression  The compression of the source.
      */
-    explicit PageImageReader(InputStream& in);
+    explicit PageImageReader(InputStream& in, PageCompression compression = PageCompression::Zstd);
     ~PageImageReader();
 
     /**
@@ -102,5 +109,15 @@ private:
     class Impl;
     std::unique_ptr<Impl> impl_;
 };
+
+/**
+ * Change a plain PWG raster file to PrintFormat::PageImages. The pages must have
+ * the colors sRGB or gray, with 8 bits. The function examines all of the data.
+ * @param in   The PWG raster file, for example from an IPP client.
+ * @param out  The destination. After an exception, its data is not complete.
+ * @return The number of pages. It can be 0.
+ * @throws Error  The data is not correct or not complete.
+ */
+int convertRaster(InputStream& in, OutputStream& out);
 
 }  // namespace solidvnc::print

@@ -171,6 +171,23 @@ TEST_CASE("The data is a PWG raster file") {
           Bytes{1, 2, 3, 255, 255, 255, 255, 255, 255, 255, 255, 255});
 }
 
+TEST_CASE("A plain raster file becomes a print job") {
+    const Bytes file = write({makePage({100, 90, 300, true}), makePage({70, 30, 600, false})});
+    const Bytes raster = decompress(file);
+    Bytes result;
+    MemoryFile out(result);
+    ReplayStream in(raster);
+    CHECK(convertRaster(in, out) == 2);
+    CHECK((result == file));
+
+    for (const std::size_t size : {std::size_t{0}, std::size_t{3}, std::size_t{100}, raster.size() - 1}) {
+        ReplayStream shorter(Bytes(raster.begin(), raster.begin() + static_cast<std::ptrdiff_t>(size)));
+        CHECK_THROWS_AS(convertRaster(shorter, out), Error);
+    }
+    ReplayStream compressed(file);
+    CHECK_THROWS_AS(convertRaster(compressed, out), ProtocolError);
+}
+
 TEST_CASE("The writer refuses an incorrect use") {
     Bytes file;
     MemoryFile out(file);
