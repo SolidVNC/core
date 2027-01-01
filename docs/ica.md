@@ -2,16 +2,18 @@
 
 ICA is the protocol between a Citrix client and a Citrix server. Citrix does
 not publish a specification. This page describes the protocol as
-`src/ica` uses it. [Thinwire](thinwire.md) describes the pictures.
+`src/ica` uses it. [Thinwire](thinwire.md) and
+[the full-color format](thinwire-color.md) describe the pictures.
 
 ## What SolidVNC supports
 
 | Server | Support |
 | --- | --- |
 | Citrix WinFrame 1.6 | The screen, the keyboard and the mouse. 16 or 256 colors, up to 1280 x 1024. |
-| MetaFrame XP Feature Release 3 | The same functions as WinFrame. The server uses 256 colors, also when the client asks for 16. |
-| MetaFrame 1.8 | No test yet. It is between the two servers above, and it can use the same protocol version. |
-| Presentation Server, XenApp, and Citrix Virtual Apps and Desktops | Not yet. Their sign-in and their picture formats are different. |
+| MetaFrame XP Feature Release 3 | The same functions, with 32768 or 16 million colors. The client sends the credentials. |
+| Citrix Virtual Apps and Desktops 7 2212, Linux agent | The same functions as MetaFrame XP. The client connects directly to the agent. Refer to [the limits](#the-limits-with-modern-servers). |
+| MetaFrame 1.8, Presentation Server, and XenApp | No test yet. They are between the servers above, and can use the same formats. |
+| Citrix Virtual Apps and Desktops, Windows agent | No test yet. The agent can ask for functions that SolidVNC does not have. |
 
 These functions are not available: sound, the clipboard, the disks, the
 printers, strong encryption, and a new screen size in a session.
@@ -20,10 +22,22 @@ printers, strong encryption, and a new screen size in a session.
 the bytes with a key of one byte, and the key is in the data. It does not
 protect a password. SolidVNC tells the user about this before the sign-in.
 
+### The limits with modern servers
+
+- SolidVNC cannot read a file of the type `.ica`, and cannot sign in to
+  StoreFront or Citrix Cloud. The agent must accept direct connections. An
+  agent usually accepts only the connections that a Delivery Controller
+  prepared.
+- SolidVNC does not connect through a Citrix Gateway, and does not use TLS for
+  ICA.
+- The server must permit a session without SecureICA encryption.
+- SolidVNC does not show video formats such as H.264. An agent uses the
+  drawing commands when a client does not have these formats.
+
 ## How we learned the protocol
 
-We used WinFrame 1.6 and MetaFrame XP on virtual machines. We recorded
-sessions of their clients, and we examined the client programs. The purpose is
+We used WinFrame 1.6, MetaFrame XP and the Linux agent on virtual machines. We
+recorded sessions of their clients, and we examined the programs. The purpose is
 that SolidVNC and the server can operate together. Obey these rules:
 
 1. Do not copy code from Citrix software or from a different program. Write
@@ -47,10 +61,15 @@ Each message has a type (1 byte), a length (2 bytes) and its data.
 
 | Type | From | Contents |
 | --- | --- | --- |
-| `00` | Server | Asks for the modules. The data is the highest version of the handshake, which is 2. |
+| `00` | Server | Asks for the modules. Refer to the text below. |
 | `01` | Client | One module. The client sends one message for each module. |
 | `02` | Server | One module that the server selected. |
 | `04` | Client | The client accepts the connection. There is no data. |
+
+The data of the type `00` shows the generation of the server. WinFrame sends
+only one byte, which is the highest version of the handshake (2). MetaFrame XP
+and later servers send the version 7 and a list of their functions. The client
+then sends newer records. WinFrame does not accept the newer records.
 
 After the type `04`, the client waits for the first buffer of the server.
 MetaFrame XP stops the connection if the client sends a buffer before it.
@@ -84,6 +103,56 @@ The client sends these modules in this sequence:
 | `PDCOMP` | The compression, layer `0C` |
 | `WDICA` | The commands, and the modes of the text screen |
 | `vdtw30` | The picture channel, with the screen size and the cache size |
+
+#### The values for the modern servers
+
+The records for the client program, TCP and the layers are the same for all
+servers. The other two records have newer versions and more values.
+
+A **list of functions** tells the server which functions the client has:
+
+| Size | Contents |
+| --- | --- |
+| 1 | 0 |
+| 1 | The number of functions |
+| 2 | The position of the first function in the list, which is 4 |
+| | For each function: the size (2 bytes, all of the function), the number (2 bytes), and the values |
+
+`WDICA` has the versions 1 to 9:
+
+| Position | Size | Contents |
+| --- | --- | --- |
+| `30` | 4 | 7. The function is not known. |
+| `34`, `36` | 2, 2 | The number and the position of the text modes |
+| `38` | 2 | The largest buffer, 5000 |
+| `3A`, `3C` | 2, 2 | The bytes that the headers of a buffer can use, 44. MetaFrame XP needs the second one. |
+| `48`, `4A` | 2, 2 | The number and the position of the virtual channels. Each one has a name of 8 bytes and a number of 2 bytes. |
+| `52`, `54` | 2, 2 | The size and the position of the list of functions |
+
+Our list has the function `12` with the values `01 00`: the client can send the
+credentials.
+
+`vdtw30` has the versions 1 to 5:
+
+| Position | Size | Contents |
+| --- | --- | --- |
+| `24` | 4 | One bit for the number of the channel |
+| `30` | 24 | The screen of the session |
+| `48` | 24 | The largest screen: `FFFF` x `FFFF`, and all numbers of colors |
+| `84` | 8 | The cache for the format with a palette |
+| `A4`, `A6` | 2, 2 | The memory for the full-color format: 22 and 15. They are powers of 2, for the bytes and for the number of objects. |
+| `A8` | 4 | The size of the largest object |
+| `B0`, `B2` | 2, 2 | The size and the position of a list of functions. The list can be empty, but the Linux agent stops the session if there is no list. |
+
+A screen has these values of 4 bytes: `80000000`, the cache size, the flags and
+the colors (1 is 16 colors, 2 is 256 colors, 4 is 15 bits and 8 is 24 bits for
+each pixel). Then it has four values of 2 bytes: 20, 1, the width and the
+height. The flags are `0901` for the first screen and `0101` for the second
+one.
+
+If the client asks a modern server for 256 colors, the server uses the
+full-color format with 8 bits for each pixel. SolidVNC does not have this
+format, thus it asks for 15 bits.
 
 The server sends back a record for each layer that it uses, from the outer
 layer to the inner layer. Position `08` has the number of the layer.
@@ -158,10 +227,27 @@ has the length of each command. The client uses only these:
 | `2F` | Server | One byte for a virtual channel: the channel and the byte |
 | `30`, `31` | Server | Data for a virtual channel. The length has 1 or 2 bytes, and the first byte of the data is the channel. |
 
+| `3A` | Client | An answer from the picture channel, with a length of 2 bytes |
+| `44` | Both | The server asks for the credentials, and the client sends them. The length has 2 bytes. |
+
 The server also sends commands for a text screen. The client ignores them,
 because Windows programs do not use them.
 
 The picture channel has the number 9.
+
+### The credentials
+
+MetaFrame XP and later servers ask for the credentials if the client has the
+function `12`. The answer has these bytes:
+
+| Position | Contents |
+| --- | --- |
+| 0 | `02 01` |
+| 2 | The positions of the user name, the domain and the password, in this sequence. Each position has 4 bytes: the low byte, 0, the high byte, 0. The position 0 is an empty text. |
+| 14 | The texts, each with a zero byte at its end |
+
+A position starts to count at the byte 2. If the user name is empty, the server
+shows its sign-in screen. WinFrame always shows it.
 
 ### The keyboard
 
@@ -216,7 +302,8 @@ build/tools/icaprobe record session.rec old-server
 build/tools/icaprobe replay session.rec screen.ppm
 ```
 
-`open` starts a session with the SolidVNC client. `record` stays between a
+`open` starts a session with the SolidVNC client. To sign in automatically, set
+the environment variables `PROBE_USER` and `PROBE_PASSWORD`. `record` stays between a
 different client and a server, and writes the data of the two directions to a
 [recording](testing.md#recordings). Connect the client to `127.0.0.1`, port
 1494. `replay` shows the picture at the end of a recording.
@@ -234,10 +321,20 @@ a Pentium.
 MetaFrame XP operates on Windows 2000 Server in the application server mode of
 Terminal Services. Without a license, only an administrator can sign in.
 
-The server selects version 1 or 2 of the picture channel for SolidVNC, because
-our record for the module `vdtw30` shows that version. MetaFrame XP then uses
-the same drawing commands as WinFrame. Its newer client uses different
-commands, with more than 256 colors. SolidVNC does not know them yet.
+## The Linux agent in QEMU
+
+The Linux agent of Citrix Virtual Apps and Desktops operates on Ubuntu. Start
+QEMU with `-cpu max,-smap,-smep` if the computer has no hardware
+virtualization. Without this, the .NET programs of the agent stop.
+
+The agent must be a member of a domain. The test machine is also the domain
+controller, with Samba. There is no Delivery Controller, thus the agent
+operates in its high-availability mode. Citrix made this mode for the time when
+the controller is not available. The agent then accepts direct connections.
+
+The agent sends reduced colors while a large part of the screen changes. To
+compare the pictures exactly, set its policy for the visual quality to "always
+lossless".
 
 ## Sources
 
@@ -246,4 +343,4 @@ commands, with more than 256 colors. SolidVNC does not know them yet.
 3. P. Karlsson, the Nmap scripts [citrix-enum-servers](https://svn.nmap.org/nmap/scripts/citrix-enum-servers.nse) and [citrix-enum-apps](https://svn.nmap.org/nmap/scripts/citrix-enum-apps.nse), 2009
 4. [US 6118899](https://patents.google.com/patent/US6118899A/en), the compression of text
 5. [US 6016535](https://patents.google.com/patent/US6016535), the cache for pictures
-6. WinFrame 1.6 and MetaFrame XP: the recordings of their clients, the client programs, and `MODULE.INI`
+6. WinFrame 1.6, MetaFrame XP and the Linux agent 2212: the recordings of their clients, the programs, and `MODULE.INI`

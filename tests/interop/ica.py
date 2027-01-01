@@ -104,6 +104,24 @@ def check_record():
         assert os.stat(file).st_mode & 0o077 == 0
 
 
+def check_sign_in():
+    """Replay a server that asks for the credentials and then ends the session."""
+    def message(kind, *data):
+        """Make a handshake message. kind: the type. data: the bytes."""
+        return bytes([kind, len(data), 0, *data])
+
+    commands = bytes([0x44, 0, 0, 0x05, 2, 1, 1])
+    data = (GREETING + message(0, 7, 0, 0, 1, 4, 0, 4, 0, 1, 0)
+            + message(2, 12, 0, 1, 4, 1, 4, 4, 0, 0, 8, 6, 0) + message(2, 8, 0, 0, 5, 1, 1, 1, 0)
+            + len(commands).to_bytes(2, "little") + commands)
+    with tempfile.TemporaryDirectory() as folder:
+        file = os.path.join(folder, "session.rec")
+        with open(file, "wb") as out:
+            out.write(b"SVNCREC1S" + len(data).to_bytes(4, "big") + data)
+        code, lines = probe("replay", file)
+    assert code == 0 and "sign-in: user name and password" in lines, lines
+
+
 # WinFrame 1.6 sends this short answer if it has no names.
 HELLO = (request(0x30, 30), [bytes([36]) + bytes(29) + b"\1" + bytes(5)])
 check_list("servers", [HELLO, (request(0x32, 42, b28=0x01, b30=0x02),
@@ -115,4 +133,5 @@ check_list("apps", [HELLO, (request(0x36, 32), [answer([], 1)]),
 check_detect(GREETING * 2, 0)
 check_detect(b"RFB 003.008\n", 1)
 check_record()
+check_sign_in()
 print("icaprobe: all checks passed")

@@ -13,8 +13,14 @@ namespace solidvnc::ica {
 struct ClientDescription {
     std::string name;       ///< The name of the client computer, as Latin-1 text.
     Size screen;            ///< The size of the remote screen.
-    int colors = 256;       ///< The number of colors: 16 or 256.
+    int colors = 256;       ///< The number of colors: 16, 256, 1 << 15, or 1 << 24.
     std::size_t cache = 0;  ///< The memory for pictures, in bytes.
+};
+
+/** The two generations of servers. They want different records. */
+enum class Generation {
+    Classic,  ///< WinFrame.
+    Modern,   ///< MetaFrame XP and all later servers.
 };
 
 /** The class of a module. */
@@ -33,9 +39,10 @@ constexpr std::size_t kModuleClass = 3;
 /**
  * Make the records of the modules. The server uses them to select its own
  * modules for the connection.
- * @param client  The values of this client.
+ * @param client      The values of this client.
+ * @param generation  The generation of the server.
  * @return The records, in the sequence for the server. The last one has index 0.
  */
-std::vector<Bytes> describeModules(const ClientDescription& client);
+std::vector<Bytes> describeModules(const ClientDescription& client, Generation generation);
 
 }  // namespace solidvnc::ica

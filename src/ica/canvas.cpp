@@ -29,31 +29,44 @@ Rect unite(const Rect& a, const Rect& b) {
  * @param count    The number of pixels.
  * @param pattern  The pattern row.
  * @param source   The source row.
- * @param mask     The bits that a color number has.
+ * @param mask     The bits that a pixel has.
  * @param target   The destination row.
  */
-void combineRow(RasterOp op, int count, const std::uint8_t* pattern, const std::uint8_t* source,
-                std::uint8_t mask, std::uint8_t* target) {
-    // Each entry is 0xFF if the operation gives 1 for this combination of bits.
-    unsigned result[8];
-    for (int i = 0; i < 8; ++i) result[i] = op.code() >> i & 1 ? 0xFFU : 0U;
+template <class Value>
+void combineRow(RasterOp op, int count, const Value* pattern, const Value* source, Value mask,
+                Value* target) {
+    using Bits = std::uint32_t;
+    // Each entry has all bits set if the operation gives 1 for this combination of bits.
+    Bits result[8];
+    for (int i = 0; i < 8; ++i) result[i] = op.code() >> i & 1 ? ~Bits{0} : Bits{0};
     // Select between two results with the bits of an operand.
-    const auto select = [](unsigned bits, unsigned zero, unsigned one) {
+    const auto select = [](Bits bits, Bits zero, Bits one) {
         return (zero & ~bits) | (one & bits);
     };
     for (int i = 0; i < count; ++i) {
-        const unsigned d = target[i];
-        const unsigned noPattern = select(source[i], select(d, result[0], result[1]),
+        const Bits d = target[i];
+        const Bits noPattern = select(source[i], select(d, result[0], result[1]),
                                           select(d, result[2], result[3]));
-        const unsigned withPattern = select(source[i], select(d, result[4], result[5]),
+        const Bits withPattern = select(source[i], select(d, result[4], result[5]),
                                             select(d, result[6], result[7]));
-        target[i] = static_cast<std::uint8_t>(select(pattern[i], noPattern, withPattern) & mask);
+        target[i] = static_cast<Value>(select(pattern[i], noPattern, withPattern) & mask);
     }
+}
+
+/**
+ * Get the position in a tile for a position on the screen.
+ * @param distance  The distance from the origin of the tile.
+ * @param length    The length of the tile.
+ */
+int wrap(int distance, int length) {
+    const int rest = distance % length;
+    return rest < 0 ? rest + length : rest;
 }
 
 }  // namespace
 
-void Canvas::damage(const Rect& changed) {
+template <class Value>
+void BasicCanvas<Value>::damage(const Rect& changed) {
     const Rect area = changed.intersect(screen());
     if (area.empty()) return;
     if (damage_.size() == kMaxDamage) {
@@ -64,7 +77,23 @@ void Canvas::damage(const Rect& changed) {
     damage_.push_back(area);
 }
 
-void Canvas::draw(const Rect& target, RasterOp op, const Brush* brush, const Raster* source,
+template <class Value>
+void BasicCanvas<Value>::tileRow(const Brush& brush, const Rect& area, int y) {
+    const Size tile = brush.tile.size();
+    const Value* colors = brush.tile.row(wrap(y - brush.origin.y, tile.height));
+    if (tile.width == 1) {
+        std::fill(patternRow_.begin(), patternRow_.end(), colors[0]);
+        return;
+    }
+    int from = wrap(area.x - brush.origin.x, tile.width);
+    for (Value& pixel : patternRow_) {
+        pixel = colors[from];
+        if (++from == tile.width) from = 0;
+    }
+}
+
+template <class Value>
+void BasicCanvas<Value>::draw(const Rect& target, RasterOp op, const Brush* brush, const Raster* source,
                   Point from) {
     Rect area = target.intersect(screen());
     const Point shift{from.x - target.x, from.y - target.y};
@@ -76,21 +105,15 @@ void Canvas::draw(const Rect& target, RasterOp op, const Brush* brush, const Ras
     const auto width = static_cast<std::size_t>(area.width);
     patternRow_.resize(width);
     for (int y = area.y; y < area.y + area.height; ++y) {
-        if (op.usesPattern()) {
-            const std::uint8_t* colors = brush->colors.data() + ((y - brush->origin.y) & 7) * 8;
-            for (int x = 0; x < area.width; ++x) {
-                patternRow_[static_cast<std::size_t>(x)] =
-                    colors[(area.x + x - brush->origin.x) & 7];
-            }
-        }
-        std::uint8_t* out = row(y) + area.x;
+        if (op.usesPattern()) tileRow(*brush, area, y);
+        Value* out = row(y) + area.x;
         // An operand that the operation does not use can have all values.
-        const std::uint8_t* in =
+        const Value* in =
             op.usesSource() ? source->row(y + shift.y) + area.x + shift.x : patternRow_.data();
         if (op.code() == kCopySource.code()) {
-            std::memmove(out, in, width);
+            std::memmove(out, in, width * sizeof(Value));
         } else if (op.code() == kCopyPattern.code()) {
-            std::memcpy(out, patternRow_.data(), width);
+            std::memcpy(out, patternRow_.data(), width * sizeof(Value));
         } else {
             combineRow(op, area.width, patternRow_.data(), in, colorMask_, out);
         }
@@ -98,7 +121,8 @@ void Canvas::draw(const Rect& target, RasterOp op, const Brush* brush, const Ras
     damage(area);
 }
 
-void Canvas::copy(std::span<const Rect> targets, Point distance, RasterOp op,
+template <class Value>
+void BasicCanvas<Value>::copy(std::span<const Rect> targets, Point distance, RasterOp op,
                   const Brush* brush) {
     Rect all;
     for (const Rect& target : targets) {
@@ -114,14 +138,15 @@ void Canvas::copy(std::span<const Rect> targets, Point distance, RasterOp op,
     }
 }
 
-void Canvas::stencil(const Rect& target, const Rect& clip, std::span<const std::uint8_t> mask,
-                     std::uint8_t color) {
+template <class Value>
+void BasicCanvas<Value>::stencil(const Rect& target, const Rect& clip, std::span<const std::uint8_t> mask,
+                     Value color) {
     const Rect area = target.intersect(clip).intersect(screen());
     if (area.empty()) return;
     const std::size_t stride = (static_cast<std::size_t>(target.width) + 7) / 8;
     for (int y = area.y; y < area.y + area.height; ++y) {
         const std::uint8_t* bits = mask.data() + static_cast<std::size_t>(y - target.y) * stride;
-        std::uint8_t* out = row(y);
+        Value* out = row(y);
         for (int x = area.x; x < area.x + area.width; ++x) {
             const int bit = x - target.x;
             if (bits[bit / 8] >> (7 - bit % 8) & 1) out[x] = color;
@@ -130,7 +155,8 @@ void Canvas::stencil(const Rect& target, const Rect& clip, std::span<const std::
     damage(area);
 }
 
-Raster Canvas::grab(const Rect& area) const {
+template <class Value>
+BasicRaster<Value> BasicCanvas<Value>::grab(const Rect& area) const {
     Raster result({area.width, area.height});
     const Rect visible = area.intersect(screen());
     if (visible.empty()) return result;
@@ -140,5 +166,8 @@ Raster Canvas::grab(const Rect& area) const {
     }
     return result;
 }
+
+template class BasicCanvas<std::uint8_t>;
+template class BasicCanvas<Pixel>;
 
 }  // namespace solidvnc::ica

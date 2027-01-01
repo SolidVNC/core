@@ -12,21 +12,6 @@ using ica::putNumber;
 
 // --- Drawing commands ---
 
-DrawScript& DrawScript::bytes(std::initializer_list<int> values) {
-    for (const int value : values) data_.push_back(static_cast<std::uint8_t>(value));
-    return *this;
-}
-
-DrawScript& DrawScript::bytes(std::span<const std::uint8_t> values) {
-    data_.insert(data_.end(), values.begin(), values.end());
-    return *this;
-}
-
-DrawScript& DrawScript::number(std::uint32_t value, int count) {
-    putNumber(data_, value, count);
-    return *this;
-}
-
 DrawScript& DrawScript::pair(int first, int second) {
     return bytes({first, second, (second >> 8 & 0xF) | (first >> 4 & 0xF0)});
 }
@@ -221,10 +206,6 @@ Bytes Compressor::compress(std::span<const std::uint8_t> data) {
     };
     std::string last;  // The string before this one.
     for (std::size_t position = 0; position < data.size();) {
-        if (!last.empty() && next_ >= 0x7FF) {
-            reset();
-            last.clear();
-        }
         const int width = last.empty() && limit_ > 2 && next_ - limit_ / 2 == 0xFF ? bits_ - 1 : bits_;
         // Find the longest string.
         std::string best{static_cast<char>(data[position])};
@@ -263,6 +244,11 @@ Bytes Compressor::compress(std::span<const std::uint8_t> data) {
         }
         position += best.size();
         last = best;
+        // The dictionary is full. The server does not wait for the next packet.
+        if (next_ >= 0x7FF) {
+            reset();
+            last.clear();
+        }
     }
     return out;
 }
@@ -277,7 +263,11 @@ IcaServer::IcaServer(Options options) : options_(options) {
         putNumber(data_, static_cast<std::uint32_t>(record.size()), 2);
         data_.insert(data_.end(), record.begin(), record.end());
     };
-    add(0, {2});
+    if (options.modern) {
+        add(0, {7, 0, 0, 1, 4, 0, 4, 0, 1, 0});  // The version and a list of functions.
+    } else {
+        add(0, {2});
+    }
     add(2, {12, 0, 4, 2, 1, 4, 4, 0, 0, 8, 6, 0});
     if (options.encrypt) add(2, {12, 0, 3, 4, 1, 1, 1, 0, 0x0B, 0, 0, 0});
     if (options.compress) add(2, {12, 0, 2, 4, 1, 1, 1, 0, 0x0C, 0, 0, 0});
@@ -327,11 +317,11 @@ IcaServer& IcaServer::send(std::span<const std::uint8_t> commands) {
     return *this;
 }
 
-IcaServer& IcaServer::draw(const DrawScript& drawing) {
+IcaServer& IcaServer::draw(const Bytes& drawing) {
     constexpr int kLongChannelData = 0x31;
     constexpr int kPictureChannel = 9;
     constexpr std::size_t kLongest = 8000;
-    std::span<const std::uint8_t> rest = drawing.data();
+    std::span<const std::uint8_t> rest = drawing;
     Bytes commands;
     while (!rest.empty()) {
         const auto part = rest.first(std::min(rest.size(), kLongest));

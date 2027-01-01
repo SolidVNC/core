@@ -11,7 +11,8 @@ encode synthetic screens, decode them, and compare the pictures. The server
 tests connect the server to our client in memory.
 
 `tests/support/ica_server.h` makes the data of a Citrix server, with the
-encryption, the compression and all of the drawing commands.
+encryption, the compression and all of the older drawing commands.
+`tests/support/color_script.h` makes the full-color commands and pictures.
 
 ## Tests on DOS
 
@@ -50,8 +51,8 @@ tests/interop/server.sh build/tools/vncdemo
 ```
 
 `tests/interop/ica.py` examines `icaprobe` with a synthetic server. It needs
-only Python. We examined the session with real WinFrame 1.6 and MetaFrame XP
-servers by hand, because CI cannot have them. Refer to [ICA](ica.md).
+only Python. We examined the session with real servers (WinFrame 1.6, MetaFrame
+XP and the Linux agent 2212) by hand, because CI cannot have them. Refer to [ICA](ica.md).
 
 ```sh
 tests/interop/ica.py build/tools/icaprobe

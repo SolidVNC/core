@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <utility>
 
 #include "solidvnc/base/error.h"
 
@@ -19,10 +20,18 @@ constexpr int kLengths[] = {
     -2, -2, -2, -1, -2, -1, -2, 0,  0,  0,  1, -1, -2, 5,  -1, -2,  // 0x00
     1,  0,  3,  0,  1,  -1, -2, -1, -2, 5,  6, 4,  4,  1,  2,  1,   // 0x10
     1,  1,  1,  7,  7,  7,  7,  0,  0,  0,  0, 1,  1,  1,  1,  2,   // 0x20
-    -1, -2, 3,  -1, -1, 1,  3,  1,  2,                              // 0x30
+    -1, -2, 3,  -1, -1, 1,  3,  1,  2,  -2, -2, -2, -2, -2, -2, -1,  // 0x30
+    -2, -2, -2, -2, -2, -2, -2, -2, -2, -2, -2, -2, -2, -2, -2, -2,  // 0x40
 };
 
 }  // namespace
+
+Bytes makeCommand(Command command, const Bytes& data) {
+    Bytes out{command};
+    putNumber(out, static_cast<std::uint32_t>(data.size()), 2);
+    out.insert(out.end(), data.begin(), data.end());
+    return out;
+}
 
 std::size_t PictureStream::readSome(std::span<std::uint8_t> out) {
     while (left_ == 0) readCommand();
@@ -59,6 +68,10 @@ void PictureStream::readCommand() {
                 return;
             }
             if (length > 0) --length;
+            break;
+        case kCredentials:
+            reader_.skip(std::exchange(length, 0));
+            listener_.onCredentialsRequest();
             break;
         default:
             break;

@@ -84,6 +84,12 @@ public:
     void onStateChanged(SessionState state) override;
 
     /**
+     * Set the credentials for a sign-in when the environment has none.
+     * @param credentials  The credentials.
+     */
+    void useCredentials(Credentials credentials) { credentials_ = std::move(credentials); }
+
+    /**
      * Wait until there is a picture and the updates stop.
      * @param quiet  The time without an update.
      * @param limit  The maximum time.
@@ -100,6 +106,7 @@ private:
     std::mutex mutex_;
     std::condition_variable changed_;
     Framebuffer picture_;
+    std::optional<Credentials> credentials_;  ///< For a sign-in without the environment variables.
     int updates_ = 0;
     bool ended_ = false;
 };

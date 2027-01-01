@@ -10,6 +10,7 @@
 #include <span>
 #include <string>
 
+#include "color_script.h"
 #include "fake_server.h"
 #include "ica_server.h"
 #include "screens.h"
@@ -148,6 +149,13 @@ void saveIcaServers(const std::filesystem::path& directory) {
         }
     }
     save(directory / "colors-16", IcaServer({}).draw(drawEachCommand(kSize, 16)).data());
+    for (const int bits : {15, 24}) {
+        IcaServer::Options options;
+        options.modern = true;
+        IcaServer server(options);
+        server.send(ica::Bytes{0x44, 0, 0}).draw(drawEachColorCommand(kSize, bits));
+        save(directory / ("color-bits-" + std::to_string(bits)), server.data());
+    }
 }
 
 }  // namespace

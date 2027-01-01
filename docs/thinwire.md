@@ -2,15 +2,17 @@
 
 Thinwire is the virtual channel 9 of [ICA](ica.md). The server sends the
 drawing commands of Windows, not pictures of the screen. This page describes
-version 3, which WinFrame 1.6 uses. MetaFrame XP also uses it with SolidVNC.
-The code is in `src/ica/thinwire*.cpp`.
+version 3, which WinFrame 1.6 uses for 16 and 256 colors. MetaFrame XP and later
+servers use [the full-color format](thinwire-color.md) with SolidVNC. The code
+is in `src/ica/palette_thinwire.cpp` and `src/ica/thinwire_*.cpp`.
 
 ## The parts of the decoder
 
 | Class | Function |
 | --- | --- |
-| `Thinwire` | Reads the command numbers, and changes the color numbers to the picture |
-| `CommandGroup` | A group of related commands. To add commands, derive a class and put it in the constructor of `Thinwire`. |
+| `Thinwire` | Reads the command numbers, and selects the decoder for the format |
+| `PaletteThinwire` | Has the command groups, and changes the color numbers to the picture |
+| `CommandGroup` | A group of related commands. To add commands, derive a class and put it in the constructor of `PaletteThinwire`. |
 | `Workspace` | The data that all commands use: the screen, the palette, the cache and the brushes |
 | `Canvas` | The screen as color numbers, and the raster operations |
 | `ObjectCache` | The pictures, patterns and letters that the server uses again |

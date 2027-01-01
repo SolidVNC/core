@@ -65,9 +65,10 @@ private:
 
     /**
      * Send the records of the modules.
-     * @param client  The values of this client.
+     * @param client      The values of this client.
+     * @param generation  The generation of the server.
      */
-    void sendModules(const ClientDescription& client);
+    void sendModules(const ClientDescription& client, Generation generation);
 
     /** Read one buffer and use the layers. The result is in data_. */
     void receive();

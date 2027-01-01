@@ -5,7 +5,7 @@
 #include <span>
 
 #include "solidvnc/base/error.h"
-#include "thinwire.h"
+#include "palette_thinwire.h"
 
 namespace solidvnc::ica {
 namespace {
