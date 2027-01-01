@@ -96,7 +96,6 @@ private:
     ColumnCache shortColumns_{16384};  ///< Columns without the background above and below.
     std::vector<Glyph> glyphs_{4000};
     NsCodecDecoder nsCodec_;
-    std::vector<Pixel> pixels_;
 };
 
 }  // namespace solidvnc::rdp
