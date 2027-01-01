@@ -96,7 +96,8 @@ target_link_libraries(solidvnc_rfb PUBLIC solidvnc::base solidvnc::tls PRIVATE s
 
 solidvnc_library(record
   src/record/player.cpp
-  src/record/recorder.cpp)
+  src/record/recorder.cpp
+  src/record/recording_file.cpp)
 # The recordings use the encodings of VNC.
 target_include_directories(solidvnc_record PRIVATE ${PROJECT_SOURCE_DIR}/src/rfb)
 target_link_libraries(solidvnc_record PUBLIC solidvnc::rfb)

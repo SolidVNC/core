@@ -12,6 +12,8 @@
 #include "solidvnc/base/error.h"
 #include "solidvnc/record/player.h"
 #include "solidvnc/record/recorder.h"
+#include "solidvnc/record/recording_file.h"
+#include "temporary_directory.h"
 #include "watched.h"
 
 using namespace solidvnc;
@@ -65,9 +67,10 @@ public:
      * Start to play.
      * @param file  The file.
      */
-    explicit Playback(Bytes file)
-        : player(std::make_unique<MemorySource>(std::move(file)), viewer),
+    explicit Playback(std::unique_ptr<record::Source> file)
+        : player(std::move(file), viewer),
           result(std::async(std::launch::async, [this] { return player.run(); })) {}
+    explicit Playback(Bytes file) : Playback(std::make_unique<MemorySource>(std::move(file))) {}
     ~Playback() { player.stop(); }
 
     /**
@@ -161,6 +164,31 @@ TEST_CASE("A player shows what the recorder got") {
     }
     playback.player.stop();
     CHECK(playback.result.get().reason == EndReason::Stopped);
+}
+
+TEST_CASE("A recording goes to the disk and comes back") {
+    const TemporaryDirectory directory("record_test");
+    const std::string path = directory.file("caf\xC3\xA9" + std::string(record::kFileExtension));
+    rfb::ServerScreen screen(kSize, "disk");
+    show(screen, textScreen(kSize));
+    {
+        record::Recorder recorder(screen, record::createRecording(path));
+        // A player can show the first part before the recorder stops.
+        for (int i = 0; i < 1000 && recorder.size() < 1000; ++i) std::this_thread::sleep_for(5ms);
+        CHECK(Playback(record::openRecording(path)).shows(textScreen(kSize)));
+        recorder.stop();
+        CHECK(diskEntry(path, false).size == recorder.size());
+    }
+    Playback playback(record::openRecording(path));
+    CHECK(playback.shows(textScreen(kSize)));
+    CHECK(playback.player.complete());
+
+    CHECK_THROWS_WITH(record::createRecording(path), "There is a file with this name.");
+    CHECK_THROWS_AS(record::createRecording(directory.file("none/file.svr")), std::runtime_error);
+    CHECK_THROWS_AS(record::openRecording(directory.file("none.svr")), std::runtime_error);
+    std::uint8_t byte = 0;
+    const auto source = record::openRecording(path);
+    CHECK_THROWS_AS(source->read(source->size(), {&byte, 1}), std::runtime_error);
 }
 
 TEST_CASE("A recording without its end is not lost") {
