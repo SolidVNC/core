@@ -45,10 +45,23 @@ struct ServerOptions {
     bool acceptNoPassword = false;   ///< Permit clients that give no password.
 
     /**
+     * The single sign-on methods, with the best one first. Only SolidVNC
+     * viewers can use them, always with encryption.
+     */
+    std::vector<TokenMethod> tokens;
+
+    /**
      * The maximum time from the start to the picture. The time in
-     * onSignIn() and onApprove() is not a part of it.
+     * onSignIn() and onApprove() is not a part of it, and also not the time
+     * that answerTimeout limits.
      */
     std::chrono::milliseconds handshakeTimeout = std::chrono::seconds(30);
+
+    /**
+     * The maximum time for each step of the person at the client: to examine
+     * the identity of the server and to type the password, or to answer a question.
+     */
+    std::chrono::milliseconds answerTimeout = std::chrono::minutes(3);
 
     /** The maximum length of clipboard text from the client, in bytes. */
     std::uint32_t maxClipboard = 1024 * 1024;
@@ -76,7 +89,7 @@ struct ServerOptions {
 };
 
 /** The method that a client selected for the sign-in. */
-enum class SignInMethod { NoPassword, VncPassword, UserName };
+enum class SignInMethod { NoPassword, VncPassword, UserName, Kerberos, OpenIdConnect };
 
 /** The data that a client gave for the sign-in. */
 class SignInAttempt {
@@ -104,6 +117,38 @@ public:
      * @return True if they are the same. The result is always false without a password.
      */
     virtual bool matches(std::string_view known) const = 0;
+
+    /** Get the first token of Kerberos, or the ID token of OpenID Connect. Others have none. */
+    virtual std::span<const std::uint8_t> token() const noexcept { return {}; }
+
+    /**
+     * Get the value that the token must contain. Refuse a token without it.
+     * docs/sign-in.md tells where it is.
+     */
+    virtual SignInBinding binding() const { return {}; }
+
+    /**
+     * Answer the token, and wait for the next one of the client. Let its
+     * exceptions through: they come when the connection stops.
+     * @param answer  The answer, with up to kMaxToken bytes.
+     * @return The next token. It is empty if the client has no more data.
+     */
+    virtual std::vector<std::uint8_t> continueToken(std::span<const std::uint8_t> answer) const {
+        static_cast<void>(answer);
+        return {};
+    }
+
+    /**
+     * Ask the person at the client, for example for a code, and wait for the
+     * answers. Let the exceptions through: they come when the connection stops.
+     * @param questions  The questions.
+     * @return One answer for each question, or nothing if the client is a
+     *         different VNC program. Then refuse the client if the answer is necessary.
+     */
+    virtual std::optional<std::vector<std::string>> ask(const SignInQuestions& questions) const {
+        static_cast<void>(questions);
+        return std::nullopt;
+    }
 };
 
 /** The answer to a client that wants to connect. */

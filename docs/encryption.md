@@ -28,6 +28,7 @@ Two SolidVNC computers use TLS 1.3 with a 256-bit key.
 | --- | --- | --- |
 | `minimumKeyBits` | 128 | 256 refuses 128-bit encryption. 0 also permits clients without encryption. |
 | `acceptUserName` | On | A user name with a password. It always uses encryption. |
+| `tokens` | Empty | The [single sign-on](sign-in.md) methods. They always use encryption. |
 | `acceptVncPassword` | Off | The VNC password, which uses only 8 characters |
 | `acceptNoPassword` | Off | No password |
 

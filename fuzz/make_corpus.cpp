@@ -181,6 +181,28 @@ void savePeers(const std::filesystem::path& directory) {
 }
 
 /**
+ * Write the sign-in messages of SolidVNC servers and clients.
+ * @param directory  The directory for the files.
+ */
+void saveSignIns(const std::filesystem::path& directory) {
+    // The first byte selects the side that reads: 0 is the server.
+    ByteWriter password;
+    password.u8(0).u8(1).u16(3).text("sam").u16(6).text("secret");
+    password.u16(6).text("123456").u16(2).text("pc");
+    save(directory / "password", password.data());
+    ByteWriter token;
+    token.u8(0).u8(2).u16(5).pad(5).u16(3).pad(3).u16(1).text("1").u16(0);
+    save(directory / "token", token.data());
+    ByteWriter server;
+    server.u8(1).pad(32).u8(3);
+    server.u8(3).u16(26).u16(10).text("https://id").u16(2).text("id").u16(8).text("openid x");
+    server.u8(2).u16(0).u8(1).u16(0);
+    server.u8(1).u16(4).text("Text").u8(2).u8(1).u16(4).text("Code").u8(0).u16(0);
+    server.u8(2).u16(2).pad(2).u8(0);
+    save(directory / "server", server.data());
+}
+
+/**
  * Write recordings, with and without the end.
  * @param directory  The directory for the files.
  */
@@ -247,6 +269,7 @@ int main(int count, char** values) {
     make("fuzz_session", saveServers);
     make("fuzz_server", saveClients);
     make("fuzz_peer", savePeers);
+    make("fuzz_sign_in", saveSignIns);
     make("fuzz_ica", saveIcaServers);
     make("fuzz_record", saveRecordings);
     return 0;

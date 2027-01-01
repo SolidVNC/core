@@ -137,7 +137,7 @@ SecurityMethod& ClientSession::selectSecurity() {
 
 void ClientSession::authenticate() {
     SecurityMethod& method = selectSecurity();
-    SignIn session{*connection_, listener(), options_, {}};
+    SignIn session{*connection_, listener(), options_, {}, {}};
     if (const std::optional<SecurityInfo> info = method.info()) {
         session.security = *info;
         approve(session);

@@ -15,6 +15,7 @@
 #include "solidvnc/base/peer_files.h"
 #include "solidvnc/base/peer_listener.h"
 #include "solidvnc/base/session_base.h"
+#include "solidvnc/base/sign_in.h"
 
 namespace solidvnc {
 
@@ -30,12 +31,20 @@ struct SecurityInfo {
 struct CredentialRequest {
     SecurityInfo security;
     bool needsUserName = false;
+
+    // Only a SolidVNC server gives these values.
+    bool acceptsPassword = true;        ///< False if only the methods in tokens are possible.
+    std::vector<TokenMethod> tokens{};  ///< The single sign-on methods, with the best one first.
+    SignInBinding binding{};            ///< The value that a token must contain.
 };
 
 /** The answer to a CredentialRequest. */
 struct Credentials {
     std::string userName;
     std::string password;
+
+    /** The tokens for one of CredentialRequest::tokens, or null to use the password. */
+    std::shared_ptr<TokenExchange> token{};
 };
 
 /** The shape of the remote mouse pointer. */
@@ -109,6 +118,17 @@ public:
      * @return The credentials, or nothing to stop.
      */
     virtual std::optional<Credentials> onCredentials(const CredentialRequest& request) {
+        static_cast<void>(request);
+        return std::nullopt;
+    }
+
+    /**
+     * The server has questions after onCredentials(), for example for a code.
+     * This can occur more than one time.
+     * @param request  The questions. Show that this text comes from the server.
+     * @return One answer for each question, with up to kMaxAnswer bytes, or nothing to stop.
+     */
+    virtual std::optional<std::vector<std::string>> onQuestions(const SignInQuestions& request) {
         static_cast<void>(request);
         return std::nullopt;
     }

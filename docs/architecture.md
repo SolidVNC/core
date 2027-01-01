@@ -55,7 +55,7 @@ parts that you can add to:
 
 | Part | Supported now |
 | --- | --- |
-| Security | [VeNCrypt with TLS](encryption.md), none, VNC password |
+| Security | [VeNCrypt with TLS](encryption.md), [single sign-on](sign-in.md), none, VNC password |
 | Encodings | Raw, CopyRect, RRE, Hextile, Zlib, Tight, TRLE, ZRLE, [zstd](zstd-encoding.md) |
 | Other functions | Mouse pointer shape, desktop size, screens, desktop name, LastRect |
 
@@ -144,7 +144,7 @@ the screen, does the input, and decides who can connect.
 
 | Part | Supported now |
 | --- | --- |
-| Security | [VeNCrypt with TLS](encryption.md), none, VNC password |
+| Security | [VeNCrypt with TLS](encryption.md), [single sign-on](sign-in.md), none, VNC password |
 | Encodings | Raw, Hextile, ZRLE, Tight, [zstd](zstd-encoding.md) |
 | Pixel formats | 8, 16 and 32 bits, and 8 bits with a color map |
 | Other functions | Mouse pointer shape, desktop size, screens, desktop name, compression level |
@@ -189,7 +189,10 @@ stop the capture or the other clients.
 ### Safety of the server
 
 - A client that does not complete the sign-in in 30 seconds is
-  disconnected. `ServerOptions::handshakeTimeout` changes this limit.
+  disconnected. `ServerOptions::handshakeTimeout` changes this limit. The
+  person at the client has 3 minutes for each step, for example to compare the
+  catchphrase and to type the password. `ServerOptions::answerTimeout` changes
+  this.
 - `ServerOptions` has a limit for the clipboard text.
 - A listener without `onSignIn()` refuses all clients.
 - `onPointer()` always gives a position in the picture.

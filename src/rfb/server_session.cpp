@@ -14,6 +14,7 @@
 #include "pixel_format.h"
 #include "rectangles.h"
 #include "server_sign_in.h"
+#include "solid_sign_in.h"
 #include "solidvnc/base/error.h"
 #include "solidvnc/base/text.h"
 #include "solidvnc/rfb/encodings.h"
@@ -59,8 +60,12 @@ ServerSession::ServerSession(std::unique_ptr<Stream> stream, ServerScreen& scree
       format_(std::make_shared<const PixelFormat>()),
       compression_(std::make_unique<Compression>()),
       damage_(std::make_unique<DamageMap>()) {
-    if (!options.acceptUserName && !options.acceptVncPassword && !options.acceptNoPassword) {
+    if (!options.acceptUserName && !options.acceptVncPassword && !options.acceptNoPassword &&
+        options.tokens.empty()) {
         throw std::invalid_argument("The options permit no sign-in method.");
+    }
+    if (!std::ranges::all_of(options.tokens, isCorrect) || options.tokens.size() > kMaxTokenMethods) {
+        throw std::invalid_argument("A single sign-on method is not correct.");
     }
 }
 
@@ -120,7 +125,11 @@ void ServerSession::open() {
 }
 
 void ServerSession::initialize() {
-    shared_ = connection_->reader().u8() != 0;
+    {
+        // Without a password, the person at the client examines the server now.
+        const TimeLimit limit(*timer_, options_.answerTimeout);
+        shared_ = connection_->reader().u8() != 0;
+    }
     // Subscribe first, so that no change is lost after the layout.
     screen_.subscribe(*this);
     subscribed_ = true;

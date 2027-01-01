@@ -2,110 +2,16 @@
 #include "server_sign_in.h"
 
 #include <algorithm>
-#include <array>
 #include <charconv>
-#include <span>
 
 #include "messages.h"
-#include "security.h"
+#include "sign_in_attempts.h"
+#include "solid_sign_in.h"
 #include "solidvnc/base/error.h"
 #include "solidvnc/base/text.h"
 
 namespace solidvnc::rfb {
 namespace {
-
-constexpr std::uint32_t kMaxCredential = 1024;
-
-/** The sign-in data of all methods. A derived class adds the password. */
-class Attempt : public SignInAttempt {
-public:
-    /**
-     * Make the data.
-     * @param method    The method.
-     * @param security  The protection of the connection.
-     */
-    Attempt(SignInMethod method, const SecurityInfo& security)
-        : method_(method), security_(security) {}
-    ~Attempt() override { wipe(password_); }
-
-    SignInMethod method() const noexcept override { return method_; }
-    const SecurityInfo& security() const noexcept override { return security_; }
-    const std::string& userName() const noexcept override { return userName_; }
-    const std::string& password() const noexcept override { return password_; }
-    bool matches(std::string_view) const override { return false; }
-
-protected:
-    std::string userName_;
-    std::string password_;
-
-private:
-    SignInMethod method_;
-    const SecurityInfo& security_;
-};
-
-/**
- * Compare two values. The time does not depend on their contents.
- * @param a  The first value.
- * @param b  The second value.
- */
-bool sameSecret(std::span<const std::uint8_t> a, std::span<const std::uint8_t> b) {
-    if (a.size() != b.size()) return false;
-    volatile std::uint8_t different = 0;
-    for (std::size_t i = 0; i < a.size(); ++i) {
-        different = static_cast<std::uint8_t>(different | (a[i] ^ b[i]));
-    }
-    return different == 0;
-}
-
-/** A user name and a password. */
-class UserNameAttempt final : public Attempt {
-public:
-    /**
-     * Read the data.
-     * @param reader    The data from the client.
-     * @param security  The protection of the connection.
-     */
-    UserNameAttempt(ByteReader& reader, const SecurityInfo& security)
-        : Attempt(SignInMethod::UserName, security) {
-        const std::uint32_t userLength = reader.u32();
-        const std::uint32_t passwordLength = reader.u32();
-        userName_ = reader.string(userLength, kMaxCredential, "the user name");
-        password_ = reader.string(passwordLength, kMaxCredential, "the password");
-    }
-
-    bool matches(std::string_view known) const override {
-        const auto bytes = [](std::string_view text) {
-            return std::span(reinterpret_cast<const std::uint8_t*>(text.data()), text.size());
-        };
-        return sameSecret(bytes(password_), bytes(known));
-    }
-};
-
-/** The old VNC password: the client encrypts a random challenge with it. */
-class VncPasswordAttempt final : public Attempt {
-public:
-    /**
-     * Send a challenge and read the answer.
-     * @param connection  The connection to the client.
-     * @param security    The protection of the connection.
-     */
-    VncPasswordAttempt(Connection& connection, const SecurityInfo& security)
-        : Attempt(SignInMethod::VncPassword, security) {
-        tls::randomBytes(challenge_);
-        connection.send(ByteWriter().bytes(challenge_));
-        connection.reader().read(answer_);
-    }
-
-    bool matches(std::string_view known) const override {
-        std::array<std::uint8_t, 16> expected = challenge_;
-        answerVncChallenge(known, expected);
-        return sameSecret(expected, answer_);
-    }
-
-private:
-    std::array<std::uint8_t, 16> challenge_{};
-    std::array<std::uint8_t, 16> answer_{};
-};
 
 /**
  * Add the reason for a refusal to a message.
@@ -122,7 +28,7 @@ void putReason(ByteWriter& message, const std::string& reason) {
 // --- HandshakeTimer ---
 
 HandshakeTimer::HandshakeTimer(std::chrono::milliseconds limit, std::function<void()> onExpire)
-    : left_(limit), end_(Clock::now() + limit),
+    : end_(Clock::now() + limit),
       thread_([this, action = std::move(onExpire)] { wait(action); }) {}
 
 HandshakeTimer::~HandshakeTimer() {
@@ -134,22 +40,17 @@ HandshakeTimer::~HandshakeTimer() {
     thread_.join();
 }
 
-void HandshakeTimer::pause() {
+HandshakeTimer::TimeLeft HandshakeTimer::change(TimeLeft left) {
+    TimeLeft before;
     {
         const std::scoped_lock lock(mutex_);
-        left_ = end_ - Clock::now();
-        paused_ = true;
+        const Clock::time_point now = Clock::now();
+        if (end_) before = *end_ - now;
+        end_.reset();
+        if (left) end_ = now + *left;
     }
     wake_.notify_all();
-}
-
-void HandshakeTimer::resume() {
-    {
-        const std::scoped_lock lock(mutex_);
-        end_ = Clock::now() + left_;
-        paused_ = false;
-    }
-    wake_.notify_all();
+    return before;
 }
 
 bool HandshakeTimer::expired() const {
@@ -160,10 +61,10 @@ bool HandshakeTimer::expired() const {
 void HandshakeTimer::wait(const std::function<void()>& onExpire) {
     std::unique_lock lock(mutex_);
     while (!stopped_) {
-        if (paused_) {
+        if (!end_) {
             wake_.wait(lock);
-        } else if (Clock::now() < end_) {
-            wake_.wait_until(lock, end_);
+        } else if (const Clock::time_point end = *end_; Clock::now() < end) {
+            wake_.wait_until(lock, end);
         } else {
             expired_ = true;
             lock.unlock();
@@ -181,10 +82,10 @@ void ServerSignIn::run() {
     if (encrypted) type = startEncryption();
 
     Decision decision = signIn(type);
+    if (type == kX509Solid) connection_.send(ByteWriter().u8(static_cast<std::uint8_t>(SignInStep::End)));
     if (decision.accepted) {
-        timer_.pause();
+        const TimeLimit none(timer_, {});
         decision = listener_.onApprove();
-        timer_.resume();
     }
     sendResult(decision, encrypted || type != kNoneType || minor_ == 8);
 }
@@ -236,6 +137,7 @@ std::uint32_t ServerSignIn::startEncryption() {
         std::uint32_t type;
     };
     const Subtype subtypes[] = {
+        {options_.acceptUserName || !options_.tokens.empty(), kX509Solid, kX509Solid},
         {options_.acceptUserName, kX509Plain, kPlainType},
         {options_.acceptVncPassword, kX509Vnc, kVncPasswordType},
         {options_.acceptNoPassword, kX509None, kNoneType},
@@ -276,18 +178,27 @@ std::uint32_t ServerSignIn::startEncryption() {
 }
 
 Decision ServerSignIn::signIn(std::uint32_t type) {
-    const auto ask = [this](const SignInAttempt& attempt) {
-        timer_.pause();
-        const Decision decision = listener_.onSignIn(attempt);
-        timer_.resume();
-        return decision;
-    };
-    if (type == kPlainType) return ask(UserNameAttempt(connection_.reader(), security_));
-    if (type == kVncPasswordType) {
-        security_.weakPassword = security_.encryptionBits == 0;
-        return ask(VncPasswordAttempt(connection_, security_));
+    const auto attempt = readAttempt(type);
+    const TimeLimit none(timer_, {});
+    return listener_.onSignIn(*attempt);
+}
+
+std::unique_ptr<SignInAttempt> ServerSignIn::readAttempt(std::uint32_t type) {
+    // The person at the client now examines the server and types the password.
+    const TimeLimit limit(timer_, options_.answerTimeout);
+    switch (type) {
+        case kPlainType: return std::make_unique<UserNameAttempt>(connection_.reader(), security_);
+        case kVncPasswordType:
+            security_.weakPassword = security_.encryptionBits == 0;
+            return std::make_unique<VncPasswordAttempt>(connection_, security_);
+        case kX509Solid:
+            return std::make_unique<SolidAttempt>(connection_, security_, credentials_, options_,
+                                                  [this](const std::function<void()>& action) {
+                                                      const TimeLimit next(timer_, options_.answerTimeout);
+                                                      action();
+                                                  });
+        default: return std::make_unique<Attempt>(SignInMethod::NoPassword, security_);
     }
-    return ask(Attempt(SignInMethod::NoPassword, security_));
 }
 
 void ServerSignIn::sendResult(const Decision& decision, bool hasResult) {

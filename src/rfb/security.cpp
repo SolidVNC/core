@@ -5,6 +5,7 @@
 
 #include "des.h"
 #include "messages.h"
+#include "solid_sign_in.h"
 #include "solidvnc/base/approval.h"
 #include "solidvnc/base/error.h"
 #include "solidvnc/base/text.h"
@@ -137,16 +138,20 @@ private:
                             identity.has_value()};
         session.connection.protect(std::move(stream));
         approve(session);
-        if (identity) approveIdentity(session.listener, *identity);
+        if (identity) {
+            approveIdentity(session.listener, *identity);
+            session.fingerprint = identity->fingerprint;
+        }
     }
 
-    const Subtype subtypes_[6] = {
+    const Subtype subtypes_[7] = {
         {kTlsNone, true, std::make_unique<NoPassword>(kNoneType)},
         {kTlsVnc, true, std::make_unique<VncPassword>(kVncPasswordType)},
         {kTlsPlain, true, std::make_unique<PlainPassword>(kPlainType)},
         {kX509None, false, std::make_unique<NoPassword>(kNoneType)},
         {kX509Vnc, false, std::make_unique<VncPassword>(kVncPasswordType)},
         {kX509Plain, false, std::make_unique<PlainPassword>(kPlainType)},
+        {kX509Solid, false, makeSolidSignIn(kX509Solid)},
     };
 };
 
