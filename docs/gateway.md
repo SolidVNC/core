@@ -28,7 +28,7 @@ usual session in the result.
 | Code | Form | Life |
 | --- | --- | --- |
 | Permanent | 16 letters and digits: `abcd-efgh-2345-67ab` | As long as the secret |
-| One-time | 9 digits: `123-456-789` | One client, or until the connection to the gateway ends |
+| One-time | 9 digits: `123-456-789` | One client, 15 minutes, or until the connection to the gateway ends |
 
 If the connection to the gateway fails, `GatewayHost` tries again after 1
 second. It doubles this time for each new failure, up to 60 seconds.
@@ -89,6 +89,8 @@ that a new version can add more of them:
 - `STUN,HOST,PORT`
 - `TURN,HOST,PORT,USER,PASSWORD`, with the user and the password in Base64
 
+The host `-` is the address of the gateway itself.
+
 The causes of an error are:
 
 | Cause | Meaning |
@@ -106,12 +108,12 @@ A computer waits, and a client calls it. `<` is a message from the gateway.
 ```
 Server computer                         Client
 HELLO 1 -
-< SERVERS STUN,meet.example.com,3478
+< SERVERS STUN,-,5990
 < WELCOME
 WAIT 3q2-7w...
 < WAITING abcdefgh234567ab
                                         HELLO 1 -
-                                        < SERVERS STUN,meet.example.com,3478
+                                        < SERVERS STUN,-,5990
                                         < WELCOME
                                         CALL abcdefgh234567ab AWJ...
 < CALL 1 ALWAYS AWJ...
@@ -126,7 +128,8 @@ ANSWER 1 AXk...
   80 bits of the result in Base32 (RFC 4648) with small letters. Thus the
   gateway needs no database. Do not write a secret in a log.
 - Make the one-time codes with secure random numbers. Remove a code when a
-  client uses it, before the server computer answers, and send `CODE -`.
+  client uses it, before the server computer answers, and after 15 minutes.
+  Then send `CODE -`.
 - If a computer registers a secret that is already in use, close the older
   connection. The older one is often dead.
 - Limit the calls of each address, and the incorrect codes most of all. There

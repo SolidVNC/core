@@ -45,10 +45,11 @@ std::string decodeWord(std::string_view word) {
 
 /**
  * Read the address of a server.
- * @param parts  The kind of the server, the host, the port, and possibly more.
+ * @param parts    The kind of the server, the host, the port, and possibly more.
+ * @param gateway  The host of the gateway.
  */
-Endpoint readAddress(const std::vector<std::string>& parts) {
-    Endpoint result{parts[1], 0};
+Endpoint readAddress(const std::vector<std::string>& parts, const std::string& gateway) {
+    Endpoint result{parts[1] == kNoWord ? gateway : parts[1], 0};
     const std::string& port = parts[2];
     const auto [end, error] = std::from_chars(port.data(), port.data() + port.size(), result.port);
     if (result.host.empty() || error != std::errc{} || end != port.data() + port.size() || result.port == 0) throwIncorrect();
@@ -82,14 +83,14 @@ void writeGatewayMessage(OutputStream& out, const GatewayMessage& message) {
     out.write({reinterpret_cast<const std::uint8_t*>(line.data()), line.size()});
 }
 
-void addServers(const GatewayMessage& message, DirectOptions& options) {
+void addServers(const GatewayMessage& message, const std::string& gateway, DirectOptions& options) {
     if (message.size() > kMaxServers + 1) throwIncorrect();
     for (const std::string& word : std::span(message).subspan(1)) {
         const std::vector<std::string> parts = split(word, ',');
         if (parts[0] == "STUN" && parts.size() == 3) {
-            options.stunServers.push_back(readAddress(parts));
+            options.stunServers.push_back(readAddress(parts, gateway));
         } else if (parts[0] == "TURN" && parts.size() == 5) {
-            options.turnServers.push_back({readAddress(parts), decodeWord(parts[3]), decodeWord(parts[4])});
+            options.turnServers.push_back({readAddress(parts, gateway), decodeWord(parts[3]), decodeWord(parts[4])});
         }
     }
 }

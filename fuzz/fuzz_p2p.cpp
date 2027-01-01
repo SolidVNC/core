@@ -66,7 +66,7 @@ void testGateway(ByteView data) {
     try {
         while (const auto message = reader.next()) {
             DirectOptions options;
-            addServers(*message, options);
+            addServers(*message, "gateway", options);
         }
     } catch (const ProtocolError&) {
         // The message is not correct.

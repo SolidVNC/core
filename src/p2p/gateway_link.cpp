@@ -75,7 +75,7 @@ GatewayMessage GatewayLink::receive(std::chrono::milliseconds timeout, bool rene
         if (message->front() == "ERROR") throwGatewayError(*message);
         if (message->front() == "SERVERS") {
             direct_ = options_.direct;
-            addServers(*message, direct_);
+            addServers(*message, options_.gateway.host, direct_);
         } else if (message->front() != "PONG") {
             setLimit(std::nullopt);  // The caller can need time before the next message.
             return std::move(*message);

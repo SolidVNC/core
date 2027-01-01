@@ -160,6 +160,13 @@ p2pprobe server -s stun.example.com -t user:password@turn.example.com
 p2pprobe client -s stun.example.com -t user:password@turn.example.com
 ```
 
+With a [gateway](gateway.md), only the client needs the line of the server:
+
+```sh
+p2pprobe server -g gateway.example.com
+p2pprobe client -g gateway.example.com -c 123-456-789
+```
+
 The client shows the path, the time of the first answer and the speed.
 
 ## Limits

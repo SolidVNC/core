@@ -127,17 +127,18 @@ TEST_CASE("The reader divides the messages and refuses incorrect ones") {
 
 TEST_CASE("The servers of the gateway go to the settings") {
     DirectOptions options;
-    addServers({"SERVERS", "STUN,stun.example,3478", "NEW,1,2,3", "TURN,::1,3479,dXNlcg,cGFzcw"}, options);
-    REQUIRE(options.stunServers.size() == 1);
+    addServers({"SERVERS", "STUN,stun.example,3478", "STUN,-,5990", "NEW,1,2,3", "TURN,::1,3479,dXNlcg,cGFzcw"}, "gateway", options);
+    REQUIRE(options.stunServers.size() == 2);
     CHECK(options.stunServers[0] == Endpoint{"stun.example", 3478});
+    CHECK(options.stunServers[1] == Endpoint{"gateway", 5990});
     REQUIRE(options.turnServers.size() == 1);
     CHECK(options.turnServers[0].address == Endpoint{"::1", 3479});
     CHECK(options.turnServers[0].userName == "user");
     CHECK(options.turnServers[0].password == "pass");
     for (const char* word : {"STUN,a,0", "STUN,a,70000", "STUN,a,1x", "STUN,,1", "TURN,a,1,*,cGFzcw"}) {
-        CHECK_THROWS_AS(addServers({"SERVERS", word}, options), ProtocolError);
+        CHECK_THROWS_AS(addServers({"SERVERS", word}, "gateway", options), ProtocolError);
     }
-    CHECK_THROWS_AS(addServers(GatewayMessage(18, "STUN,a,1"), options), ProtocolError);
+    CHECK_THROWS_AS(addServers(GatewayMessage(18, "STUN,a,1"), "gateway", options), ProtocolError);
 }
 
 TEST_CASE("A client connects with the permanent code, more than one time") {

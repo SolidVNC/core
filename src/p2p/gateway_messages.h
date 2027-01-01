@@ -53,10 +53,11 @@ void writeGatewayMessage(OutputStream& out, const GatewayMessage& message);
 /**
  * Add the servers of a SERVERS message to the settings. Unknown kinds of servers are not used.
  * @param message  The message.
+ * @param gateway  The host of the gateway, for the servers that it has itself.
  * @param options  The settings.
  * @throws ProtocolError  The message is not correct.
  */
-void addServers(const GatewayMessage& message, DirectOptions& options);
+void addServers(const GatewayMessage& message, const std::string& gateway, DirectOptions& options);
 
 /**
  * Throw the error for an ERROR message.
