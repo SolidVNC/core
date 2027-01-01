@@ -4,6 +4,7 @@
 #include <VideoToolbox/VideoToolbox.h>
 #include <dlfcn.h>
 
+#include <cstdio>
 #include <utility>
 #include <vector>
 
@@ -337,6 +338,11 @@ public:
         done_ = false;
         // Without flags, the function calls receive() before its end.
         const OSStatus status = VTDecompressionSessionDecodeFrame(session_, sample.get(), 0, nullptr, nullptr);
+        std::fprintf(stderr, "TEMP decode %d done %d\n", static_cast<int>(status), done_);
+        if (!done_) {
+            const OSStatus waited = VTDecompressionSessionWaitForAsynchronousFrames(session_);
+            std::fprintf(stderr, "TEMP wait %d done %d\n", static_cast<int>(waited), done_);
+        }
         target_ = nullptr;
         return status == noErr && done_;
     }
@@ -352,14 +358,19 @@ private:
         const std::uint8_t* const sets[] = {sequence.data(), picture.data()};
         const std::size_t sizes[] = {sequence.size(), picture.size()};
         Owned<CMFormatDescriptionRef> format;
-        if (Library::get().makeFormat(nullptr, 2, sets, sizes, kLengthBytes, format.out()) != noErr) return false;
+        const OSStatus made = Library::get().makeFormat(nullptr, 2, sets, sizes, kLengthBytes, format.out());
+        std::fprintf(stderr, "TEMP format %d\n", static_cast<int>(made));
+        if (made != noErr) return false;
         if (session_ != nullptr && CMFormatDescriptionEqual(format.get(), format_.get())) return true;
         close();
         *format_.out() = format.release();
         const Owned<CFNumberRef> type(makeNumber(static_cast<int>(kFormat)));
         const Owned<CFDictionaryRef> output(makeProperties(kCVPixelBufferPixelFormatTypeKey, type.get()));
         const VTDecompressionOutputCallbackRecord callback{&Decoder::receive, this};
-        if (VTDecompressionSessionCreate(nullptr, format_.get(), nullptr, output.get(), &callback, &session_) != noErr) {
+        const OSStatus created =
+            VTDecompressionSessionCreate(nullptr, format_.get(), nullptr, output.get(), &callback, &session_);
+        std::fprintf(stderr, "TEMP session %d\n", static_cast<int>(created));
+        if (created != noErr) {
             session_ = nullptr;
             return false;
         }
@@ -379,8 +390,10 @@ private:
      * @param status   The result.
      * @param picture  The picture, or null.
      */
-    static void receive(void* self, void*, OSStatus status, VTDecodeInfoFlags, CVImageBufferRef picture, CMTime,
+    static void receive(void* self, void*, OSStatus status, VTDecodeInfoFlags flags, CVImageBufferRef picture, CMTime,
                         CMTime) {
+        std::fprintf(stderr, "TEMP receive %d flags %u picture %p\n", static_cast<int>(status),
+                     static_cast<unsigned>(flags), static_cast<const void*>(picture));
         if (status == noErr && picture != nullptr) static_cast<Decoder*>(self)->copy(picture);
     }
 
@@ -390,6 +403,10 @@ private:
      */
     void copy(CVPixelBufferRef picture) {
         const VideoTarget* const target = target_;
+        std::fprintf(stderr, "TEMP target %d size %zu %zu format %08x planes %zu\n", target != nullptr,
+                     CVPixelBufferGetWidth(picture), CVPixelBufferGetHeight(picture),
+                     static_cast<unsigned>(CVPixelBufferGetPixelFormatType(picture)),
+                     CVPixelBufferGetPlaneCount(picture));
         if (target == nullptr || CVPixelBufferGetWidth(picture) < static_cast<std::size_t>(target->size.width) ||
             CVPixelBufferGetHeight(picture) < static_cast<std::size_t>(target->size.height)) {
             return;
