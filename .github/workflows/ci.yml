@@ -33,6 +33,7 @@ jobs:
       all: ${{ steps.find.outputs.all }}
       retro: ${{ steps.find.outputs.retro }}
       native: ${{ steps.find.outputs.native }}
+      freerdp: ${{ steps.find.outputs.freerdp }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -41,9 +42,9 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          rfb=false rdp=false all=false tls=false
+          rfb=false rdp=false all=false tls=false freerdp=false
           if [ -z "$BASE" ]; then
-            all=true
+            all=true freerdp=true
           else
             files=$(git diff --name-only "$BASE...HEAD")
             echo "$files"
@@ -60,6 +61,7 @@ jobs:
             if changed '^((src|include/solidvnc|tests)/rdp/|third_party/freerdp/|tests/interop/|tools/)'; then
               rdp=true
             fi
+            if changed '^(third_party/freerdp/|cmake/freerdp|\.github/)'; then freerdp=true; fi
           fi
           tests=
           if $all; then tests='base|'; fi
@@ -84,6 +86,7 @@ jobs:
             echo "all=$all"
             echo "retro=[$(tr -d '\n ' <<<"$retro")]"
             echo "native=[$native]"
+            echo "freerdp=$freerdp"
           } | tee -a "$GITHUB_OUTPUT"
 
   linux:
@@ -322,6 +325,58 @@ jobs:
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure
 
+  # The packages for Linux and macOS contain FreeRDP as static libraries.
+  # Debian 12 is the oldest Linux for the packages.
+  freerdp:
+    needs: changes
+    if: needs.changes.outputs.freerdp == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: linux, processor: x86_64, os: ubuntu-24.04, container: 'debian:12' }
+          - { target: linux, processor: aarch64, os: ubuntu-24.04-arm, container: 'debian:12' }
+          - { target: macos11-arm64, processor: arm64, os: macos-latest }
+          - { target: macos11-x86_64, processor: x86_64, os: macos-latest }
+    name: freerdp (${{ matrix.target }}, ${{ matrix.processor }})
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
+    steps:
+      - name: Install packages
+        if: matrix.container
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends \
+            clang-16 cmake ninja-build make perl git libstdc++-12-dev ca-certificates
+          echo CC=clang-16 >>"$GITHUB_ENV"
+          echo CXX=clang++-16 >>"$GITHUB_ENV"
+      - name: Install Ninja
+        if: runner.os == 'macOS'
+        run: command -v ninja || brew install --quiet ninja
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        id: freerdp
+        with:
+          path: .freerdp
+          key: freerdp-${{ matrix.target }}-${{ matrix.processor }}-${{ hashFiles('third_party/freerdp/**') }}
+      - name: Build FreeRDP
+        if: steps.freerdp.outputs.cache-hit != 'true'
+        run: third_party/freerdp/build.sh ${{ matrix.target }} .freerdp
+      - name: Build
+        run: |
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSOLIDVNC_WERROR=ON \
+            -DSOLIDVNC_RDP=ON "-DSOLIDVNC_FREERDP_ROOT=$PWD/.freerdp" \
+            ${{ runner.os == 'macOS' && format('-DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 -DCMAKE_OSX_ARCHITECTURES={0}', matrix.processor) || '' }}
+          cmake --build build --target test_rdp rdpprobe
+      - name: Test
+        run: build/tests/test_rdp
+      - name: Examine the libraries that the program needs
+        run: |
+          ${{ runner.os == 'macOS' && 'otool -L' || 'ldd' }} build/tools/rdpprobe | tee needs.txt
+          ! grep -E 'freerdp|winpr|libssl|libcrypto|libz|/opt/|/usr/local/' needs.txt
+
   mobile:
     needs: changes
     if: needs.changes.outputs.all == 'true'
@@ -355,7 +410,7 @@ jobs:
   # found no free computer.
   result:
     if: always()
-    needs: [changes, linux, interop, interop-rdp, fuzz, retro, retro-test, native, mobile]
+    needs: [changes, linux, interop, interop-rdp, fuzz, retro, retro-test, native, freerdp, mobile]
     runs-on: ubuntu-24.04
     steps:
       - name: Examine the results

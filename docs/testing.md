@@ -135,6 +135,7 @@ libraries that use them:
 | `rdp`, or its tests | Tests of `rdp` on Linux, macOS and Windows, FreeRDP and xrdp |
 | `tls`, or its tests | Tests of `tls`, `rfb` and `rdp` on all systems, the real servers, fuzz tests |
 | `base`, or the build files | All tests on all systems |
+| `third_party/freerdp` | The jobs for `rdp`, and FreeRDP for the Linux and macOS packages |
 | Documentation | None |
 
 A merge to `main` builds and tests everything. CI keeps the object files

@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-SolidVNC-Commercial
 #
-# Find FreeRDP 3. Linux and macOS have a package. For Windows, set
-# SOLIDVNC_FREERDP_ROOT to the result of third_party/freerdp/build.sh.
+# Find FreeRDP 3. Linux and macOS have a package. For Windows, or for a program
+# that must not need the package, set SOLIDVNC_FREERDP_ROOT to the result of
+# third_party/freerdp/build.sh.
 set(SOLIDVNC_FREERDP_ROOT "" CACHE PATH "The directory of FreeRDP, if it is not in the system")
 if(SOLIDVNC_FREERDP_ROOT)
   list(PREPEND CMAKE_PREFIX_PATH "${SOLIDVNC_FREERDP_ROOT}")
