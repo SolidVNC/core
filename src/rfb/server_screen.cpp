@@ -31,8 +31,11 @@ std::vector<Monitor> checkLayout(Size size, std::vector<Monitor> monitors) {
 
 }  // namespace
 
-ServerScreen::ServerScreen(Size size, std::string name, std::vector<Monitor> monitors)
-    : monitors_(checkLayout(size, std::move(monitors))), name_(std::move(name)), video_(std::make_unique<VideoFinder>()) {
+ServerScreen::ServerScreen(Size size, std::string name, std::vector<Monitor> monitors, Clock clock)
+    : monitors_(checkLayout(size, std::move(monitors))),
+      name_(std::move(name)),
+      video_(std::make_unique<VideoFinder>()),
+      clock_(std::move(clock)) {
     picture_.resize(size);
     video_->resize(size);
 }
@@ -59,7 +62,7 @@ void ServerScreen::update(const Pixel* pixels, std::ptrdiff_t stride,
     if (changed.empty()) return;
     {
         const std::scoped_lock lock(mutex_);
-        video_->add(changed, VideoFinder::Clock::now(), [this](const Rect& area) { return isPhoto(area); });
+        video_->add(changed, clock_(), [this](const Rect& area) { return isPhoto(area); });
     }
     notify(Change::Picture, changed);
 }
@@ -114,7 +117,7 @@ bool ServerScreen::isPhoto(const Rect& area) const {
 
 std::optional<Rect> ServerScreen::videoArea() const {
     const std::scoped_lock lock(mutex_);
-    return video_->area(VideoFinder::Clock::now());
+    return video_->area(clock_());
 }
 
 void ServerScreen::resize(Size size, std::vector<Monitor> monitors) {

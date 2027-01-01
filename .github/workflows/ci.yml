@@ -44,7 +44,7 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          rfb=false rdp=false ica=false record=false print=false files=false sso=false p2p=false tls=false all=false freerdp=false android=false
+          rfb=false rdp=false ica=false record=false print=false files=false sso=false p2p=false policy=false tls=false all=false freerdp=false android=false
           if [ -z "$BASE" ]; then
             all=true freerdp=true android=true
           else
@@ -78,12 +78,14 @@ jobs:
             if changed '^((src|include/solidvnc|tests)/print/|fuzz/(CMake|make|fuzz_print)|bench/(CMake|loads|bench_print))'; then
               print=true
             fi
+            # The places of the policies are different on each operating system.
+            if changed '^(src|include/solidvnc|tests)/policy/'; then policy=true all=true; fi
             if changed '^((src|include/solidvnc|tests)/record/|fuzz/(CMake|make|fuzz_record)|bench/(CMake|loads|bench_record))'; then
               record=true
             fi
           fi
           tests=
-          if $all; then tests='base|' ica=true files=true sso=true p2p=true; fi
+          if $all; then tests='base|' ica=true files=true sso=true p2p=true policy=true; fi
           if $all || $tls; then tests+='tls|' rfb=true rdp=true all=true; fi
           if $rfb; then tests+='rfb|video|' record=true print=true; fi
           if $record; then tests+='record|'; fi
@@ -91,6 +93,7 @@ jobs:
           if $files || $rfb; then tests+='files|'; fi
           if $sso; then tests+='sso|'; fi
           if $p2p; then tests+='p2p|'; fi
+          if $policy; then tests+='policy|'; fi
           if $rdp; then tests+='rdp|rdp_native|'; fi
           if $ica; then tests+='ica|'; fi
           fuzz=
@@ -329,7 +332,7 @@ jobs:
         if: matrix.target == 'win95'
         run: |
           tool=$(find ~/.local/opt/clang-retro -name check-imports.py | head -n 1)
-          python3 "$tool" build/tests/test_base.exe build/tests/test_tls.exe build/tests/test_rfb.exe build/tests/test_record.exe build/tests/test_print.exe build/tests/test_rdp_native.exe build/tests/test_ica.exe build/tests/test_files.exe build/tests/test_sso.exe build/tools/vncprobe.exe build/tools/vncdemo.exe build/tools/icaprobe.exe build/tools/nativeprobe.exe
+          python3 "$tool" build/tests/test_base.exe build/tests/test_tls.exe build/tests/test_rfb.exe build/tests/test_record.exe build/tests/test_print.exe build/tests/test_rdp_native.exe build/tests/test_ica.exe build/tests/test_files.exe build/tests/test_sso.exe build/tests/test_policy.exe build/tools/vncprobe.exe build/tools/vncdemo.exe build/tools/icaprobe.exe build/tools/nativeprobe.exe
       - name: Examine the imports for Windows XP
         if: matrix.target == 'winxp'
         run: |

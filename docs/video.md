@@ -64,7 +64,8 @@ examines this with a test frame, and then does not use the encoder.
    a page of text that scrolls stays exact.
 4. The pixels that changed in the last second give the exact edges of the area.
 
-The area becomes larger immediately. It becomes smaller only after 2 seconds,
+The area becomes larger after 1.1 seconds, thus one change of text beside the
+video does not start a new one. It becomes smaller only after 2 seconds,
 because each new area starts a new video. The video ends when there is no change
 for 0.3 seconds. The server then sends the exact pixels of 32 cells in each
 update, so that other changes do not wait for a full photo.

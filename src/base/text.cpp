@@ -32,6 +32,12 @@ char32_t nextCodePoint(std::string_view text, std::size_t& index) {
 
 }  // namespace
 
+std::string_view trim(std::string_view text) {
+    const auto first = text.find_first_not_of(" \t\r\n");
+    if (first == std::string_view::npos) return {};
+    return text.substr(first, text.find_last_not_of(" \t\r\n") - first + 1);
+}
+
 std::string latin1ToUtf8(std::string_view text) {
     std::string result;
     result.reserve(text.size());

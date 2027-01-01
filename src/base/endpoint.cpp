@@ -5,6 +5,8 @@
 #include <charconv>
 #include <stdexcept>
 
+#include "solidvnc/base/text.h"
+
 namespace solidvnc {
 namespace {
 
@@ -20,16 +22,6 @@ int parseNumber(std::string_view digits) {
         throw std::invalid_argument("The port or display number is not correct.");
     }
     return value;
-}
-
-/**
- * Remove the spaces at the start and at the end.
- * @param text  The text.
- */
-std::string_view trim(std::string_view text) {
-    const auto first = text.find_first_not_of(" \t\r\n");
-    if (first == std::string_view::npos) return {};
-    return text.substr(first, text.find_last_not_of(" \t\r\n") - first + 1);
 }
 
 }  // namespace

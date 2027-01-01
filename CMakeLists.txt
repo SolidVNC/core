@@ -216,6 +216,32 @@ solidvnc_library(print
 target_include_directories(solidvnc_print PRIVATE ${PROJECT_SOURCE_DIR}/src/rfb)
 target_link_libraries(solidvnc_print PUBLIC solidvnc::rfb)
 
+# The settings that the administrator of an organization makes.
+if(WIN32)
+  set(solidvnc_places windows)
+elseif(solidvnc_simple_system OR ANDROID OR CMAKE_SYSTEM_NAME STREQUAL "iOS")
+  set(solidvnc_places none)
+elseif(APPLE AND NOT CLANG_RETRO_TRIPLE MATCHES "macosx10")  # Mac OS X 10.4 has no profiles.
+  set(solidvnc_places apple)
+else()
+  set(solidvnc_places files)
+endif()
+solidvnc_library(policy
+  src/policy/places_${solidvnc_places}.cpp
+  src/policy/policy.cpp
+  src/policy/template.cpp)
+target_include_directories(solidvnc_policy PRIVATE ${PROJECT_SOURCE_DIR}/src/base)
+target_link_libraries(solidvnc_policy PUBLIC solidvnc::base)
+if(WIN32)
+  target_link_libraries(solidvnc_policy PRIVATE advapi32)
+  # Windows 95 has no Unicode functions.
+  if(NOT CLANG_RETRO_TARGET STREQUAL "win95")
+    target_compile_definitions(solidvnc_policy PRIVATE UNICODE _UNICODE)
+  endif()
+elseif(solidvnc_places STREQUAL "apple")
+  target_link_libraries(solidvnc_policy PRIVATE "-framework CoreFoundation")
+endif()
+
 solidvnc_library(ica
   src/ica/bitmap.cpp
   src/ica/browser.cpp
