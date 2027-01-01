@@ -238,13 +238,9 @@ private:
 
 /** Tell if this is Windows 7 or later. The versions before do not always examine the bindings. */
 bool examinesBindings() {
-    OSVERSIONINFOA version{};
-    version.dwOSVersionInfoSize = sizeof version;
-#ifdef _MSC_VER
-#pragma warning(suppress : 4996)
-#endif
-    if (!GetVersionExA(&version)) return false;
-    return version.dwMajorVersion > 6 || (version.dwMajorVersion == 6 && version.dwMinorVersion >= 1);
+    // This function came with Windows 7. The functions that tell the version
+    // do not always give the correct one.
+    return GetProcAddress(GetModuleHandleA("kernel32.dll"), "GetActiveProcessorCount") != nullptr;
 }
 
 }  // namespace

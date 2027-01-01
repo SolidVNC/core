@@ -135,7 +135,8 @@ session with private data.
 the same for the Citrix client. `fuzz_server` sends random client data to the
 VNC server, and `fuzz_peer` sends random messages to the
 [channel](peer-channel.md) between two SolidVNC computers. `fuzz_sign_in` does
-the same for their [sign-in](sign-in.md).
+the same for their [sign-in](sign-in.md), and `fuzz_open_id` examines random ID
+tokens and keys.
 `fuzz_record` opens random session recordings. They need clang.
 
 ```sh
@@ -149,6 +150,7 @@ build-fuzz/fuzz/fuzz_session -max_total_time=60 corpus/fuzz_session
 build-fuzz/fuzz/fuzz_server -max_total_time=60 corpus/fuzz_server
 build-fuzz/fuzz/fuzz_peer -max_total_time=60 corpus/fuzz_peer
 build-fuzz/fuzz/fuzz_sign_in -max_total_time=60 corpus/fuzz_sign_in
+build-fuzz/fuzz/fuzz_open_id -max_total_time=60 corpus/fuzz_open_id
 build-fuzz/fuzz/fuzz_ica -max_total_time=60 corpus/fuzz_ica
 build-fuzz/fuzz/fuzz_record -max_total_time=60 corpus/fuzz_record
 ```
@@ -168,7 +170,7 @@ libraries that use them:
 | `rdp`, or its tests | Tests of `rdp` on Linux, macOS and Windows, FreeRDP and xrdp |
 | `ica`, or its tests | Tests of `ica` on Linux, fuzz test |
 | `record`, or its tests | Tests of `record` on Linux, fuzz test |
-| `sso`, or its tests | Tests of `sso` on Linux, with a real Kerberos server |
+| `sso`, or its tests | Tests of `sso` on Linux, with a real Kerberos server, fuzz test |
 | `files`, or its tests | Tests of `files` on Linux |
 | `tls`, or its tests | Tests of `tls`, `rfb` and `rdp` on all systems, the real servers, fuzz tests |
 | `base`, or the build files | All tests on all systems |

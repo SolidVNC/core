@@ -66,7 +66,7 @@ jobs:
             if changed '^((src|include/solidvnc|tests)/ica/|tests/interop/ica|tools/(ica|probe|CMakeLists)|fuzz/(CMake|make|viewer|fuzz_ica)|bench/(CMake|loads|bench_ica))'; then
               ica=true
             fi
-            if changed '^((src|include/solidvnc|tests)/sso/|tests/interop/kerberos)'; then sso=true; fi
+            if changed '^((src|include/solidvnc|tests)/sso/|tests/interop/kerberos|fuzz/fuzz_open_id)'; then sso=true; fi
             if changed '^((src|include/solidvnc|tests)/files/|bench/(CMake|loads|bench_files))'; then files=true; fi
             if changed '^((src|include/solidvnc|tests)/record/|fuzz/(CMake|make|fuzz_record)|bench/(CMake|loads|bench_record))'; then
               record=true
@@ -83,6 +83,7 @@ jobs:
           if $ica; then tests+='ica|'; fi
           fuzz=
           if $rfb; then fuzz='fuzz_session fuzz_server fuzz_peer fuzz_sign_in'; fi
+          if $sso; then fuzz+=' fuzz_open_id'; fi
           if $ica; then fuzz+=' fuzz_ica'; fi
           if $record; then fuzz+=' fuzz_record'; fi
 
@@ -147,7 +148,7 @@ jobs:
         if: contains(needs.changes.outputs.tests, 'sso')
         run: |
           sudo apt-get install -y -qq --no-install-recommends krb5-kdc krb5-admin-server krb5-user
-          tests/interop/kerberos.sh build/tests/test_sso
+          SOLIDVNC_OPENID_ISSUER=https://accounts.google.com tests/interop/kerberos.sh build/tests/test_sso
       - name: Test icaprobe with a synthetic server
         if: contains(needs.changes.outputs.tests, 'ica')
         run: |
@@ -402,6 +403,8 @@ jobs:
           cmake --build build --config Release --parallel
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure
+        env:
+          SOLIDVNC_OPENID_ISSUER: https://accounts.google.com
 
   # The packages for Linux and macOS contain FreeRDP as static libraries.
   # Debian 12 is the oldest Linux for the packages.

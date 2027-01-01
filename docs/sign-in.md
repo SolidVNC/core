@@ -9,7 +9,7 @@ can do more:
   token, for example for a code from a telephone.
 
 `solidvnc::rfb` sends the tokens and the questions. `solidvnc::sso` makes and
-examines the tokens of Kerberos. The program does this for OpenID Connect.
+examines the tokens.
 
 ## Rules
 
@@ -35,7 +35,7 @@ tells which one the client selected:
 | --- | --- |
 | `UserName` | `userName()` and `password()` |
 | `Kerberos` | `token()` with `sso::checkKerberos()`. Then examine if this user can connect. |
-| `OpenIdConnect` | `token()`, which is the ID token |
+| `OpenIdConnect` | `token()` with `sso::OpenIdVerifier`. Then examine if this user can connect. Keep one verifier for all connections, because it keeps the keys of the service. |
 
 `ask()` sends questions and waits for the answers. The server can call it more
 than one time, for example after an incorrect code. With no questions, the
@@ -65,14 +65,23 @@ account of the domain, or get a ticket with `kinit`.
 
 ### OpenID Connect in the viewer
 
-- Open the address of `TokenMethod::issuer` in the web browser of the user, and
-  never in a window of the viewer. Show its computer name before that, because
-  the server selects it. The core accepts only `https://` addresses.
-- Use the authorization code flow with PKCE
-  ([RFC 7636](https://www.rfc-editor.org/rfc/rfc7636)) and an address of the
-  local computer for the answer
-  ([RFC 8252](https://www.rfc-editor.org/rfc/rfc8252)).
-- Put the text of `nonceText(binding)` in the `nonce` value.
+1. Make a `sso::OpenIdSignIn` in the thread of the session. It gets the
+   addresses of the account service.
+2. Open `address()` in the web browser of the user, and never in a window of the
+   viewer. Show the computer name of `TokenMethod::issuer` before that, because
+   the server selects it. The core accepts only `https://` addresses.
+3. Call `wait()`, and show a button that calls `cancel()`.
+4. Return the result in `Credentials::token`.
+
+`makeHttpClient()` gives a client for the web requests: WinHTTP on Windows, and
+the libcurl of the system on other systems. They use the proxy and the
+certificates of the system. If the result is null, or on a phone, the program
+must supply its own `HttpClient`.
+
+The sign-in uses the authorization code flow with PKCE
+([RFC 7636](https://www.rfc-editor.org/rfc/rfc7636)). The browser sends the
+answer to a port of the local computer
+([RFC 8252](https://www.rfc-editor.org/rfc/rfc8252)).
 
 ## Set up Kerberos for a server
 
@@ -97,6 +106,30 @@ On Windows, `KerberosUser::accessToken` is for `CheckTokenMembership()`.
 The program loads the library when it starts to use it. Thus a computer
 without Kerberos can also operate the program.
 
+## Set up OpenID Connect for a server
+
+1. At the account service, add an application for a computer ("desktop" or
+   "native", and not "web"). Set its redirect address to `http://localhost/`.
+   The service must accept all ports for it.
+2. Put the client ID in `TokenMethod::clientId`. Some services, for example
+   Google, also give a client secret. Put it in `clientSecret`.
+3. Put the address of the service in `issuer`. It must be the same text as the
+   `issuer` value in `/.well-known/openid-configuration`.
+
+| Service | Issuer |
+| --- | --- |
+| Google | `https://accounts.google.com` |
+| Microsoft Entra | `https://login.microsoftonline.com/TENANT-ID/v2.0`. The addresses with `common` do not operate, because they are for all organizations. |
+| GitLab | `https://gitlab.com`, or the address of your server |
+
+`OpenIdVerifier` accepts tokens with the signature methods RS256, PS256 and
+ES256. It proves only who the user is, and with Google this can be any person.
+Thus the server must have a list of permitted users.
+
+- Put `OpenIdUser::subject` in the list. It never changes.
+- Use `email` only if `emailVerified` is true.
+- Some services let the user change `name`. Do not use it for a decision.
+
 ## The binding
 
 A hostile server could send the token of its client to a different server, and
@@ -115,8 +148,8 @@ server has a different certificate, thus the value is different there.
 | Kerberos | The application data of the channel bindings | Different bindings, and a token without bindings |
 | OpenID Connect | The `nonce` value, as base64url text without padding | A different `nonce`, and a token without it |
 
-For OpenID Connect, the server must also examine the signature, the issuer, the
-audience (`aud`, which is the client ID) and the end time.
+`solidvnc::sso` does these checks. For OpenID Connect, it also examines the
+signature, the issuer, the client ID (`aud` and `azp`) and the times.
 
 ## Messages
 
@@ -133,7 +166,7 @@ The server sends its methods:
 | 1 byte | The number of methods, with the best one first |
 | For each method: 1 byte | 1 password, 2 Kerberos, 3 OpenID Connect |
 | 2 bytes | The length of the values |
-| The length | For OpenID Connect, three texts: the issuer, the client ID and the scope. For others, none. |
+| The length | For OpenID Connect, four texts: the issuer, the client ID, the scope and the client secret. For others, none. |
 
 The client ignores methods and values that it does not know. It answers with the
 number of the method (1 byte) and the data:
@@ -155,5 +188,7 @@ Then the server sends steps, until the step "end":
 
 - We tested Kerberos with MIT Kerberos on Linux, and the Windows code only in
   Wine, which does not use the binding. There is no test with a Windows domain.
+- We tested the web requests with Google, Microsoft and GitLab, but there is no
+  test of a full sign-in with a real account.
 - Single sign-on is for VNC connections. RDP and Citrix connections use a
   password.
