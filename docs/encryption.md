@@ -181,6 +181,10 @@ without a certificate, and TigerVNC servers use one as their default. The
 client offers this suite only for method 2, and never with a certificate
 suite. The server side never accepts it.
 
+The configuration permits the PSK mode of TLS 1.3, and SolidVNC does not use it.
+Without this mode, a Windows server stops the connection, because it cannot
+send a session ticket.
+
 The script also lets Mbed TLS read a certificate with an empty name for the
 issuer. The RDP servers of FreeRDP make such a certificate.
 

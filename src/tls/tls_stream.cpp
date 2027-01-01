@@ -1,4 +1,3 @@
-#include <cstdlib>
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-SolidVNC-Commercial
 #include "solidvnc/tls/tls_stream.h"
 
@@ -301,13 +300,6 @@ struct TlsStream::Engine {
         // The caller examines the certificate. Mbed TLS still examines the
         // signature that shows that the server has the private key.
         mbedtls_ssl_conf_authmode(config.get(), MBEDTLS_SSL_VERIFY_NONE);
-        if (std::getenv("TRY_NOTICKET")) {
-            mbedtls_ssl_conf_session_tickets(config.get(), MBEDTLS_SSL_SESSION_TICKETS_DISABLED);
-        }
-        if (std::getenv("TRY_NOMODES")) {
-            mbedtls_ssl_conf_tls13_key_exchange_modes(
-                config.get(), MBEDTLS_SSL_TLS1_3_KEY_EXCHANGE_MODE_EPHEMERAL);
-        }
     }
 
     /** Do the messages that start the encryption. */
@@ -408,7 +400,7 @@ std::unique_ptr<TlsStream> TlsStream::connect(Stream& inner, const ClientSetting
                                                  ? std::vector<int>{kAnonymousSuite}
                                                  : selectSuites(settings.minimumKeyBits,
                                                                 settings.oldCiphers));
-    if (settings.anonymous || std::getenv("TRY_TLS12")) {
+    if (settings.anonymous) {
         // TLS 1.3 always has a certificate.
         mbedtls_ssl_conf_max_tls_version(engine->config.get(), MBEDTLS_SSL_VERSION_TLS1_2);
     }

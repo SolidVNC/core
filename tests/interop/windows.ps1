@@ -68,7 +68,6 @@ try {
     Set-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' Shell 'cmd.exe'
     Start-Service TermService
 
-    $env:TRY_TLS12 = '1'
     # Each number of color bits has its own compression. The first sign-in is
     # slow, because Windows makes the files of the user.
     $quiet = 20000
@@ -84,21 +83,9 @@ try {
     $text = if (Test-Path $typed) { Get-Content $typed -Raw } else { '' }
     Show-Result 'keyboard' ($text.Trim() -eq 'typed {}~#') ($log + $text)
 
-    $plain = $env:PROBE_PASSWORD
     $env:PROBE_PASSWORD = 'wrong'
     $log = Connect-Probe '-t', '20'
     Show-Result 'wrong-password' ("$log" -match 'did not accept the user name') $log
-    $env:PROBE_PASSWORD = $plain
-    $env:TRY_TLS12 = $null
-    Write-Host 'VARIANT modes and ticket'
-    Connect-Probe '-t', '20' | Out-Host
-    $env:TRY_NOTICKET = '1'
-    Write-Host 'VARIANT modes, no ticket'
-    Connect-Probe '-t', '20' | Out-Host
-    $env:TRY_NOMODES = '1'
-    Write-Host 'VARIANT no modes, no ticket'
-    Connect-Probe '-t', '20' | Out-Host
-    python tests/interop/shot.py "$work\typed.ppm" | Out-Host
     if ($script:failed) {
         # The server tells only its own event log why it refused a connection.
         $logs = 'Microsoft-Windows-TerminalServices-*', 'Microsoft-Windows-RemoteDesktopServices-*'

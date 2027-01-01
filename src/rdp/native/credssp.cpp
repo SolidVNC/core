@@ -1,6 +1,3 @@
-#include <cstdio>
-#include <cstdlib>
-#include <thread>
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-SolidVNC-Commercial
 #include "credssp.h"
 
@@ -222,11 +219,9 @@ void signInWithNla(ByteReader& reader, OutputStream& writer, ByteView publicKey,
 
     Request request;
     request.token = ntlm.negotiate();
-    if (std::getenv("TRY_DELAY")) std::this_thread::sleep_for(std::chrono::milliseconds(500));
-    if (!std::getenv("TRY_WAIT")) writer.write(encode(request));
+    writer.write(encode(request));
 
     Request answer = receive(reader);
-    std::fprintf(stderr, "trace: answer 1 version %u error %x token %zu\n", answer.version, answer.error, answer.token.size());
     checkStatus(answer.error);
     const bool useNonce = answer.version >= kFirstWithNonce;
     request.token = ntlm.authenticate(answer.token, account);
@@ -239,7 +234,6 @@ void signInWithNla(ByteReader& reader, OutputStream& writer, ByteView publicKey,
     writer.write(encode(request));
 
     answer = receive(reader);
-    std::fprintf(stderr, "trace: answer 2 error %x\n", answer.error);
     checkStatus(answer.error);
     Bytes expected;
     if (useNonce) {
