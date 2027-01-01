@@ -30,11 +30,13 @@ solidvnc_library(base
   src/base/framebuffer.cpp
   src/base/identity.cpp
   src/base/recording.cpp
+  src/base/relay.cpp
   src/base/session.cpp
   src/base/socket.cpp
   src/base/tcp_listener.cpp
   src/base/tcp_stream.cpp
   src/base/text.cpp
+  src/base/udp_socket.cpp
   src/base/unicode.cpp)
 target_link_libraries(solidvnc_base PUBLIC Threads::Threads)
 if(WIN32)
@@ -66,6 +68,11 @@ solidvnc_library(rfb
   src/rfb/server_session.cpp
   src/rfb/server_sign_in.cpp)
 target_link_libraries(solidvnc_rfb PUBLIC solidvnc::base solidvnc::tls PRIVATE solidvnc_zlib)
+
+solidvnc_library(ica
+  src/ica/browser.cpp
+  src/ica/framing.cpp)
+target_link_libraries(solidvnc_ica PUBLIC solidvnc::base)
 
 if(SOLIDVNC_TOOLS)
   add_subdirectory(tools)

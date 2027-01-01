@@ -40,18 +40,22 @@ jobs:
         run: |
           tests='' rfb=false all=false
           if [ -z "$BASE" ]; then
-            tests='base|tls|rfb' rfb=true all=true
+            tests='base|tls|rfb|ica' rfb=true all=true
           else
             files=$(git diff --name-only "$BASE...HEAD")
             echo "$files"
             # base is a part of all libraries, and tls is a part of rfb.
             if grep -qE '^(CMakeLists.txt|cmake/|\.github/|(src|include/solidvnc|tests)/base/|tests/(support/|CMakeLists|main))' <<<"$files"; then
-              tests='base|tls|rfb' rfb=true all=true
+              tests='base|tls|rfb|ica' rfb=true all=true
             elif grep -qE '^(src|include/solidvnc|tests)/tls/' <<<"$files"; then
               # The encryption uses functions of the operating system.
               tests='tls|rfb' rfb=true all=true
-            elif grep -qE '^((src|include/solidvnc|tests)/rfb/|tests/(data|interop)/|tools/|fuzz/|bench/)' <<<"$files"; then
+            elif grep -qE '^((src|include/solidvnc|tests)/rfb/|tests/data/|tests/interop/[^i]|tools/(vnc|CMakeLists)|fuzz/|bench/)' <<<"$files"; then
               tests='rfb' rfb=true
+            fi
+            if [ $all = false ] &&
+              grep -qE '^((src|include/solidvnc|tests)/ica/|tests/interop/ica|tools/(icaprobe|CMakeLists))' <<<"$files"; then
+              tests="${tests:+$tests|}ica"
             fi
           fi
           { echo "tests=$tests"; echo "rfb=$rfb"; echo "all=$all"; } | tee -a "$GITHUB_OUTPUT"
@@ -85,6 +89,11 @@ jobs:
           cmake --build build --target $targets
       - name: Test
         run: ctest --test-dir build --output-on-failure -R "^($TESTS)\$"
+      - name: Test icaprobe with a synthetic server
+        if: contains(needs.changes.outputs.tests, 'ica')
+        run: |
+          cmake --build build --target icaprobe
+          tests/interop/ica.py build/tools/icaprobe
 
   interop:
     needs: changes
@@ -191,7 +200,7 @@ jobs:
         if: matrix.target == 'win95'
         run: |
           tool=$(find ~/.local/opt/clang-retro -name check-imports.py | head -n 1)
-          python3 "$tool" build/tests/test_base.exe build/tests/test_tls.exe build/tests/test_rfb.exe build/tools/vncprobe.exe build/tools/vncdemo.exe
+          python3 "$tool" build/tests/test_base.exe build/tests/test_tls.exe build/tests/test_rfb.exe build/tests/test_ica.exe build/tools/vncprobe.exe build/tools/vncdemo.exe build/tools/icaprobe.exe
       - uses: actions/upload-artifact@v7
         with:
           name: retro-${{ matrix.target }}

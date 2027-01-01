@@ -2,8 +2,8 @@
 
 ## Unit tests
 
-There is one test program for each library: `test_base`, `test_tls`
-and `test_rfb`.
+There is one test program for each library: `test_base`, `test_tls`,
+`test_rfb` and `test_ica`.
 Refer to [Build](building.md).
 
 `tests/support` has a simple encoder for each encoding. The decoder tests
@@ -32,6 +32,14 @@ with the picture of the server:
 ```sh
 sudo apt-get install tigervnc-viewer
 tests/interop/server.sh build/tools/vncdemo
+```
+
+`tests/interop/ica.py` examines `icaprobe` with a synthetic server. It needs
+only Python. There is no test with a real Citrix server. Refer to
+[ICA](ica.md).
+
+```sh
+tests/interop/ica.py build/tools/icaprobe
 ```
 
 ## vncprobe
@@ -109,6 +117,7 @@ libraries that use them:
 | Change | Jobs |
 | --- | --- |
 | `rfb`, or its tests | Tests of `rfb` on Linux, TigerVNC and x11vnc, fuzz tests |
+| `ica`, or its tests | Tests of `ica` on Linux |
 | `tls`, or its tests | Tests of `tls` and `rfb` on all systems, TigerVNC and x11vnc, fuzz tests |
 | `base`, or the build files | All tests on all systems |
 | Documentation | None |

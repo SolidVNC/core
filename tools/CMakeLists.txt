@@ -4,3 +4,7 @@ foreach(tool vncprobe vncdemo)
   target_link_libraries(${tool} PRIVATE solidvnc::rfb)
   solidvnc_options(${tool})
 endforeach()
+
+add_executable(icaprobe icaprobe.cpp)
+target_link_libraries(icaprobe PRIVATE solidvnc::ica)
+solidvnc_options(icaprobe)
