@@ -6,6 +6,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -20,7 +21,8 @@ struct SignIn {
     Connection& connection;
     SessionListener& listener;
     const ClientOptions& options;
-    SecurityInfo security;  ///< The protection that the connection has now.
+    SecurityInfo security;    ///< The protection that the connection has now.
+    std::string fingerprint;  ///< The certificate of the server, if it has one.
 };
 
 /** One method to sign in to a VNC server. */

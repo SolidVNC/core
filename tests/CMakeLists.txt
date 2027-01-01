@@ -18,7 +18,7 @@ solidvnc_test(base base/test_base.cpp base/test_files.cpp base/test_relay.cpp
   base/test_session.cpp base/test_tcp.cpp)
 solidvnc_test(rfb rfb/test_decoders.cpp rfb/test_encoders.cpp rfb/test_file_table.cpp
   rfb/test_handshake.cpp rfb/test_messages.cpp rfb/test_peer_channel.cpp
-  rfb/test_recordings.cpp rfb/test_server.cpp)
+  rfb/test_recordings.cpp rfb/test_server.cpp rfb/test_sign_in.cpp)
 
 solidvnc_test(record record/test_record.cpp)
 target_link_libraries(test_record PRIVATE solidvnc::record)

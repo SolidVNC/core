@@ -38,6 +38,7 @@ solidvnc_library(base
   src/base/recording.cpp
   src/base/relay.cpp
   src/base/session.cpp
+  src/base/sign_in.cpp
   src/base/socket.cpp
   src/base/tcp_listener.cpp
   src/base/tcp_stream.cpp
@@ -84,6 +85,8 @@ solidvnc_library(rfb
   src/rfb/file_table.cpp
   src/rfb/pixel_format.cpp
   src/rfb/security.cpp
+  src/rfb/sign_in_attempts.cpp
+  src/rfb/solid_sign_in.cpp
   src/rfb/peer_channel.cpp
   src/rfb/server_screen.cpp
   src/rfb/server_session.cpp

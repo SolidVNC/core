@@ -27,6 +27,7 @@ enum SecurityType : std::uint32_t {
     kX509None = 260,
     kX509Vnc = 261,
     kX509Plain = 262,
+    kX509Solid = 0x535A0003,  ///< The sign-in between two SolidVNC computers.
 };
 
 /** The numbers of the messages from the client. */

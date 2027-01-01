@@ -9,6 +9,7 @@
 #include <string_view>
 
 #include "solidvnc/base/identity.h"
+#include "solidvnc/base/sign_in.h"
 #include "solidvnc/base/stream.h"
 
 namespace solidvnc::tls {
@@ -27,6 +28,13 @@ void randomBytes(std::span<std::uint8_t> out);
  * @throws EncryptionError  The text is not a certificate.
  */
 ServerIdentity identityFromPem(const std::string& certificate);
+
+/**
+ * Calculate the value that connects a token to one connection with one server.
+ * @param fingerprint  The fingerprint of the server, as in ServerIdentity.
+ * @param random       The random number that the server made for this connection.
+ */
+SignInBinding signInBinding(const std::string& fingerprint, std::span<const std::uint8_t, 32> random);
 
 /** The certificate of a server, and its private key. */
 class Credentials {

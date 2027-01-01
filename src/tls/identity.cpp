@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "crypto.h"
+#include "solidvnc/tls/tls_stream.h"
 
 namespace solidvnc::tls {
 namespace {
@@ -76,6 +77,14 @@ std::string makeCatchphrase(const Hash& fingerprint) {
 ServerIdentity makeIdentity(std::span<const unsigned char> certificate, std::string subject) {
     const Hash fingerprint = sha256(certificate);
     return {hexText(fingerprint), makeCatchphrase(fingerprint), std::move(subject)};
+}
+
+SignInBinding signInBinding(const std::string& fingerprint, std::span<const std::uint8_t, 32> random) {
+    constexpr std::string_view kSignInPurpose = "SolidVNC sign-in 1";
+    std::vector<unsigned char> input(kSignInPurpose.begin(), kSignInPurpose.end());
+    input.insert(input.end(), fingerprint.begin(), fingerprint.end());
+    input.insert(input.end(), random.begin(), random.end());
+    return sha256(input);
 }
 
 }  // namespace solidvnc::tls

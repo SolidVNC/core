@@ -5,7 +5,9 @@
 #include <condition_variable>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -28,18 +30,20 @@ public:
     HandshakeTimer(const HandshakeTimer&) = delete;
     HandshakeTimer& operator=(const HandshakeTimer&) = delete;
 
-    /** Stop the clock, for example while a person makes a decision. */
-    void pause();
+    using Clock = std::chrono::steady_clock;
+    using TimeLeft = std::optional<Clock::duration>;  ///< Nothing is no limit.
 
-    /** Start the clock again. */
-    void resume();
+    /**
+     * Use a different limit.
+     * @param left  The time from now.
+     * @return The time that was left.
+     */
+    TimeLeft change(TimeLeft left);
 
     /** Tell if the time ended. */
     bool expired() const;
 
 private:
-    using Clock = std::chrono::steady_clock;
-
     /**
      * Wait for the end of the time.
      * @param onExpire  The function to call.
@@ -48,12 +52,28 @@ private:
 
     mutable std::mutex mutex_;
     std::condition_variable wake_;
-    Clock::duration left_;
-    Clock::time_point end_;
-    bool paused_ = false;
+    std::optional<Clock::time_point> end_;  ///< Nothing is no limit.
     bool stopped_ = false;
     bool expired_ = false;
     std::thread thread_;
+};
+
+/** Uses a different time limit for a part of the handshake. */
+class TimeLimit {
+public:
+    /**
+     * Start the part.
+     * @param timer  The clock of the handshake.
+     * @param left   The time for this part, or nothing for no limit.
+     */
+    TimeLimit(HandshakeTimer& timer, HandshakeTimer::TimeLeft left) : timer_(timer), before_(timer.change(left)) {}
+    ~TimeLimit() { timer_.change(before_); }
+    TimeLimit(const TimeLimit&) = delete;
+    TimeLimit& operator=(const TimeLimit&) = delete;
+
+private:
+    HandshakeTimer& timer_;
+    HandshakeTimer::TimeLeft before_;
 };
 
 /** The first part of the handshake: the version, the encryption and the sign-in. */
@@ -87,7 +107,8 @@ private:
 
     /**
      * Start the encryption, and select the method in it.
-     * @return The security type for the sign-in: 1, 2 or kPlainType.
+     * @return The security type for the sign-in: kNoneType, kVncPasswordType,
+     *         kPlainType or kX509Solid.
      */
     std::uint32_t startEncryption();
 
@@ -96,6 +117,12 @@ private:
      * @param type  The security type.
      */
     Decision signIn(std::uint32_t type);
+
+    /**
+     * Read the sign-in data of a method.
+     * @param type  The security type.
+     */
+    std::unique_ptr<SignInAttempt> readAttempt(std::uint32_t type);
 
     /**
      * Send the result to the client.

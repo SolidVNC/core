@@ -134,7 +134,8 @@ session with private data.
 `fuzz_session` sends random server data to the VNC client, and `fuzz_ica` does
 the same for the Citrix client. `fuzz_server` sends random client data to the
 VNC server, and `fuzz_peer` sends random messages to the
-[channel](peer-channel.md) between two SolidVNC computers.
+[channel](peer-channel.md) between two SolidVNC computers. `fuzz_sign_in` does
+the same for their [sign-in](sign-in.md).
 `fuzz_record` opens random session recordings. They need clang.
 
 ```sh
@@ -147,6 +148,7 @@ cp fuzz/seeds/* corpus/fuzz_session
 build-fuzz/fuzz/fuzz_session -max_total_time=60 corpus/fuzz_session
 build-fuzz/fuzz/fuzz_server -max_total_time=60 corpus/fuzz_server
 build-fuzz/fuzz/fuzz_peer -max_total_time=60 corpus/fuzz_peer
+build-fuzz/fuzz/fuzz_sign_in -max_total_time=60 corpus/fuzz_sign_in
 build-fuzz/fuzz/fuzz_ica -max_total_time=60 corpus/fuzz_ica
 build-fuzz/fuzz/fuzz_record -max_total_time=60 corpus/fuzz_record
 ```

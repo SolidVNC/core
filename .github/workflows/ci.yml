@@ -80,7 +80,7 @@ jobs:
           if $rdp; then tests+='rdp|'; fi
           if $ica; then tests+='ica|'; fi
           fuzz=
-          if $rfb; then fuzz='fuzz_session fuzz_server fuzz_peer'; fi
+          if $rfb; then fuzz='fuzz_session fuzz_server fuzz_peer fuzz_sign_in'; fi
           if $ica; then fuzz+=' fuzz_ica'; fi
           if $record; then fuzz+=' fuzz_record'; fi
 
