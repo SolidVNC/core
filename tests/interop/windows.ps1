@@ -90,14 +90,7 @@ try {
     Show-Result 'wrong-password' ("$log" -match 'did not accept the user name') $log
     $env:PROBE_PASSWORD = $plain
     $env:TRY_TLS12 = $null
-    Write-Host 'VARIANT wait'
-    $env:TRY_WAIT = '1'
-    Connect-Probe '-t', '10' | Out-Host
-    $env:TRY_WAIT = $null
-    Write-Host 'VARIANT delay'
-    $env:TRY_DELAY = '1'
-    Connect-Probe '-t', '20' | Out-Host
-    $env:TRY_DELAY = $null
+    python tests/interop/tls13.py 2>&1 | Out-Host
     if ($script:failed) {
         # The server tells only its own event log why it refused a connection.
         $logs = 'Microsoft-Windows-TerminalServices-*', 'Microsoft-Windows-RemoteDesktopServices-*'
