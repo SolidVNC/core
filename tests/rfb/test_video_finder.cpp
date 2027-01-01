@@ -80,6 +80,19 @@ TEST_CASE("Small, slow and simple changes are not video") {
     CHECK(!screen.area());
 }
 
+TEST_CASE("One change beside the video does not change the area") {
+    Screen screen;
+    screen.play({kVideo}, 1000);
+    for (int i = 0; i < 20; ++i) {
+        CAPTURE(i);
+        screen.play({{301, 192, 641, 8}}, 33);  // Text in the cells of the video.
+        for (int frame = 0; frame < 40 + i; ++frame) {
+            screen.play({kVideo}, 33);
+            REQUIRE(screen.area() == kEven);
+        }
+    }
+}
+
 TEST_CASE("The area stays the same while the video has parts without changes") {
     Screen screen;
     screen.play({kVideo, {1500, 900, 32, 32}}, 1000);
@@ -94,7 +107,7 @@ TEST_CASE("The area stays the same while the video has parts without changes") {
     CHECK(screen.area() == Rect{300, 362, 642, 202});
     // A larger window.
     const Rect large{200, 100, 1280, 720};
-    screen.play({large}, 1000);
+    screen.play({large}, 2000);
     CHECK(screen.area() == large);
     // A much smaller window in the same place.
     screen.play({kVideo}, 5000);
