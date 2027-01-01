@@ -10,8 +10,6 @@
 #include "solidvnc/tls/random.h"
 #include "solidvnc/tls/tls_stream.h"
 
-#include <cstdlib>
-
 namespace solidvnc::rdp {
 namespace {
 
@@ -104,7 +102,6 @@ Desktop::Desktop(Transport& transport, SessionListener& listener, const ClientOp
         sound_.emplace(transport, dynamic_, play);
         channels_.insert(channels_.end(), {&sound_->usual, &sound_->devices});
     }
-    if (std::getenv("PROBE_STATIC")) channels_.erase(channels_.begin() + 1);  // TEMPORARY
     share_.desktopSize = options.desktopSize;
 }
 

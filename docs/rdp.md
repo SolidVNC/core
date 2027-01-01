@@ -23,7 +23,7 @@ the same `rdp::ClientOptions`.
 | Keyboard, mouse and mouse pointer | Yes | Yes |
 | License from a server | Yes | Yes |
 | Screen size that the server changes | Yes | Yes |
-| Screen size that the client changes | xrdp, and not Windows | Yes |
+| Screen size that the client changes | Yes | Yes |
 | Clipboard, for text | Yes | Yes |
 | Sound | Without compression | Yes |
 | RemoteFX, NSCodec, ClearCodec and the graphics pipeline | No | Yes |
@@ -36,9 +36,9 @@ more data than the new encodings.
 The client tells the server that it has no drawing commands and no compression
 of the data stream. It refuses a server that uses them anyway.
 
-Windows Server does not open the channel for the screen size to this client. The
-probable cause is the graphics pipeline, which the client does not have. Thus the
-size stays the same during a session with Windows.
+Only the clipboard channel asks for the flags of each part. If the channel for
+the dynamic channels also asks for them, Windows ignores its answers. Then there
+is no sound and no new screen size.
 
 ## Use it
 

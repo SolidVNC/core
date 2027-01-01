@@ -113,20 +113,10 @@ try {
     [IO.File]::WriteAllBytes($wave, $tone.ToArray())
     $sound = Join-Path $work 'sound.raw'
     $log = Connect-Probe '-g', '1000x700', '-q', '6000', '-l', '200,68', '-a', $sound, '-k',
-        "powershell -c `"(New-Object Media.SoundPlayer '$wave').PlaySync(); Get-CimInstance Win32_SoundDevice; 'played'`" >$typed 2>&1`n"
-    Write-Host 'Dynamic:'
-    $log | Out-Host
-    Get-Content $typed -ErrorAction Ignore | Out-Host
-    Remove-Item $typed -ErrorAction Ignore
-    Write-Host 'Static:'
-    $env:PROBE_STATIC = 1
-    $second = Join-Path $work 'sound2.raw'
-    Connect-Probe '-g', '1000x700', '-q', '6000', '-l', '200,68', '-a', $second, '-k',
-        "powershell -c `"(New-Object Media.SoundPlayer '$wave').PlaySync(); 'played'`" >$typed 2>&1`n" | Out-Host
-    Get-Content $typed -ErrorAction Ignore | Out-Host
-    Write-Host "Static size: $((Get-Item $second -ErrorAction Ignore).Length)"
-    Remove-Item Env:PROBE_STATIC
-    $data = if (Test-Path $sound) { [IO.File]::ReadAllBytes($sound) } else { [byte[]]::new(0) }
+        "powershell -c `"(New-Object Media.SoundPlayer '$wave').PlaySync()`"`n"
+    # The type keeps the bytes in one array. Without it, each read copies them all.
+    [byte[]] $data = @()
+    if (Test-Path $sound) { $data = [IO.File]::ReadAllBytes($sound) }
     # Windows mixes the sound, thus the values can change a little.
     $correct = 0
     for ($i = 0; $i + 3 -lt $data.Length; $i += 4) {
