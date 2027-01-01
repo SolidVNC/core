@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-SolidVNC-Commercial
 //
-// A fuzz test for the packets and the offers of direct connections.
+// A fuzz test for the packets, the offers and the meeting messages of direct connections.
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 #include <span>
 
+#include "meeting_messages.h"
 #include "path_finder.h"
 #include "solidvnc/base/error.h"
 #include "transport.h"
@@ -41,6 +43,33 @@ void testOffer(ByteView data) {
         if (Offer::parse(offer.toText()).candidates != offer.candidates) std::abort();
     } catch (const ProtocolError&) {
         // The text is not an offer.
+    }
+}
+
+/**
+ * Use the data as messages of a meeting service.
+ * @param data  The text.
+ */
+void testMeeting(ByteView data) {
+    /** A source for the reader. */
+    struct Source final : InputStream {
+        ByteView data;
+        std::size_t readSome(std::span<std::uint8_t> out) override {
+            const std::size_t size = std::min(out.size(), data.size());
+            std::copy_n(data.begin(), size, out.begin());
+            data = data.subspan(size);
+            return size;
+        }
+    } source;
+    source.data = data;
+    MeetingReader reader(source);
+    try {
+        while (const auto message = reader.next()) {
+            DirectOptions options;
+            addServers(*message, options);
+        }
+    } catch (const ProtocolError&) {
+        // The message is not correct.
     }
 }
 
@@ -97,11 +126,12 @@ void testPaths(ByteView data) {
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
     if (size < 2) return 0;
     const ByteView input(data + 1, size - 1);
-    switch (data[0] % 4) {
+    switch (data[0] % 5) {
         case 0: testStun(input); break;
         case 1: testOffer(input); break;
         case 2: testTransport(input); break;
         case 3: testPaths(input); break;
+        case 4: testMeeting(input); break;
     }
     return 0;
 }

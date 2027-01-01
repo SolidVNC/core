@@ -9,7 +9,7 @@ connection.
 
 | Service | Function | Who supplies it |
 | --- | --- | --- |
-| Meeting service | Carries one short text in each direction before the connection | A SolidVNC program that you host. It does not exist yet. |
+| [Meeting service](meeting-service.md) | Carries one short text in each direction before the connection | A SolidVNC program that you host. It does not exist yet. |
 | STUN server | Tells a computer its public address | You, or a public server |
 | TURN server | Forwards the data when there is no direct path | You, for example with [coturn](https://github.com/coturn/coturn) |
 
@@ -18,6 +18,9 @@ computers in one network can find each other. Most TURN servers are also STUN
 servers.
 
 ## Use the library
+
+`MeetingHost` and `MeetingClient` do all of these steps with the
+[meeting service](meeting-service.md), apart from the last one. Without them:
 
 1. Make a `DirectConnection` on each computer. One has the role `Client`, and
    the other one has the role `Server`.
@@ -135,9 +138,11 @@ would get almost nothing.
 | `PathFinder` | The search for the best path |
 | `Relay` | An address on a TURN server |
 | `StunMessage` | Reads and writes the messages of STUN and TURN |
+| `MeetingHost`, `MeetingClient` | The two sides at the meeting service |
 | `DirectConnection` | Joins the parts, and operates the sockets in a thread |
 
-Only `DirectConnection` has a thread, sockets and a clock. The tests use the
+Only `DirectConnection` and the classes for the meeting service have threads,
+sockets and a clock. The tests use the
 other classes in a simulated network, where one hour needs less than one
 second.
 
