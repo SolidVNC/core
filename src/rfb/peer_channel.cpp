@@ -55,7 +55,7 @@ void PeerChannel::permit(Feature permitted) {
     {
         const std::scoped_lock lock(mutex_);
         if (std::exchange(permitted_, permitted) == permitted) return;
-        inUse_ = permitted_ & other_;
+        updateFeatures();
         if (started_) putFeatures();
     }
     files_.close();
@@ -66,7 +66,7 @@ void PeerChannel::close() {
     {
         const std::scoped_lock lock(mutex_);
         other_ = Feature::None;
-        inUse_ = Feature::None;
+        updateFeatures();
         started_ = false;
     }
     files_.close();
@@ -86,9 +86,27 @@ bool PeerChannel::sendChat(std::string_view text, std::string_view sender) {
     return true;
 }
 
+bool PeerChannel::sendSound(const SoundFormat& format, std::span<const std::int16_t> samples) {
+    {
+        const std::scoped_lock lock(mutex_);
+        if (side_ != PeerSide::Server || !has(inUse_, Feature::Sound)) return false;
+        if (!sound_.put(format, samples)) return false;
+    }
+    send_();
+    return true;
+}
+
+bool PeerChannel::updateFeatures() {
+    const Feature now = permitted_ & other_;
+    const Feature before = inUse_.exchange(now);
+    // The client does not keep a format that came while the sound was not in use.
+    if (has(now, Feature::Sound) != has(before, Feature::Sound)) sound_.restart();
+    return now != before;
+}
+
 bool PeerChannel::hasOutput() const {
     const std::scoped_lock lock(mutex_);
-    return !output_.empty() || !parts_.empty();
+    return !output_.empty() || !sound_.empty() || !parts_.empty();
 }
 
 bool PeerChannel::take(ByteWriter& out) {
@@ -102,6 +120,11 @@ bool PeerChannel::take(ByteWriter& out) {
 
 bool PeerChannel::takeMessage(ByteWriter& out) {
     const std::scoped_lock lock(mutex_);
+    if (output_.empty() && !sound_.empty()) {
+        ByteWriter data;
+        sound_.take(data);
+        put(Part::Sound, data);
+    }
     if (output_.empty()) return false;
     out = std::move(output_.front());
     output_.pop_front();
@@ -156,6 +179,11 @@ void PeerChannel::read(ByteReader& reader) {
         case Part::Files:
             files_.read(type, data);
             break;
+        case Part::Sound:
+            if (side_ == PeerSide::Client && has(features(), Feature::Sound)) {
+                soundReader_.read(type, data, listener_);
+            }
+            break;
     }
 }
 
@@ -167,8 +195,7 @@ void PeerChannel::readFeatures(std::span<const std::uint8_t> data) {
     {
         const std::scoped_lock lock(mutex_);
         other_ = static_cast<Feature>(bits << kFeatureShift) & kPeerFeatures;
-        const Feature now = permitted_ & other_;
-        changed = inUse_.exchange(now) != now;
+        changed = updateFeatures();
     }
     for (const FileId id : files_.close()) listener_.onFileStopped(id, FileStop::Refused);
     if (changed) listener_.onFeaturesChanged();
