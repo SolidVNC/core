@@ -2,6 +2,7 @@
 #include "graphics_channel.h"
 
 #include <cstdio>
+#include <cstdlib>
 
 namespace solidvnc::rdp {
 namespace {
@@ -109,6 +110,15 @@ void GraphicsChannel::useMessage(PduReader message) {
 }
 
 void GraphicsChannel::useCommand(Command command, PduReader in) {
+    if (const char* const path = std::getenv("TRACE_FILE")) {
+        if (std::FILE* const file = std::fopen(path, "ab")) {
+            const std::uint32_t head[2] = {static_cast<std::uint32_t>(command),
+                                           static_cast<std::uint32_t>(in.left())};
+            std::fwrite(head, 1, sizeof head, file);
+            std::fwrite(in.rest().data(), 1, in.left(), file);
+            std::fclose(file);
+        }
+    }
     std::fprintf(stderr, "trace %d encoding %d bytes %d\n", static_cast<int>(command),
                  in.left() > 4 && command == Command::DrawPicture ? in.rest()[2] : 0,
                  static_cast<int>(in.left()));
