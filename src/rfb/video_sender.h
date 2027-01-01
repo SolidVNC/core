@@ -24,10 +24,11 @@ public:
      * Encode the area as it is now.
      * @param screen  The screen.
      * @param area    The area. A new area starts a new video.
+     * @param bitRate  The bits for one second.
      * @param out     Receives one rectangle with its header.
      * @return False if the computer cannot encode the video. Then do not use this object again.
      */
-    bool encode(const ServerScreen& screen, const Rect& area, ByteWriter& out);
+    bool encode(const ServerScreen& screen, const Rect& area, int bitRate, ByteWriter& out);
 
     /** End the video. The next area starts a new one. */
     void stop() { encoder_.reset(); }
@@ -36,6 +37,7 @@ private:
     const video::VideoCodec& codec_;
     std::unique_ptr<video::VideoEncoder> encoder_;
     Rect area_;
+    int bitRate_ = 0;
     std::vector<Pixel> pixels_;
     std::vector<std::uint8_t> frame_;
 };

@@ -118,6 +118,7 @@ private:
             }
             return true;
         }
+        void setBitRate(int) override {}
 
     private:
         Size size_;

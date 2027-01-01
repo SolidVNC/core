@@ -36,6 +36,12 @@ public:
      */
     virtual bool encode(const Pixel* pixels, std::ptrdiff_t stride, bool keyFrame,
                         std::vector<std::uint8_t>& out) = 0;
+
+    /**
+     * Change the bit rate for the next frames. An encoder that cannot do it keeps its rate.
+     * @param bitRate  The bits for one second.
+     */
+    virtual void setBitRate(int bitRate) = 0;
 };
 
 /** The place for a decoded picture. */

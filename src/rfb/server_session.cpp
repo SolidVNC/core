@@ -18,6 +18,7 @@
 #include "solidvnc/base/error.h"
 #include "solidvnc/base/text.h"
 #include "solidvnc/rfb/encodings.h"
+#include "video_rate.h"
 #include "video_sender.h"
 
 namespace solidvnc::rfb {
@@ -67,7 +68,8 @@ ServerSession::ServerSession(std::unique_ptr<Stream> stream, ServerScreen& scree
       format_(std::make_shared<const PixelFormat>()),
       compression_(std::make_unique<Compression>()),
       damage_(std::make_unique<DamageMap>()),
-      blurred_(std::make_unique<DamageMap>()) {
+      blurred_(std::make_unique<DamageMap>()),
+      videoRate_(std::make_unique<VideoRate>()) {
     if (options.video != nullptr) video_ = std::make_unique<VideoSender>(*options.video);
     if (!options.acceptUserName && !options.acceptVncPassword && !options.acceptNoPassword &&
         options.tokens.empty()) {
@@ -264,6 +266,7 @@ void ServerSession::readUpdateRequest() {
     {
         const std::scoped_lock lock(mutex_);
         updateRequested_ = true;
+        videoRate_->answered(std::chrono::steady_clock::now());
         if (!onlyChanges) damage_->add({x, y, width, height});
     }
     wake_.notify_all();
@@ -552,11 +555,16 @@ void ServerSession::putCursor(const Update& update, ByteWriter& out) {
 
 ByteWriter ServerSession::encodeVideo(Update& update) {
     ByteWriter out;
+    int bitRate = 0;
+    if (update.video) {
+        const std::scoped_lock lock(mutex_);
+        bitRate = videoRate_->bitRate({update.video->width, update.video->height});
+    }
     if (!update.video) {
         // Keep the encoder only while its video plays.
         const std::scoped_lock lock(mutex_);
         if (video_ && !videoArea_) video_->stop();
-    } else if (!video_->encode(*screen_, *update.video, out)) {
+    } else if (!video_->encode(*screen_, *update.video, bitRate, out)) {
         out.clear();
         update.areas.push_back(*update.video);
         const std::scoped_lock lock(mutex_);
@@ -585,6 +593,7 @@ void ServerSession::sendPixels(Update& update, ByteWriter& out) {
         putHeader(out, {}, encoding::kDesktopName);
         out.u32(static_cast<std::uint32_t>(name.size())).text(name);
     }
+    bool inParts = false;
     for (const Rect& block : blocks) {
         // Copy the pixels first. Then the work of the encoder does not stop the capture.
         pixels_.resize(static_cast<std::size_t>(Size{block.width, block.height}.area()));
@@ -596,9 +605,14 @@ void ServerSession::sendPixels(Update& update, ByteWriter& out) {
         if (out.size() >= kSendSize) {
             connection_->send(out);
             out.clear();
+            inParts = true;
         }
     }
-    if (video.size() != 0) out.bytes(video.data());
+    if (video.size() != 0) {
+        out.bytes(video.data());
+        const std::scoped_lock lock(mutex_);
+        if (!inParts) videoRate_->sent(out.size(), std::chrono::steady_clock::now());
+    }
     connection_->send(out);
 }
 

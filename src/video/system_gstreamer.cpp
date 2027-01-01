@@ -47,6 +47,7 @@ struct Library {
     Object (*pull)(Object, std::uint64_t) = nullptr;
     Object (*keyFrameEvent)(std::uint64_t, int, unsigned) = nullptr;
     void (*releaseError)(Object) = nullptr;
+    void (*setProperties)(Object, const char*, ...) = nullptr;
     bool complete = false;
 
 private:
@@ -67,7 +68,7 @@ private:
                    load(app, push, "gst_app_src_push_buffer") && load(app, pull, "gst_app_sink_try_pull_sample") &&
                    load(video, keyFrameEvent, "gst_video_event_new_upstream_force_key_unit") &&
                    // GLib is a part of the libraries above.
-                   load(core, releaseError, "g_error_free") && start(nullptr, nullptr, nullptr) != 0;
+                   load(core, releaseError, "g_error_free") && load(core, setProperties, "g_object_set") && start(nullptr, nullptr, nullptr) != 0;
     }
 
     /**
@@ -129,6 +130,19 @@ public:
     /** Tell if the chain can start. */
     bool working() const noexcept { return working_; }
 
+    /**
+     * Change a setting of an element.
+     * @param element  The name of the element in the chain.
+     * @param name     The setting.
+     * @param value    The value.
+     */
+    void set(const char* element, const char* name, unsigned value) {
+        const Object object = library_.find(pipeline_, element);
+        if (object == nullptr) return;
+        library_.setProperties(object, name, value, nullptr);
+        library_.release(object);
+    }
+
     /** Ask for a frame that does not use other frames. */
     void askForKeyFrame() { library_.sendEvent(sink_, library_.keyFrameEvent(kNoTime, 1, 0)); }
 
@@ -172,13 +186,15 @@ public:
     /**
      * Make the encoder. Call working() before you use it.
      * @param format    The properties of the video.
-     * @param elements  The elements of the encoder.
+     * @param elements  The elements of the encoder. The encoder has the name "encoder".
+     * @param unit      The bits in one unit of the bit rate.
      */
-    Encoder(const VideoFormat& format, const std::string& elements)
+    Encoder(const VideoFormat& format, const std::string& elements, int unit)
         : size_(format.size),
+          unit_(unit),
           pipeline_("video/x-raw,format=BGRx,width=" + std::to_string(size_.width) + ",height=" +
                         std::to_string(size_.height) + ",framerate=" + std::to_string(format.framesPerSecond) + "/1",
-                    "videoconvert ! " + elements +
+                    steadyTime(format) + " ! videoconvert ! " + elements +
                         " ! h264parse config-interval=-1 ! video/x-h264,stream-format=byte-stream,alignment=au") {}
 
     /** Tell if the chain can start. */
@@ -203,8 +219,23 @@ public:
             });
     }
 
+    void setBitRate(int bitRate) override {
+        pipeline_.set("encoder", "bitrate", static_cast<unsigned>(bitRate / unit_));
+    }
+
 private:
+    /**
+     * Get an element that gives each picture the usual time after the one before it. With
+     * the real time, the frames become larger when the network is slow.
+     * @param format  The properties of the video.
+     */
+    static std::string steadyTime(const VideoFormat& format) {
+        const std::uint64_t bytes = format.size.area() * sizeof(Pixel) * static_cast<std::uint64_t>(format.framesPerSecond);
+        return "identity datarate=" + std::to_string(std::min<std::uint64_t>(bytes, std::numeric_limits<int>::max()));
+    }
+
     Size size_;
+    int unit_;
     Pipeline pipeline_;
     bool first_ = true;
 };
@@ -250,18 +281,18 @@ private:
 /** One element that can encode or decode. */
 struct Candidate {
     const char* name;
-    /** The settings. "%k" is the bit rate in 1000 bits, and "%b" is the bit rate in bits. */
-    const char* settings;
+    const char* settings;   ///< The settings without the bit rate.
+    int bitRateUnit = 1000; ///< The bits in one unit of the bit rate.
 };
 
 // The hardware comes first. The list has no x264, because its license does
 // not permit the commercial version of SolidVNC.
 constexpr std::array kEncoders = {
-    Candidate{"vah264lpenc", "rate-control=cbr bitrate=%k b-frames=0 ref-frames=1 key-int-max=1024"},
-    Candidate{"vah264enc", "rate-control=cbr bitrate=%k b-frames=0 ref-frames=1 key-int-max=1024"},
-    Candidate{"nvh264enc", "rc-mode=cbr bitrate=%k zerolatency=true gop-size=-1"},
-    Candidate{"qsvh264enc", "rate-control=cbr bitrate=%k b-frames=0 low-latency=true gop-size=1024"},
-    Candidate{"openh264enc", "rate-control=bitrate bitrate=%b max-bitrate=%b complexity=low gop-size=1024 multi-thread=0"},
+    Candidate{"vah264lpenc", "rate-control=cbr b-frames=0 ref-frames=1 key-int-max=1024"},
+    Candidate{"vah264enc", "rate-control=cbr b-frames=0 ref-frames=1 key-int-max=1024"},
+    Candidate{"nvh264enc", "rc-mode=cbr zerolatency=true gop-size=-1"},
+    Candidate{"qsvh264enc", "rate-control=cbr b-frames=0 low-latency=true gop-size=1024"},
+    Candidate{"openh264enc", "rate-control=bitrate complexity=low gop-size=1024 multi-thread=0", 1},
 };
 constexpr std::array kDecoders = {
     Candidate{"vah264dec", ""},
@@ -271,17 +302,10 @@ constexpr std::array kDecoders = {
 };
 
 /**
- * Write the settings of an element.
+ * Write the name and the settings of an element.
  * @param candidate  The element.
- * @param bitRate    The bits for one second.
  */
-std::string describe(const Candidate& candidate, int bitRate) {
-    std::string text = std::string(candidate.name) + ' ' + candidate.settings;
-    for (const auto& [mark, value] : {std::pair{"%k", bitRate / 1000}, std::pair{"%b", bitRate}}) {
-        for (std::size_t at; (at = text.find(mark)) != std::string::npos;) text.replace(at, 2, std::to_string(value));
-    }
-    return text;
-}
+std::string describe(const Candidate& candidate) { return std::string(candidate.name) + ' ' + candidate.settings; }
 
 /** Selects the elements that operate on this computer. */
 class GstreamerCodec final : public VideoCodec {
@@ -290,7 +314,9 @@ public:
         const std::vector<Pixel> black(static_cast<std::size_t>(format.size.area()));
         for (const Candidate& candidate : kEncoders) {
             if (!exists(candidate)) continue;
-            auto encoder = std::make_unique<Encoder>(format, describe(candidate, format.bitRate));
+            auto encoder = std::make_unique<Encoder>(
+                format, describe(candidate) + " name=encoder bitrate=" + std::to_string(format.bitRate / candidate.bitRateUnit),
+                candidate.bitRateUnit);
             // An element can be there without its hardware, thus try it.
             std::vector<std::uint8_t> out;
             if (!encoder->working() || !encoder->encode(black.data(), format.size.width, true, out)) continue;
@@ -302,7 +328,7 @@ public:
     std::unique_ptr<VideoDecoder> makeDecoder(Size size) const override {
         for (const Candidate& candidate : kDecoders) {
             if (!exists(candidate)) continue;
-            auto decoder = std::make_unique<Decoder>(size, describe(candidate, 0));
+            auto decoder = std::make_unique<Decoder>(size, describe(candidate));
             if (decoder->working()) return decoder;
         }
         return nullptr;

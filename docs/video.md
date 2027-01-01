@@ -95,11 +95,31 @@ its rectangle or much larger. It keeps a maximum of 8 videos. If its decoder
 stops, it sends its list of encodings again without H.264 and asks for the full
 picture.
 
+## Bit rate
+
+The largest bit rate is 3 bits each second for each pixel: 6.2 Mbit/s for
+1920 x 1080 pixels. The smallest is 1/20 of this value. Between these limits,
+the bit rate follows the speed of the network.
+
+The server measures the time from an update to the next request of the client.
+One part of this time is constant: the distance and the work of the client. The
+other part grows with the size of the update. The class `VideoRate`
+(`src/rfb/video_rate.h`) puts a line through the last pairs of size and time.
+The slope of the line gives the speed of the network. Thus a client that is far
+away or slow does not decrease the quality.
+
+The server calculates the bit rate again after 10 frames, or after 0.7 seconds
+on a slow network. One step decreases the rate to 50% or more, or increases it
+by 25% or less.
+
+We compared this method with a simpler one, which uses the smallest measured
+time as the constant part. In a simulation with 2 Mbit/s, the simpler method gave
+10 frames each second and this method gave 15. With real sessions, openh264 and
+a stream of 1 Mbit/s, a window of 1280 x 720 pixels shows 19 frames each second.
+With a constant bit rate, it is 9 (calculated from the size of the frames).
+
 ## Limits
 
-- The bit rate is 3 bits each second for each pixel: 6.2 Mbit/s for 1920 x 1080
-  pixels. It does not change with the speed of the network. On a slow network,
-  the client gets fewer frames.
 - H.264 keeps one half of the color detail in each direction. Small colored text
   in a video is not sharp while the video plays.
 - There is one video area for each screen.

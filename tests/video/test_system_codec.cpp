@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
+#include <random>
 #include <string>
 
 #include "h264.h"
@@ -79,6 +80,36 @@ TEST_CASE("The system encodes and decodes video") {
         CHECK(difference(part, wide, i * 4) < 40);
         CHECK(shown.row(0)[size.width] == 0);
     }
+}
+
+TEST_CASE("The bit rate can change while the video plays") {
+    const video::VideoCodec* codec = video::systemCodec();
+    const Size size{640, 360};
+    const auto encoder = codec != nullptr ? codec->makeEncoder({size, 30, 4'000'000}) : nullptr;
+    if (!encoder) return;
+    std::mt19937 random(1);
+    Framebuffer picture = gradientScreen(size);
+    /** Encode one second with new noise in each frame and get the size of its second half. */
+    const auto play = [&] {
+        std::size_t bytes = 0;
+        for (int i = 0; i < 30; ++i) {
+            for (int y = 0; y < size.height; ++y) {
+                for (int x = 0; x < size.width; ++x) picture.row(y)[x] ^= random() & 0x1F1F1F;
+            }
+            std::vector<std::uint8_t> data;
+            REQUIRE(encoder->encode(picture.row(0), size.width, false, data));
+            if (i >= 15) bytes += data.size();
+        }
+        return bytes;
+    };
+    const std::size_t fast = play();
+    encoder->setBitRate(1'000'000);
+    const std::size_t slow = play();
+    encoder->setBitRate(4'000'000);
+    const std::size_t fastAgain = play();
+    MESSAGE("Bytes: " << fast << ", " << slow << ", " << fastAgain);
+    CHECK(slow < fast * 2 / 3);
+    CHECK(slow < fastAgain * 2 / 3);
 }
 
 // The data is from openh264. Each system must show the same colors. Android has

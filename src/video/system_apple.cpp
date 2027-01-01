@@ -187,10 +187,9 @@ public:
         set(kVTCompressionPropertyKey_YCbCrMatrix, colors_.matrix == ColorMatrix::Bt709
                                                        ? kCVImageBufferYCbCrMatrix_ITU_R_709_2
                                                        : kCVImageBufferYCbCrMatrix_ITU_R_601_4);
-        const Owned<CFNumberRef> rate(makeNumber(format.bitRate));
         const Owned<CFNumberRef> frames(makeNumber(format.framesPerSecond));
         const Owned<CFNumberRef> distance(makeNumber(1024));
-        set(kVTCompressionPropertyKey_AverageBitRate, rate.get());
+        setBitRate(format.bitRate);
         set(kVTCompressionPropertyKey_ExpectedFrameRate, frames.get());
         set(kVTCompressionPropertyKey_MaxKeyFrameInterval, distance.get());
     }
@@ -226,6 +225,11 @@ public:
         }
         out.insert(out.end(), frame_.begin(), frame_.end());
         return !frame_.empty();
+    }
+
+    void setBitRate(int bitRate) override {
+        const Owned<CFNumberRef> rate(makeNumber(bitRate));
+        set(kVTCompressionPropertyKey_AverageBitRate, rate.get());
     }
 
 private:
