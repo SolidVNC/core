@@ -42,7 +42,7 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          rfb=false rdp=false ica=false record=false print=false files=false sso=false tls=false all=false freerdp=false
+          rfb=false rdp=false ica=false record=false print=false files=false sso=false p2p=false tls=false all=false freerdp=false
           if [ -z "$BASE" ]; then
             all=true freerdp=true
           else
@@ -55,16 +55,21 @@ jobs:
             fi
             # The encryption uses functions of the operating system.
             if changed '^(src|include/solidvnc|tests)/tls/'; then tls=true; fi
-            if changed '^((src|include/solidvnc|tests)/rfb/|tests/data/|tests/interop/[^ik]|tools/(vnc|probe|CMakeLists)|(fuzz|bench)/)'; then
+            if changed '^((src|include/solidvnc|tests)/rfb/|tests/data/|tests/interop/[^ikp]|tools/(vnc|probe|CMakeLists)|(fuzz|bench)/)'; then
               rfb=true
             fi
-            if changed '^((src|include/solidvnc|tests)/rdp/|third_party/freerdp/|tests/(rdp_native|interop/[^ik])|tools/(rdp|native|probe|CMakeLists)|fuzz/(CMake|make|viewer|fuzz_rdp)|bench/(CMake|loads|bench_rdp))'; then
+            if changed '^((src|include/solidvnc|tests)/rdp/|third_party/freerdp/|tests/(rdp_native|interop/[^ikp])|tools/(rdp|native|probe|CMakeLists)|fuzz/(CMake|make|viewer|fuzz_rdp)|bench/(CMake|loads|bench_rdp))'; then
               rdp=true
             fi
             if changed '^(third_party/freerdp/|cmake/freerdp|\.github/)'; then freerdp=true; fi
             if changed '^((src|include/solidvnc|tests)/ica/|tests/interop/ica|tools/(ica|probe|CMakeLists)|fuzz/(CMake|make|viewer|fuzz_ica)|bench/(CMake|loads|bench_ica))'; then
               ica=true
             fi
+            if changed '^((src|include/solidvnc|tests)/p2p/|tests/interop/p2p|tools/p2p|fuzz/(CMake|make|fuzz_p2p)|bench/(CMake|bench_p2p))'; then
+              p2p=true
+            fi
+            # These functions are different on each operating system.
+            if changed '^src/p2p/datagram_sockets'; then all=true; fi
             if changed '^((src|include/solidvnc|tests)/sso/|tests/interop/kerberos|fuzz/fuzz_open_id)'; then sso=true; fi
             if changed '^((src|include/solidvnc|tests)/files/|bench/(CMake|loads|bench_files))'; then files=true; fi
             if changed '^((src|include/solidvnc|tests)/print/|fuzz/(CMake|make|fuzz_print)|bench/(CMake|loads|bench_print))'; then
@@ -75,18 +80,20 @@ jobs:
             fi
           fi
           tests=
-          if $all; then tests='base|' ica=true files=true sso=true; fi
+          if $all; then tests='base|' ica=true files=true sso=true p2p=true; fi
           if $all || $tls; then tests+='tls|' rfb=true rdp=true all=true; fi
           if $rfb; then tests+='rfb|' record=true print=true; fi
           if $record; then tests+='record|'; fi
           if $print; then tests+='print|'; fi
           if $files || $rfb; then tests+='files|'; fi
           if $sso; then tests+='sso|'; fi
+          if $p2p; then tests+='p2p|'; fi
           if $rdp; then tests+='rdp|rdp_native|'; fi
           if $ica; then tests+='ica|'; fi
           fuzz=
           if $rfb; then fuzz='fuzz_session fuzz_server fuzz_peer fuzz_sign_in'; fi
           if $sso; then fuzz+=' fuzz_open_id'; fi
+          if $p2p; then fuzz+=' fuzz_p2p'; fi
           if $ica; then fuzz+=' fuzz_ica'; fi
           if $rdp; then fuzz+=' fuzz_rdp'; fi
           if $record; then fuzz+=' fuzz_record'; fi
@@ -141,6 +148,7 @@ jobs:
             [[ $TESTS != *rfb* ]] || targets="$targets bench_decoders bench_encoders bench_tls"
             [[ $TESTS != *rdp* ]] || targets="$targets bench_rdp"
             [[ $TESTS != *ica* ]] || targets="$targets bench_ica"
+            [[ $TESTS != *p2p* ]] || targets="$targets bench_p2p"
             [[ $TESTS != *files* ]] || targets="$targets bench_files"
             [[ $TESTS != *record* ]] || targets="$targets bench_record"
             [[ $TESTS != *print* ]] || targets="$targets bench_print"
@@ -153,6 +161,13 @@ jobs:
         run: |
           sudo apt-get install -y -qq --no-install-recommends krb5-kdc krb5-admin-server krb5-user
           SOLIDVNC_OPENID_ISSUER=https://accounts.google.com tests/interop/kerberos.sh build/tests/test_sso
+      - name: Test direct connections through Linux routers and coturn
+        if: matrix.name == 'gcc' && contains(needs.changes.outputs.tests, 'p2p')
+        run: |
+          sudo apt-get install -y -qq --no-install-recommends coturn iproute2 iptables
+          sudo systemctl stop coturn || true
+          cmake --build build --target p2pprobe
+          sudo tests/interop/p2p.sh build/tools/p2pprobe
       - name: Test icaprobe with a synthetic server
         if: contains(needs.changes.outputs.tests, 'ica')
         run: |

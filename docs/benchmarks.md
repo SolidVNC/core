@@ -237,15 +237,43 @@ MB with other sizes: 121 MB/s with 16 KB, 146 MB/s with 32 KB, 171 MB/s with
 128 KB and 176 MB/s with 256 KB. A larger part uses more memory and makes the
 other side wait longer for its confirmation, thus the gain is not sufficient.
 
+## Direct connections
+
+`bench_p2p` compares two methods for the speed of a
+[direct connection](direct-connections.md) in a simulated network. Each test
+sends data for 60 simulated seconds. The delay is the time that a packet waits
+in the router. 95 % of the packets wait for this time or less.
+
+| Network | `RateControl` | Method of TCP (CUBIC) |
+| --- | --- | --- |
+| Fiber, 100 Mbit/s, 20 ms | 94 Mbit/s, 5 ms | 98 Mbit/s, 20 ms |
+| Far away, 100 Mbit/s, 150 ms | 97 Mbit/s, 20 ms | 97 Mbit/s, 20 ms |
+| Cable upload, 20 Mbit/s, large buffer | 19.5 Mbit/s, 7 ms | 19.7 Mbit/s, 400 ms |
+| DSL upload, 5 Mbit/s, large buffer | 4.9 Mbit/s, 11 ms | 4.9 Mbit/s, 799 ms |
+| Radio, 30 Mbit/s, 1 % loss | 28 Mbit/s, 43 ms | 1.0 Mbit/s, 0 ms |
+| Bad radio, 10 Mbit/s, 5 % loss | 9.0 Mbit/s, 52 ms | 0.3 Mbit/s, 1 ms |
+| Small buffer, 50 Mbit/s | 48 Mbit/s, 5 ms | 45 Mbit/s, 5 ms |
+
+We selected `RateControl`, because a remote screen needs a short delay, and
+because a few lost packets do not stop it. If the two methods share a network,
+CUBIC gets most of the speed when the router has a large buffer: 17 of 20
+Mbit/s on the cable upload, and 4.1 of 5 Mbit/s on the DSL upload.
+
+The processor is not the limit. One core of the virtual machine can do the
+work of the two sides at 15 Gbit/s without the sockets. With real sockets and
+the routers of Linux, we measured 0.5 to 1.8 Gbit/s.
+
 ## Do the benchmarks again
 
 ```sh
 cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSOLIDVNC_BENCH=ON
-cmake --build build --target bench_decoders bench_encoders bench_files bench_ica bench_rdp bench_tls
+cmake --build build --target bench_decoders bench_encoders bench_files bench_ica \
+  bench_p2p bench_rdp bench_tls
 build/bench/bench_decoders
 build/bench/bench_encoders
 build/bench/bench_files
 build/bench/bench_ica
+build/bench/bench_p2p
 build/bench/bench_rdp
 build/bench/bench_tls
 ```

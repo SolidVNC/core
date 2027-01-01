@@ -14,6 +14,8 @@
 // Only for the TLS method without a certificate, which has no better cipher.
 #define PSA_WANT_ALG_CBC_NO_PADDING 1
 #define PSA_WANT_ALG_SHA_1 1
+// Only the password of a TURN server uses MD5 (RFC 8489).
+#define PSA_WANT_ALG_MD5 1
 
 // Hashes and keys.
 #define PSA_WANT_ALG_SHA_256 1

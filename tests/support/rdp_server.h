@@ -9,7 +9,6 @@
 #include "pdu.h"
 #include "solidvnc/base/framebuffer.h"
 #include "solidvnc/base/session.h"
-#include "transport.h"
 
 namespace solidvnc::test {
 
