@@ -32,7 +32,8 @@ enum class ClipboardChannel::Type : std::uint16_t {
 };
 
 ClipboardChannel::ClipboardChannel(Transport& transport, Receiver receiver, std::uint32_t maxBytes)
-    : VirtualChannel(transport, "cliprdr", kHeaderSize + std::max(maxBytes, kListSize)),
+    : VirtualChannel(transport, "cliprdr", kHeaderSize + std::max(maxBytes, kListSize),
+                     true),
       receiver_(std::move(receiver)),
       maxBytes_(maxBytes) {}
 

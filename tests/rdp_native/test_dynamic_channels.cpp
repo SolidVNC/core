@@ -80,15 +80,15 @@ TEST_CASE("An RDP client asks for a new size of the screen") {
     CHECK(result->viewer.results == std::vector<bool>{true, false});
     REQUIRE(result->answers.size() == 4);
     CHECK(result->answers[0] == Bytes{0x58, 0, 2, 0});
-    CHECK(result->answers[1] == Bytes{0x12, 7, 0, 0, 0, 0, 0, 0, 0});
+    CHECK(result->answers[1] == Bytes{0x10, 7, 0, 0, 0, 0});
     PduWriter layout;
-    layout.add({0x32, 7, 0, 0, 0});
+    layout.add({0x30, 7});
     // The width is even, and the height has the minimum.
     for (const std::uint32_t value : {2, 56, 40, 1, 1, 0, 0, 1000, 200, 0, 0, 0, 100, 100}) {
         layout.le32(value);
     }
     CHECK(result->answers[2] == Bytes(layout.data().begin(), layout.data().end()));
-    CHECK(result->answers[3] == Bytes{0x42, 7, 0, 0, 0});
+    CHECK(result->answers[3] == Bytes{0x40, 7});
 }
 
 TEST_CASE("An RDP client refuses the dynamic channels that it does not have") {
@@ -98,7 +98,15 @@ TEST_CASE("An RDP client refuses the dynamic channels that it does not have") {
     server.sendVirtual(kRdpDynamic, Bytes{0x40, 7});
     const auto result = play(server);
     CHECK(result->reason == EndReason::ServerClosed);
-    CHECK(result->answers == std::vector<Bytes>{{0x12, 7, 0, 0, 0, 1, 0, 0, 0xC0}});
+    CHECK(result->answers == std::vector<Bytes>{{0x10, 7, 1, 0, 0, 0xC0}});
+}
+
+TEST_CASE("An RDP client uses the small size for the numbers of the dynamic channels") {
+    RdpServer server({10, 10}, 32);
+    server.sendVirtual(kRdpDynamic, Bytes{0x11, 0x34, 0x12, 'A', 0});
+    server.sendVirtual(kRdpDynamic, Bytes{0x12, 1, 2, 3, 4, 'A', 0});
+    CHECK(play(server)->answers == std::vector<Bytes>{{0x11, 0x34, 0x12, 1, 0, 0, 0xC0},
+                                                      {0x12, 1, 2, 3, 4, 1, 0, 0, 0xC0}});
 }
 
 TEST_CASE("An RDP client refuses incorrect data of the dynamic channels") {

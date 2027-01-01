@@ -10,13 +10,15 @@ namespace {
 // The flags of a part (MS-RDPBCGR 2.2.6.1.1).
 constexpr std::uint32_t kFirst = 1;
 constexpr std::uint32_t kLast = 2;
-constexpr std::uint32_t kShowProtocol = 0x10;  ///< The program of the server gets these flags.
+constexpr std::uint32_t kShowFlags = 0x10;  ///< The program of the server gets these flags.
 constexpr std::uint32_t kCompressed = 0x00200000;
 
 /** The largest part that all servers accept. */
 constexpr std::size_t kPartSize = 1600;
 
 }  // namespace
+
+ChannelRequest VirtualChannel::request() const noexcept { return {name_, showsFlags_}; }
 
 void VirtualChannel::open(std::uint16_t user, std::uint16_t id) noexcept {
     user_ = user;
@@ -45,7 +47,7 @@ void VirtualChannel::receive(PduReader in) {
 
 void VirtualChannel::send(ByteView message) {
     const std::scoped_lock lock(sendMutex_);
-    std::uint32_t flags = kFirst | kShowProtocol;
+    std::uint32_t flags = kFirst | (showsFlags_ ? kShowFlags : 0);
     for (ByteView rest = message; !rest.empty(); flags &= ~kFirst) {
         const ByteView part = rest.first(std::min(rest.size(), kPartSize));
         rest = rest.subspan(part.size());

@@ -130,10 +130,11 @@ PduWriter describeClient(const ClientDescription& client) {
     security.zeros(8);  // TLS does the encryption.
     PduWriter network;
     network.le32(static_cast<std::uint32_t>(client.channels.size()));
-    for (const std::string_view name : client.channels) {
-        // The channel is ready at the start, and each part shows its flags.
+    for (const auto& [name, showsFlags] : client.channels) {
+        constexpr std::uint32_t kReady = 0xC0000000;  // With the encryption of the session.
+        constexpr std::uint32_t kShowFlags = 0x00200000;
         network.text(name).pad(kChannelName - name.size());
-        network.le32(0xC0200000);
+        network.le32(kReady | (showsFlags ? kShowFlags : 0));
     }
 
     PduWriter blocks;

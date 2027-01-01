@@ -82,10 +82,18 @@ void DynamicChannels::useMessage(PduReader in) {
 }
 
 void DynamicChannels::sendCommand(Command command, std::uint32_t id, ByteView contents) {
-    constexpr int kFourBytes = 2;  ///< The size of the number.
+    // The first byte also tells the size of the number: 1, 2 or 4 bytes.
+    const int size = id <= 0xFF ? 0 : id <= 0xFFFF ? 1 : 2;
     PduWriter out;
-    out.add({static_cast<std::uint8_t>(static_cast<int>(command) << 4 | kFourBytes)});
-    send(out.le32(id).add(contents).data());
+    out.add({static_cast<std::uint8_t>(static_cast<int>(command) << 4 | size)});
+    if (size == 0) {
+        out.u8(static_cast<std::uint8_t>(id));
+    } else if (size == 1) {
+        out.le16(id);
+    } else {
+        out.le32(id);
+    }
+    send(out.add(contents).data());
 }
 
 void DynamicChannels::create(std::uint32_t id, PduReader in) {

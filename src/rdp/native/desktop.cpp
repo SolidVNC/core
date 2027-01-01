@@ -131,7 +131,7 @@ void Desktop::joinChannels() {
     };
     ClientDescription client{options_.desktopSize, options_.colorBits, transport_.protocol(),
                              options_.clientName, {}};
-    for (const VirtualChannel* channel : channels_) client.channels.push_back(channel->name());
+    for (const VirtualChannel* channel : channels_) client.channels.push_back(channel->request());
     transport_.send(makeConnectInitial(client));
     const Channels channels = readConnectResponse(receive(), channels_.size());
     channel_ = channels.session;

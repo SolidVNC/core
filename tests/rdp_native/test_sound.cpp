@@ -141,8 +141,8 @@ TEST_CASE("An RDP client plays the sound of a dynamic channel") {
     CHECK(viewer.sound == std::vector<std::int16_t>{77});
     const std::vector<Bytes> answers = virtualMessages(replay.written(), kRdpDynamic);
     REQUIRE(answers.size() == 4);
-    CHECK(answers[0] == Bytes{0x12, 5, 0, 0, 0, 0, 0, 0, 0});
-    CHECK(answers[3] == Bytes{0x32, 5, 0, 0, 0, 5, 0, 4, 0, 1, 0, 9, 0});
+    CHECK(answers[0] == Bytes{0x10, 5, 0, 0, 0, 0});
+    CHECK(answers[3] == Bytes{0x30, 5, 5, 0, 4, 0, 1, 0, 9, 0});
 }
 
 TEST_CASE("An RDP client uses the volume of each sound channel") {

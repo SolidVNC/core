@@ -12,6 +12,7 @@
 namespace solidvnc::rdp {
 
 class Transport;
+struct ChannelRequest;
 
 /**
  * One virtual channel. It divides the messages into parts and joins them
@@ -25,8 +26,8 @@ public:
     VirtualChannel& operator=(const VirtualChannel&) = delete;
     virtual ~VirtualChannel() = default;
 
-    /** Get the name of the channel in the protocol. */
-    std::string_view name() const noexcept { return name_; }
+    /** Tell the server what this channel needs. */
+    ChannelRequest request() const noexcept;
 
     /** Get the number of the channel, or 0 if the server does not have it. */
     std::uint16_t id() const noexcept { return id_; }
@@ -51,9 +52,12 @@ protected:
      * @param name        The name, with a maximum of 7 characters.
      * @param maxMessage  The maximum size of a message of the server. The
      *                    channel ignores a longer one.
+     * @param showsFlags  True if the program of the server gets the flags of
+     *                    each part. Only the clipboard has this.
      */
-    VirtualChannel(Transport& transport, std::string_view name, std::size_t maxMessage)
-        : transport_(transport), name_(name), maxMessage_(maxMessage) {}
+    VirtualChannel(Transport& transport, std::string_view name, std::size_t maxMessage,
+                   bool showsFlags = false)
+        : transport_(transport), name_(name), maxMessage_(maxMessage), showsFlags_(showsFlags) {}
 
     /**
      * Use a complete message.
@@ -71,6 +75,7 @@ private:
     Transport& transport_;
     std::string_view name_;
     std::size_t maxMessage_;
+    bool showsFlags_;
     std::uint16_t user_ = 0;
     std::uint16_t id_ = 0;
     Bytes parts_;          ///< The first parts of a message that is not complete.

@@ -14,13 +14,19 @@
 
 namespace solidvnc::rdp {
 
+/** A virtual channel that the client asks for. */
+struct ChannelRequest {
+    std::string_view name;    ///< A maximum of 7 characters.
+    bool showsFlags = false;  ///< The program of the server gets the flags of each part.
+};
+
 /** The values that the client tells the server at the start. */
 struct ClientDescription {
     Size desktopSize;
     int colorBits = 32;
     std::uint32_t protocol = 0;  ///< The security method that the server selected.
     std::string name;            ///< The name of this computer.
-    std::vector<std::string_view> channels;  ///< The names of the virtual channels.
+    std::vector<ChannelRequest> channels;  ///< The virtual channels.
 };
 
 /** The channels that the server gives to the client. */

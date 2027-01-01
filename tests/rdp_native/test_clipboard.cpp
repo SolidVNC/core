@@ -153,7 +153,7 @@ TEST_CASE("An RDP client gives its clipboard text to the server") {
 
 TEST_CASE("An RDP client asks for the clipboard channel with its full name") {
     ClientDescription client;
-    client.channels = {"cliprdr"};
+    client.channels = {{"cliprdr", true}};
     const Bytes message = makeConnectInitial(client);
     const Bytes expected{3, 0xC0, 20, 0, 1, 0, 0, 0, 'c', 'l', 'i', 'p', 'r', 'd', 'r', 0};
     CHECK(std::search(message.begin(), message.end(), expected.begin(), expected.end()) !=
