@@ -3,6 +3,7 @@
 // The policies are in the property lists that macOS makes from the profiles of a
 // device management service. Only the system can write these files.
 #include <CoreFoundation/CoreFoundation.h>
+#include <dlfcn.h>
 #include <pwd.h>
 #include <unistd.h>
 
@@ -19,6 +20,18 @@ struct Release {
     void operator()(const void* object) const noexcept { CFRelease(object); }
 };
 using Owned = std::unique_ptr<const void, Release>;
+
+/**
+ * Read a property list. macOS 10.6 and later have the function, but the headers
+ * of clang-retro are older, thus the program looks for its name.
+ * @param data  The contents of the file.
+ * @return The property list, or null if the data is not correct.
+ */
+CFPropertyListRef readList(CFDataRef data) {
+    using Function = CFPropertyListRef(CFAllocatorRef, CFDataRef, CFOptionFlags, CFPropertyListFormat*, CFErrorRef*);
+    auto* const function = reinterpret_cast<Function*>(dlsym(RTLD_DEFAULT, "CFPropertyListCreateWithData"));
+    return function != nullptr ? function(nullptr, data, kCFPropertyListImmutable, nullptr, nullptr) : nullptr;
+}
 
 /**
  * Change text of the system to UTF-8.
@@ -67,8 +80,7 @@ Policy readPlace(const std::string& place) {
     if (!text) return policy;
     const Owned data(CFDataCreate(nullptr, reinterpret_cast<const UInt8*>(text->data()),
                                   static_cast<CFIndex>(text->size())));
-    const Owned list(CFPropertyListCreateWithData(nullptr, static_cast<CFDataRef>(data.get()),
-                                                  kCFPropertyListImmutable, nullptr, nullptr));
+    const Owned list(readList(static_cast<CFDataRef>(data.get())));
     if (!list || CFGetTypeID(list.get()) != CFDictionaryGetTypeID()) throw PolicyError("This is not a property list.");
     const auto table = static_cast<CFDictionaryRef>(list.get());
     const auto count = static_cast<std::size_t>(CFDictionaryGetCount(table));
