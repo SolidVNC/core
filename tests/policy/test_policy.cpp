@@ -79,6 +79,8 @@ TEST_CASE("The policies come from a file") {
     removeFile(path);
     CHECK(policy::readPlace(path).values().empty());
     if (policy::places(Program::Server).empty()) return;  // This system has no policies.
+    // The system cannot tell if this file is there, thus the program must not continue.
+    CHECK_THROWS_AS(policy::readPlace(joinPath(settingsDirectory(), std::string(5000, 'a'))), PolicyError);
 #ifdef __APPLE__
     writeFile(path, R"(<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

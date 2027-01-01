@@ -32,6 +32,7 @@ class Encoder;
 class HandshakeTimer;
 class PeerChannel;
 class PixelFormat;
+class VideoRate;
 class VideoSender;
 
 /** The settings of a VNC server session. */
@@ -459,6 +460,7 @@ private:
     Size clientSize_;  ///< The size that the client has now.
     std::unique_ptr<DamageMap> damage_;
     std::unique_ptr<DamageMap> blurred_;  ///< The areas of old video, which need exact pixels.
+    std::unique_ptr<VideoRate> videoRate_;  ///< The bit rate for the speed of the network.
     bool knowsVideo_ = false;
     bool videoFailed_ = false;  ///< The computer cannot encode video.
     std::optional<Rect> videoArea_;
