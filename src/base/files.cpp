@@ -18,6 +18,9 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
+#ifdef __MSDOS__
+#include <dos.h>
+#endif
 
 namespace solidvnc {
 namespace {
@@ -71,9 +74,6 @@ std::FILE* openFile(const std::string& path, const char* mode) {
  */
 std::FILE* createFile(const std::string& path, FileAccess) { return openFile(path, "wb"); }
 
-/** Delete a file. */
-void removeFile(const std::string& path) { _tremove(native(path).c_str()); }
-
 /**
  * Give a file a new name. The function replaces the target.
  * @param from  The old name.
@@ -90,9 +90,6 @@ bool replaceFile(const std::string& from, const std::string& to) {
     return MoveFile(source.c_str(), target.c_str()) != 0;
 }
 
-/** Make one directory. */
-void makeDirectory(const std::string& path) { CreateDirectory(native(path).c_str(), nullptr); }
-
 /** Get the directory of the system for the settings of all programs. */
 std::string systemSettings() {
     // Windows 95 has no directory for the settings of a user.
@@ -101,7 +98,11 @@ std::string systemSettings() {
 }
 constexpr std::string_view kDirectoryName = "SolidVNC";
 #else
+#ifdef __MSDOS__
+constexpr char kSeparator = '\\';
+#else
 constexpr char kSeparator = '/';
+#endif
 
 /** Open a file. The parameters are those of fopen(). */
 std::FILE* openFile(const std::string& path, const char* mode) {
@@ -115,12 +116,13 @@ std::FILE* openFile(const std::string& path, const char* mode) {
  */
 std::FILE* createFile(const std::string& path, FileAccess access) {
     const mode_t mode = access == FileAccess::Owner ? 0600 : 0666;
-    const int number = ::open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, mode);
+    int flags = O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC;
+#ifdef O_BINARY
+    flags |= O_BINARY;  // DOS changes the ends of the lines without this flag.
+#endif
+    const int number = ::open(path.c_str(), flags, mode);
     return number < 0 ? nullptr : ::fdopen(number, "wb");
 }
-
-/** Delete a file. */
-void removeFile(const std::string& path) { std::remove(path.c_str()); }
 
 /**
  * Give a file a new name. The function replaces the target.
@@ -132,24 +134,42 @@ bool replaceFile(const std::string& from, const std::string& to) {
     return std::rename(from.c_str(), to.c_str()) == 0;
 }
 
-/** Make one directory that only this user can open. */
-void makeDirectory(const std::string& path) { ::mkdir(path.c_str(), 0700); }
-
 /** Get the directory of the system for the settings of all programs. */
 std::string systemSettings() {
-#ifdef __APPLE__
+#if defined(__APPLE__)
     return environment("HOME") + "/Library/Application Support";
+#elif defined(__MSDOS__)
+    // DOS has no users, thus a program keeps its settings in its own directory.
+    const std::string program = __argv[0];
+    const std::size_t end = program.find_last_of("\\/:");
+    return end == std::string::npos ? "." : program.substr(0, end + 1);
 #else
     const std::string directory = environment("XDG_CONFIG_HOME");
     return directory.empty() ? environment("HOME") + "/.config" : directory;
 #endif
 }
-#ifdef __APPLE__
+#if defined(__APPLE__)
 constexpr std::string_view kDirectoryName = "SolidVNC";
+#elif defined(__MSDOS__)
+constexpr std::string_view kDirectoryName = "SETTINGS";
 #else
 constexpr std::string_view kDirectoryName = "solidvnc";
 #endif
 #endif
+
+/**
+ * Get the name of the new file that replaces a file after a good write.
+ * @param path  The path of the file to replace.
+ */
+std::string temporaryPath(const std::string& path) {
+#ifdef __MSDOS__
+    // A DOS name has only one extension. DOS ignores a second one, and then
+    // the two names would be the same file.
+    const std::size_t dot = path.find_last_of("./\\:");
+    if (dot != std::string::npos && path[dot] == '.') return path.substr(0, dot) + ".new";
+#endif
+    return path + ".new";
+}
 
 /** Closes a file. */
 struct FileCloser {
@@ -158,6 +178,22 @@ struct FileCloser {
 using File = std::unique_ptr<std::FILE, FileCloser>;
 
 }  // namespace
+
+void removeFile(const std::string& path) {
+#ifdef _WIN32
+    _tremove(native(path).c_str());
+#else
+    std::remove(path.c_str());
+#endif
+}
+
+void makeDirectory(const std::string& path) {
+#ifdef _WIN32
+    CreateDirectory(native(path).c_str(), nullptr);
+#else
+    ::mkdir(path.c_str(), 0700);
+#endif
+}
 
 std::optional<std::string> readFile(const std::string& path) {
     const File file(openFile(path, "rb"));
@@ -172,7 +208,7 @@ std::optional<std::string> readFile(const std::string& path) {
 }
 
 void writeFile(const std::string& path, std::string_view contents, FileAccess access) {
-    const std::string temporary = path + ".new";
+    const std::string temporary = temporaryPath(path);
     // An old file can stay after a power failure. Its access can be wrong.
     removeFile(temporary);
     File file(createFile(temporary, access));
