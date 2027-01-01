@@ -6,6 +6,8 @@
 namespace solidvnc {
 namespace {
 
+constexpr std::string_view kBase64Url = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+
 /**
  * Read one character of UTF-8 text.
  * @param text   The text.
@@ -53,6 +55,37 @@ std::string utf8ToLatin1(std::string_view text) {
         result += value < 0x100 ? static_cast<char>(value) : '?';
     }
     return result;
+}
+
+std::string toBase64Url(std::span<const std::uint8_t> data) {
+    std::string text;
+    unsigned bits = 0;
+    int count = 0;
+    for (const std::uint8_t byte : data) {
+        bits = bits << 8 | byte;
+        for (count += 8; count >= 6; count -= 6) text += kBase64Url[bits >> (count - 6) & 63];
+    }
+    if (count > 0) text += kBase64Url[bits << (6 - count) & 63];
+    return text;
+}
+
+std::optional<std::vector<std::uint8_t>> fromBase64Url(std::string_view text) {
+    std::vector<std::uint8_t> data;
+    unsigned bits = 0;
+    int count = 0;
+    for (const char c : text) {
+        const std::size_t value = kBase64Url.find(c);
+        if (value == std::string_view::npos) return std::nullopt;
+        bits = bits << 6 | static_cast<unsigned>(value);
+        count += 6;
+        if (count >= 8) {
+            count -= 8;
+            data.push_back(static_cast<std::uint8_t>(bits >> count));
+        }
+    }
+    // The remaining bits must be zero, and one character has too few bits.
+    if (count == 6 || (bits & ((1U << count) - 1)) != 0) return std::nullopt;
+    return data;
 }
 
 void wipe(std::string& secret) noexcept {

@@ -195,11 +195,25 @@ void saveSignIns(const std::filesystem::path& directory) {
     save(directory / "token", token.data());
     ByteWriter server;
     server.u8(1).pad(32).u8(3);
-    server.u8(3).u16(26).u16(10).text("https://id").u16(2).text("id").u16(8).text("openid x");
+    server.u8(3).u16(28).u16(10).text("https://id").u16(2).text("id").u16(8).text("openid x").u16(0);
     server.u8(2).u16(0).u8(1).u16(0);
     server.u8(1).u16(4).text("Text").u8(2).u8(1).u16(4).text("Code").u8(0).u16(0);
     server.u8(2).u16(2).pad(2).u8(0);
     save(directory / "server", server.data());
+}
+
+/**
+ * Write the keys of an account service and tokens.
+ * @param directory  The directory for the files.
+ */
+void saveOpenIds(const std::filesystem::path& directory) {
+    const std::string coordinates(42, 'A');
+    ByteWriter data;
+    data.text(R"({"keys": [{"kty": "EC", "crv": "P-256", "kid": "1", "x": ")" + coordinates + "A\", \"y\": \"" + coordinates +
+              R"(A"}, {"kty": "RSA", "use": "sig", "n": "-_8", "e": "AQAB", "x\u00e9": [1.5e3, true, null]}]})");
+    data.u8(0);
+    data.text("eyJhbGciOiJFUzI1NiIsImtpZCI6IjEifQ.eyJpc3MiOiJodHRwczovL2lkIn0.").text(std::string(86, 'A'));
+    save(directory / "token", data.data());
 }
 
 /**
@@ -270,6 +284,7 @@ int main(int count, char** values) {
     make("fuzz_server", saveClients);
     make("fuzz_peer", savePeers);
     make("fuzz_sign_in", saveSignIns);
+    make("fuzz_open_id", saveOpenIds);
     make("fuzz_ica", saveIcaServers);
     make("fuzz_record", saveRecordings);
     return 0;

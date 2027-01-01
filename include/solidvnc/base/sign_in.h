@@ -28,6 +28,12 @@ struct TokenMethod {
     std::string clientId;  ///< The number of SolidVNC at the account service.
     std::string scope;     ///< The values to ask for, for example "openid profile".
 
+    /**
+     * Some services, for example Google, also give a secret to programs on a
+     * computer. All clients get it, thus it is not really secret.
+     */
+    std::string clientSecret{};
+
     bool operator==(const TokenMethod&) const = default;
 };
 

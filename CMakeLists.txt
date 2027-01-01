@@ -65,6 +65,30 @@ solidvnc_library(files
   src/files/local_files.cpp)
 target_link_libraries(solidvnc_files PUBLIC solidvnc::base)
 
+# Single sign-on: the tokens for the sign-in.
+if(WIN32)
+  set(solidvnc_kerberos sspi)
+  set(solidvnc_http windows)
+elseif(solidvnc_dos)
+  set(solidvnc_kerberos none)
+  set(solidvnc_http none)
+else()
+  set(solidvnc_kerberos gssapi)
+  set(solidvnc_http curl)
+endif()
+solidvnc_library(sso
+  src/sso/http_${solidvnc_http}.cpp
+  src/sso/json.cpp
+  src/sso/kerberos.cpp
+  src/sso/kerberos_${solidvnc_kerberos}.cpp
+  src/sso/open_id.cpp
+  src/sso/signature.cpp)
+target_include_directories(solidvnc_sso PRIVATE ${PROJECT_SOURCE_DIR}/src/tls)
+target_link_libraries(solidvnc_sso PUBLIC solidvnc::base PRIVATE solidvnc::tls solidvnc_mbedtls)
+if(solidvnc_http STREQUAL "curl")
+  target_link_libraries(solidvnc_sso PRIVATE ${CMAKE_DL_LIBS})
+endif()
+
 solidvnc_library(tls
   src/tls/identity.cpp
   src/tls/platform.cpp

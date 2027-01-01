@@ -51,9 +51,9 @@ private:
         for (int left = reader.u8(); left > 0; --left) {
             const std::uint8_t number = reader.u8();
             std::size_t length = reader.u16();
-            TokenMethod method{static_cast<TokenType>(number), {}, {}, {}};
+            TokenMethod method{static_cast<TokenType>(number), {}, {}, {}, {}};
             if (method.type == TokenType::OpenIdConnect) {
-                for (std::string* value : {&method.issuer, &method.clientId, &method.scope}) {
+                for (std::string* value : {&method.issuer, &method.clientId, &method.scope, &method.clientSecret}) {
                     *value = readText(reader, kMaxCredential, "the sign-in method");
                     if (length < value->size() + 2) throw ProtocolError("A sign-in method is not correct.");
                     length -= value->size() + 2;
@@ -146,6 +146,7 @@ bool isCorrect(const TokenMethod& method) {
     // A viewer opens the address in a browser, thus it must be a web address.
     return method.issuer.starts_with("https://") && method.issuer.size() <= kMaxCredential &&
            method.clientId.size() <= kMaxCredential && method.scope.size() <= kMaxCredential &&
+           method.clientSecret.size() <= kMaxCredential &&
            std::ranges::all_of(method.issuer, [](char c) { return c > ' ' && c < 0x7F && c != '"' && c != '\\'; });
 }
 

@@ -23,7 +23,7 @@ using Bytes = std::vector<std::uint8_t>;
 using Answers = std::optional<std::vector<std::string>>;
 
 const TokenMethod kKerberos{TokenType::Kerberos, {}, {}, {}};
-const TokenMethod kWebSignIn{TokenType::OpenIdConnect, "https://id.example.com/realm", "solidvnc", "openid"};
+const TokenMethod kWebSignIn{TokenType::OpenIdConnect, "https://id.example.com/realm", "solidvnc", "openid", "not-secret"};
 
 /** A server whose decision is a function of the test. */
 class Server final : public rfb::ServerListener {

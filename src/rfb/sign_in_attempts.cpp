@@ -80,6 +80,7 @@ SolidAttempt::SolidAttempt(Connection& connection, const SecurityInfo& security,
             putText(values, method.issuer);
             putText(values, method.clientId);
             putText(values, method.scope);
+            putText(values, method.clientSecret);
         }
         offer.u8(static_cast<std::uint8_t>(method.type));
         offer.u16(static_cast<std::uint16_t>(values.data().size())).bytes(values.data());
