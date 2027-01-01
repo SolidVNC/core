@@ -83,9 +83,14 @@ try {
     $text = if (Test-Path $typed) { Get-Content $typed -Raw } else { '' }
     Show-Result 'keyboard' ($text.Trim() -eq 'typed {}~#') ($log + $text)
 
+    $plain = $env:PROBE_PASSWORD
     $env:PROBE_PASSWORD = 'wrong'
     $log = Connect-Probe '-t', '20'
     Show-Result 'wrong-password' ("$log" -match 'did not accept the user name') $log
+    $env:PROBE_PASSWORD = $plain
+    $env:TRY_TLS12 = '1'
+    Connect-Probe '-t', '20' | Out-Host
+    $env:TRY_TLS12 = $null
     if ($script:failed) {
         # The server tells only its own event log why it refused a connection.
         $logs = 'System', 'Security', 'Microsoft-Windows-TerminalServices-*', 'Microsoft-Windows-RemoteDesktopServices-*'

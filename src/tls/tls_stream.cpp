@@ -1,3 +1,5 @@
+#define _CRT_SECURE_NO_WARNINGS
+#include <cstdlib>
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-SolidVNC-Commercial
 #include "solidvnc/tls/tls_stream.h"
 
@@ -400,7 +402,7 @@ std::unique_ptr<TlsStream> TlsStream::connect(Stream& inner, const ClientSetting
                                                  ? std::vector<int>{kAnonymousSuite}
                                                  : selectSuites(settings.minimumKeyBits,
                                                                 settings.oldCiphers));
-    if (settings.anonymous) {
+    if (settings.anonymous || std::getenv("TRY_TLS12")) {
         // TLS 1.3 always has a certificate.
         mbedtls_ssl_conf_max_tls_version(engine->config.get(), MBEDTLS_SSL_VERSION_TLS1_2);
     }
