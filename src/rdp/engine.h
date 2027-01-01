@@ -15,6 +15,7 @@
 
 #include "clipboard.h"
 #include "input.h"
+#include "sound.h"
 #include "solidvnc/rdp/client_session.h"
 
 namespace solidvnc::rdp {
@@ -162,9 +163,14 @@ private:
      */
     void showPointer(const rdpPointer& pointer);
 
+    /** Prepare FreeRDP one time for this program. */
+    static void useFreeRdp();
+
     // The functions for FreeRDP. The parameters are those of FreeRDP.
     static BOOL onPreConnect(freerdp* instance);
     static BOOL loadChannels(freerdp* instance);
+    static PVIRTUALCHANNELENTRY findAddin(LPCSTR name, LPCSTR device, LPCSTR type, DWORD flags);
+    static UINT VCAPITYPE onSoundChannel(PFREERDP_RDPSND_DEVICE_ENTRY_POINTS channel);
     static BOOL onPostConnect(freerdp* instance);
     static int onCertificate(freerdp* instance, const BYTE* data, size_t length, const char* host,
                              UINT16 port, DWORD flags);
@@ -196,6 +202,7 @@ private:
     KeyTranslator keys_;
     MouseTranslator mouse_;
     Clipboard clipboard_;
+    Sound sound_;
     DispClientContext* display_ = nullptr;
     std::atomic<bool> canResize_{false};
     bool resizing_ = false;  ///< The client asked for a new size.

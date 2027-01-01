@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -12,6 +13,7 @@
 #include "solidvnc/base/framebuffer.h"
 #include "solidvnc/base/identity.h"
 #include "solidvnc/base/session_base.h"
+#include "solidvnc/base/sound.h"
 
 namespace solidvnc {
 
@@ -179,6 +181,17 @@ public:
 
     /** The remote computer made a sound signal. */
     virtual void onBell() {}
+
+    /**
+     * The remote computer plays sound. Put the samples in a buffer and return
+     * immediately, because the picture waits. The format can change at each call.
+     * @param format   The format.
+     * @param samples  The samples. They are not valid after the call.
+     */
+    virtual void onSound(const SoundFormat& format, std::span<const std::int16_t> samples) {
+        static_cast<void>(format);
+        static_cast<void>(samples);
+    }
 };
 
 /**

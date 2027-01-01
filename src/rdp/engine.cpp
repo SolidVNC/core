@@ -5,6 +5,7 @@
 #include <freerdp/channels/cliprdr.h>
 #include <freerdp/channels/disp.h>
 #include <freerdp/channels/rdpgfx.h>
+#include <freerdp/channels/rdpsnd.h>
 #include <freerdp/client.h>
 #include <freerdp/client/channels.h>
 #include <freerdp/client/rdpgfx.h>
@@ -20,6 +21,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 #include <new>
 #include <utility>
 
@@ -44,19 +46,6 @@ constexpr Size kMaxDesktop{8192, 8192};
 constexpr char kCiphers256[] = "ECDHE+AESGCM+AES256:ECDHE+CHACHA20:ECDHE+AES256:AES256";
 constexpr UINT16 kTls12 = 0x0303;
 
-/** Prepare FreeRDP one time for this program. */
-void useFreeRdp() {
-    static const bool ready = [] {
-        WSADATA data;
-        if (WSAStartup(MAKEWORD(2, 2), &data) != 0) return false;
-        // The library writes much text to the console. A developer can get it with WLOG_LEVEL.
-        if (std::getenv("WLOG_LEVEL") == nullptr) WLog_SetLogLevel(WLog_GetRoot(), WLOG_OFF);
-        return freerdp_register_addin_provider(freerdp_channels_load_static_addin_entry, 0) ==
-               CHANNEL_RC_OK;
-    }();
-    if (!ready) throw Error(EndReason::InternalError, "Cannot start the RDP library.");
-}
-
 /**
  * Stop if a function of FreeRDP failed.
  * @param result  The result of the function.
@@ -76,6 +65,17 @@ std::pair<std::string, std::string> splitUserName(const std::string& name) {
 
 // --- Life ---
 
+void ClientSession::Engine::useFreeRdp() {
+    static const bool ready = [] {
+        WSADATA data;
+        if (WSAStartup(MAKEWORD(2, 2), &data) != 0) return false;
+        // The library writes much text to the console. A developer can get it with WLOG_LEVEL.
+        if (std::getenv("WLOG_LEVEL") == nullptr) WLog_SetLogLevel(WLog_GetRoot(), WLOG_OFF);
+        return freerdp_register_addin_provider(findAddin, 0) == CHANNEL_RC_OK;
+    }();
+    if (!ready) throw Error(EndReason::InternalError, "Cannot start the RDP library.");
+}
+
 void ClientSession::Engine::Release::operator()(freerdp* instance) const noexcept {
     if (instance->context != nullptr) freerdp_context_free(instance);
     freerdp_free(instance);
@@ -88,7 +88,10 @@ ClientSession::Engine::Engine(ClientSession& session, const Endpoint& server,
       wake_(nullptr),
       clipboard_([this](const std::string& text) {
           guard([&] { session_.listener().onClipboard(text); });
-      }, options.maxClipboard) {
+      }, options.maxClipboard),
+      sound_([this](const SoundFormat& format, std::span<const std::int16_t> samples) {
+          guard([&] { session_.listener().onSound(format, samples); });
+      }) {
     useFreeRdp();
     instance_.reset(freerdp_new());
     if (!instance_) throw std::bad_alloc();
@@ -260,12 +263,36 @@ BOOL ClientSession::Engine::onPreConnect(freerdp* instance) {
 }
 
 BOOL ClientSession::Engine::loadChannels(freerdp* instance) {
+    rdpSettings* const settings = instance->context->settings;
+    if (of(instance->context).options_.sound) {
+        // New servers use the dynamic channel, and the others use the static one.
+        const std::string device = std::string("sys:") + Sound::kDevice;
+        const char* const arguments[] = {RDPSND_CHANNEL_NAME, device.c_str()};
+        if (!freerdp_client_add_static_channel(settings, std::size(arguments), arguments) ||
+            !freerdp_client_add_dynamic_channel(settings, std::size(arguments), arguments)) {
+            return FALSE;
+        }
+    }
     // FreeRDP adds the channels for local disks and for sound if these
     // settings are on at this time. The server would then send its sound.
-    rdpSettings* const settings = instance->context->settings;
     return freerdp_client_load_channels(instance) &&
            freerdp_settings_set_bool(settings, FreeRDP_NetworkAutoDetect, TRUE) &&
            freerdp_settings_set_bool(settings, FreeRDP_SupportHeartbeatPdu, TRUE);
+}
+
+PVIRTUALCHANNELENTRY ClientSession::Engine::findAddin(LPCSTR name, LPCSTR device, LPCSTR type,
+                                                      DWORD flags) {
+    if (name != nullptr && device != nullptr && std::strcmp(name, RDPSND_CHANNEL_NAME) == 0 &&
+        std::strcmp(device, Sound::kDevice) == 0) {
+        // FreeRDP changes the pointer back to the correct type.
+        return reinterpret_cast<PVIRTUALCHANNELENTRY>(
+            reinterpret_cast<void (*)()>(onSoundChannel));
+    }
+    return freerdp_channels_load_static_addin_entry(name, device, type, flags);
+}
+
+UINT VCAPITYPE ClientSession::Engine::onSoundChannel(PFREERDP_RDPSND_DEVICE_ENTRY_POINTS channel) {
+    return of(freerdp_rdpsnd_get_context(channel->rdpsnd)).sound_.attach(*channel);
 }
 
 int ClientSession::Engine::onCertificate(freerdp* instance, const BYTE* data, size_t length,
