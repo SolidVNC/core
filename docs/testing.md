@@ -3,7 +3,7 @@
 ## Unit tests
 
 There is one test program for each library: `test_base`, `test_tls`,
-`test_rfb`, `test_rdp`, `test_rdp_native`, `test_record`, `test_print`,
+`test_rfb`, `test_rdp`, `test_rdp_native`, `test_record`, `test_print`, `test_policy`,
 `test_files`, `test_p2p` and `test_ica`.
 Refer to [Build](building.md).
 
@@ -243,6 +243,7 @@ libraries that use them:
 | `rdp`, or its tests | Tests of the two RDP libraries on Linux, macOS, Windows and DOS, FreeRDP, xrdp and Windows Server, fuzz test |
 | `ica`, or its tests | Tests of `ica` on Linux, fuzz test |
 | `record`, or its tests | Tests of `record` on Linux, fuzz test |
+| `policy`, or its tests | Tests of `policy` on Linux, macOS, Windows and DOS |
 | `print`, or its tests | Tests of `print` on Linux, fuzz test |
 | `sso`, or its tests | Tests of `sso` on Linux, with a real Kerberos server, fuzz test |
 | `files`, or its tests | Tests of `files` on Linux |
