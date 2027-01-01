@@ -29,6 +29,7 @@ jobs:
     outputs:
       tests: ${{ steps.find.outputs.tests }}
       rfb: ${{ steps.find.outputs.rfb }}
+      fuzz: ${{ steps.find.outputs.fuzz }}
       all: ${{ steps.find.outputs.all }}
     steps:
       - uses: actions/checkout@v7
@@ -50,15 +51,18 @@ jobs:
             elif grep -qE '^(src|include/solidvnc|tests)/tls/' <<<"$files"; then
               # The encryption uses functions of the operating system.
               tests='tls|rfb' rfb=true all=true
-            elif grep -qE '^((src|include/solidvnc|tests)/rfb/|tests/data/|tests/interop/[^i]|tools/(vnc|CMakeLists)|fuzz/|bench/)' <<<"$files"; then
+            elif grep -qE '^((src|include/solidvnc|tests)/rfb/|tests/data/|tests/interop/[^i]|tools/(vnc|probe|CMakeLists)|(fuzz|bench)/)' <<<"$files"; then
               tests='rfb' rfb=true
             fi
             if [ $all = false ] &&
-              grep -qE '^((src|include/solidvnc|tests)/ica/|tests/interop/ica|tools/(icaprobe|CMakeLists))' <<<"$files"; then
+              grep -qE '^((src|include/solidvnc|tests)/ica/|tests/interop/ica|tools/(ica|)probe|tools/CMakeLists|fuzz/(CMake|make|viewer|fuzz_ica)|bench/(CMake|loads|bench_ica))' <<<"$files"; then
               tests="${tests:+$tests|}ica"
             fi
           fi
-          { echo "tests=$tests"; echo "rfb=$rfb"; echo "all=$all"; } | tee -a "$GITHUB_OUTPUT"
+          fuzz=
+          [ $rfb = false ] || fuzz='fuzz_session fuzz_server'
+          [[ $tests != *ica* ]] || fuzz="$fuzz fuzz_ica"
+          { echo "tests=$tests"; echo "rfb=$rfb"; echo "fuzz=$fuzz"; echo "all=$all"; } | tee -a "$GITHUB_OUTPUT"
 
   linux:
     needs: changes
@@ -85,7 +89,10 @@ jobs:
         run: |
           cmake -B build -G Ninja -DSOLIDVNC_WERROR=ON ${{ matrix.options }}
           targets=$(sed 's/[^|]*/test_&/g; s/|/ /g' <<<"$TESTS")
-          [ "${{ matrix.name }}" != gcc ] || targets="$targets bench_decoders bench_encoders bench_tls"
+          if [ "${{ matrix.name }}" = gcc ]; then
+            [[ $TESTS != *rfb* ]] || targets="$targets bench_decoders bench_encoders bench_tls"
+            [[ $TESTS != *ica* ]] || targets="$targets bench_ica"
+          fi
           cmake --build build --target $targets
       - name: Test
         run: ctest --test-dir build --output-on-failure -R "^($TESTS)\$"
@@ -118,9 +125,10 @@ jobs:
 
   fuzz:
     needs: changes
-    if: needs.changes.outputs.rfb == 'true'
+    if: needs.changes.outputs.fuzz != ''
     runs-on: ubuntu-24.04
     env:
+      FUZZ: ${{ needs.changes.outputs.fuzz }}
       CC: clang
       CXX: clang++
     steps:
@@ -132,21 +140,24 @@ jobs:
         run: |
           cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSOLIDVNC_FUZZ=ON \
             -DSOLIDVNC_SANITIZE=address,undefined -DSOLIDVNC_TESTS=OFF -DSOLIDVNC_TOOLS=OFF
-          cmake --build build
+          cmake --build build --target make_corpus $FUZZ
       # The inputs that the fuzzer found help the next run.
       - uses: actions/cache@v6
         with:
           path: corpus
-          key: corpora-${{ github.sha }}
-          restore-keys: corpora-
+          key: corpus-${{ github.sha }}
+          restore-keys: corpus-
       - name: Fuzz
         run: |
           build/fuzz/make_corpus corpus
-          cp fuzz/seeds/* corpus/client
+          cp fuzz/seeds/* corpus/fuzz_session
           options="-max_total_time=${{ github.event_name == 'push' && 300 || 60 }} -max_len=65536 -timeout=10"
-          build/fuzz/fuzz_session $options corpus/client &
-          build/fuzz/fuzz_server $options corpus/server || status=$?
-          wait $!
+          jobs=()
+          for name in $FUZZ; do
+            build/fuzz/$name $options corpus/$name &
+            jobs+=($!)
+          done
+          for job in "${jobs[@]}"; do wait "$job" || status=$?; done
           exit ${status:-0}
       - uses: actions/upload-artifact@v7
         if: failure()

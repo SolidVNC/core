@@ -1,16 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-SolidVNC-Commercial
 //
-// Examines Citrix servers, and records a session of a different client, so
-// that we can learn the ICA protocol. Refer to docs/ica.md.
+// Examines Citrix servers, opens a test session, and records the session of
+// a different client. Refer to docs/ica.md.
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
+#include <fstream>
 #include <future>
+#include <iterator>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <string>
+#include <utility>
 
+#include "probe.h"
 #include "solidvnc/base/endpoint.h"
 #include "solidvnc/base/error.h"
 #include "solidvnc/base/files.h"
@@ -19,6 +25,7 @@
 #include "solidvnc/base/tcp_listener.h"
 #include "solidvnc/base/tcp_stream.h"
 #include "solidvnc/ica/browser.h"
+#include "solidvnc/ica/client_session.h"
 #include "solidvnc/ica/framing.h"
 
 using namespace solidvnc;
@@ -27,15 +34,24 @@ namespace {
 
 /** Tell the user how to use the program, then stop. */
 [[noreturn]] void usage() {
-    std::fputs(
+    std::fprintf(
+        stderr,
         "usage: icaprobe detect HOST[::PORT]      tell if the server speaks ICA\n"
         "       icaprobe servers HOST[::PORT]     list the servers of an old Citrix farm\n"
         "       icaprobe apps HOST[::PORT]        list the published applications\n"
         "       icaprobe record FILE HOST[::PORT] [LOCAL-PORT]\n"
         "           Record one session. Connect the other client to this computer,\n"
         "           at LOCAL-PORT (default 1494).\n"
-        "A recording contains the password and the screen. Use a test account.\n",
-        stderr);
+        "       icaprobe open [options] HOST[::PORT]\n"
+        "           Open a session, send the input, and write the picture.\n"
+        "       icaprobe replay FILE [PICTURE]\n"
+        "           Show the picture of a recording in a PPM file.\n"
+        "A recording contains the password and the screen. Use a test account.\n"
+        "\nThe options of \"open\":\n"
+        "  -n COLORS the number of colors, 16 or 256 (default 256)\n"
+        "  -r FILE   write a recording of the session\n"
+        "%s",
+        kProbeHelp);
     std::exit(2);
 }
 
@@ -99,6 +115,70 @@ int record(const std::string& file, const Endpoint& server, std::uint16_t port) 
     return 0;
 }
 
+/**
+ * Open a session, and write its picture.
+ * @param count   The number of arguments, with the command.
+ * @param values  The arguments. The first one is the command.
+ * @return The exit code.
+ */
+int open(int count, char** values) {
+    ProbeOptions options;
+    ica::ClientOptions client;
+    std::string recordingPath;
+    const bool correct =
+        readArguments(count, values, options, [&](char letter, const std::string& value) {
+            if (letter == 'n') client.colors = std::atoi(value.c_str());
+            if (letter == 'r') recordingPath = value;
+            return letter == 'n' || letter == 'r';
+        });
+    if (!correct) usage();
+    // The client selects the size when it connects.
+    if (options.size.area() != 0) client.screen = std::exchange(options.size, {});
+    std::ofstream recording;
+    std::unique_ptr<Stream> stream = TcpStream::connect(parseEndpoint(options.address, ica::kPort));
+    if (!recordingPath.empty()) {
+        recording.open(recordingPath, std::ios::binary);
+        stream = std::make_unique<RecordingStream>(std::move(stream), recording);
+    }
+    Probe events;
+    ica::ClientSession session(std::move(stream), events, client);
+    return operate("icaprobe", session, events, options);
+}
+
+/**
+ * Find the key of the Basic encryption in a recording.
+ * @param client  The data of the client.
+ */
+std::optional<std::uint8_t> findKey(const std::vector<std::uint8_t>& client) {
+    // A buffer of three bytes: the type, a zero and the key.
+    constexpr std::uint8_t kStart[] = {3, 0, 4, 0};
+    const auto found =
+        std::search(client.begin(), client.end(), std::begin(kStart), std::end(kStart));
+    if (client.end() - found <= std::ssize(kStart)) return std::nullopt;
+    return found[std::ssize(kStart)];
+}
+
+/**
+ * Decode a recording.
+ * @param file     The recording.
+ * @param picture  The file for the last picture, or an empty text.
+ * @return The exit code.
+ */
+int replay(const std::string& file, const std::string& picture) {
+    const std::optional<std::string> data = readFile(file);
+    if (!data) throw std::runtime_error("Cannot read the recording.");
+    std::istringstream input(*data);
+    auto stream = std::make_unique<ReplayStream>(input);
+    ica::ClientOptions options;
+    options.basicKey = findKey(stream->expected());
+    Probe events;
+    ica::ClientSession session(std::move(stream), events, options);
+    const SessionResult result = session.run();
+    std::printf("updates: %d\nend: %s\n", events.updates(), result.message.c_str());
+    if (events.updates() > 0 && !picture.empty()) writePicture(events.picture(), picture);
+    return result.reason == EndReason::ServerClosed ? 0 : 1;
+}
+
 }  // namespace
 
 /**
@@ -114,6 +194,10 @@ int main(int count, char** values) {
             if (port < 0 || port > 65535) usage();
             return record(values[2], parseEndpoint(values[3], ica::kPort),
                           static_cast<std::uint16_t>(port));
+        }
+        if (command == "open") return open(count - 1, values + 1);
+        if (command == "replay" && (count == 3 || count == 4)) {
+            return replay(values[2], count == 4 ? values[3] : "");
         }
         if (count != 3) usage();
         if (command == "detect") return detect(parseEndpoint(values[2], ica::kPort));

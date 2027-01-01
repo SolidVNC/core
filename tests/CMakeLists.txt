@@ -19,8 +19,10 @@ solidvnc_test(base base/test_base.cpp base/test_files.cpp base/test_relay.cpp
 solidvnc_test(rfb rfb/test_decoders.cpp rfb/test_encoders.cpp rfb/test_handshake.cpp
   rfb/test_messages.cpp rfb/test_recordings.cpp rfb/test_server.cpp)
 
-solidvnc_test(ica ica/test_browser.cpp ica/test_framing.cpp)
-target_link_libraries(test_ica PRIVATE solidvnc::ica)
+solidvnc_test(ica ica/test_browser.cpp ica/test_formats.cpp ica/test_framing.cpp
+  ica/test_input.cpp
+  ica/test_layers.cpp ica/test_session.cpp ica/test_thinwire.cpp)
+target_link_libraries(test_ica PRIVATE solidvnc_ica_test_support)
 
 solidvnc_test(tls tls/test_tls.cpp)
 target_include_directories(test_tls PRIVATE ${PROJECT_SOURCE_DIR}/src/tls)

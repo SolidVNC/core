@@ -104,7 +104,8 @@ def check_record():
         assert os.stat(file).st_mode & 0o077 == 0
 
 
-HELLO = (request(0x30, 30), [answer([], 1)])
+# WinFrame 1.6 sends this short answer if it has no names.
+HELLO = (request(0x30, 30), [bytes([36]) + bytes(29) + b"\1" + bytes(5)])
 check_list("servers", [HELLO, (request(0x32, 42, b28=0x01, b30=0x02),
                                [answer([b"CITRIX1"], 0), answer([b"CITRIX\x1b2"], 1)])],
            ["CITRIX1", "CITRIX?2"])

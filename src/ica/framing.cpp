@@ -10,9 +10,6 @@
 namespace solidvnc::ica {
 namespace {
 
-/** An ICA server sends these bytes again and again until the client answers. */
-constexpr std::array<std::uint8_t, 6> kGreeting{0x7F, 0x7F, 'I', 'C', 'A', 0};
-
 /** The position of the priority in the 16 bits of a header. */
 constexpr int kPriorityShift = 14;
 

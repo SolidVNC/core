@@ -15,6 +15,7 @@ namespace solidvnc::ica {
 namespace {
 
 constexpr std::size_t kLastPosition = 30;   ///< The position of the "last packet" byte.
+constexpr std::size_t kMinLength = 36;      ///< The length of an answer without names.
 constexpr std::size_t kNamesPosition = 40;  ///< The position of the first name.
 constexpr int kMaxPackets = 256;            ///< A limit, because a server can be hostile.
 
@@ -50,13 +51,14 @@ std::vector<std::uint8_t> makeListRequest(BrowserList list) {
 
 BrowserAnswer parseBrowserAnswer(std::span<const std::uint8_t> packet) {
     const std::size_t length = packet.size() < 2 ? 0 : packet[0] | packet[1] << 8;
-    if (length < kNamesPosition || length > packet.size()) {
+    if (length < kMinLength || length > packet.size()) {
         throw ProtocolError("The Citrix server sent a list that is not correct.");
     }
     BrowserAnswer answer;
     answer.last = packet[kLastPosition] == 1;
     const auto end = packet.begin() + static_cast<std::ptrdiff_t>(length);
-    for (auto start = packet.begin() + kNamesPosition; start < end;) {
+    const auto names = static_cast<std::ptrdiff_t>(std::min(length, kNamesPosition));
+    for (auto start = packet.begin() + names; start < end;) {
         const auto zero = std::find(start, end, std::uint8_t{0});
         // The character set is not known. Latin-1 is correct for English names.
         if (zero != start) answer.names.push_back(latin1ToUtf8(std::string(start, zero)));

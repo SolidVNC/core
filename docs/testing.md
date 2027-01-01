@@ -10,6 +10,9 @@ Refer to [Build](building.md).
 encode synthetic screens, decode them, and compare the pictures. The server
 tests connect the server to our client in memory.
 
+`tests/support/ica_server.h` makes the data of a Citrix server, with the
+encryption, the compression and all of the drawing commands.
+
 ## Tests with real servers
 
 `tests/interop/run.sh` starts TigerVNC and x11vnc on your computer. It
@@ -35,8 +38,8 @@ tests/interop/server.sh build/tools/vncdemo
 ```
 
 `tests/interop/ica.py` examines `icaprobe` with a synthetic server. It needs
-only Python. There is no test with a real Citrix server. Refer to
-[ICA](ica.md).
+only Python. We examined the session with a real WinFrame 1.6 server by hand,
+because CI cannot have one. Refer to [ICA](ica.md).
 
 ```sh
 tests/interop/ica.py build/tools/icaprobe
@@ -48,7 +51,7 @@ tests/interop/ica.py build/tools/icaprobe
 stops. Start it without options to see its options. Example:
 
 ```sh
-VNC_PASSWORD=secret build/tools/vncprobe -o screen.ppm example-pc:1
+PROBE_PASSWORD=secret build/tools/vncprobe -o screen.ppm example-pc:1
 ```
 
 **vncprobe accepts all certificates.** Do not use it on a network that you do
@@ -91,8 +94,9 @@ session with private data.
 
 ## Fuzz tests
 
-`fuzz_session` sends random server data to the client. `fuzz_server` sends
-random client data to the server. They need clang.
+`fuzz_session` sends random server data to the VNC client, and `fuzz_ica` does
+the same for the Citrix client. `fuzz_server` sends random client data to the
+VNC server. They need clang.
 
 ```sh
 cmake -B build-fuzz -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER=clang \
@@ -100,9 +104,10 @@ cmake -B build-fuzz -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER=cla
   -DSOLIDVNC_SANITIZE=address,undefined -DSOLIDVNC_TESTS=OFF
 cmake --build build-fuzz
 build-fuzz/fuzz/make_corpus corpus
-cp fuzz/seeds/* corpus/client
-build-fuzz/fuzz/fuzz_session -max_total_time=60 corpus/client
-build-fuzz/fuzz/fuzz_server -max_total_time=60 corpus/server
+cp fuzz/seeds/* corpus/fuzz_session
+build-fuzz/fuzz/fuzz_session -max_total_time=60 corpus/fuzz_session
+build-fuzz/fuzz/fuzz_server -max_total_time=60 corpus/fuzz_server
+build-fuzz/fuzz/fuzz_ica -max_total_time=60 corpus/fuzz_ica
 ```
 
 `fuzz/seeds` has the first part of three encrypted sessions with TigerVNC.
@@ -117,7 +122,7 @@ libraries that use them:
 | Change | Jobs |
 | --- | --- |
 | `rfb`, or its tests | Tests of `rfb` on Linux, TigerVNC and x11vnc, fuzz tests |
-| `ica`, or its tests | Tests of `ica` on Linux |
+| `ica`, or its tests | Tests of `ica` on Linux, fuzz test |
 | `tls`, or its tests | Tests of `tls` and `rfb` on all systems, TigerVNC and x11vnc, fuzz tests |
 | `base`, or the build files | All tests on all systems |
 | Documentation | None |

@@ -10,6 +10,9 @@ namespace solidvnc::ica {
 
 constexpr std::uint16_t kPort = 1494;
 
+/** An ICA server sends these bytes again and again until the client sends them too. */
+constexpr std::array<std::uint8_t, 6> kGreeting{0x7F, 0x7F, 'I', 'C', 'A', 0};
+
 /** The maximum length of one buffer that a server or a client sends. */
 constexpr std::uint16_t kMaxBuffer = 1460;
 

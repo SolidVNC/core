@@ -12,7 +12,8 @@
 set -euo pipefail
 demo=$(realpath "${1:?usage: server.sh VNCDEMO}")
 source "$(dirname "$0")/common.sh"
-export VNC_USER=sam VNC_USERNAME=sam VNC_PASSWORD=test1234
+export VNC_USER=sam VNC_USERNAME=sam VNC_PASSWORD=test1234  # vncdemo and TigerVNC
+export PROBE_USER=sam PROBE_PASSWORD=test1234                # vncprobe
 
 convert -size 640x480 plasma:navy-orange -seed 7 \
   -fill white -draw "rectangle 40,40 300,200" -fill black -pointsize 18 \

@@ -40,12 +40,21 @@ TEST_CASE("parseBrowserAnswer accepts an empty list and a name without an end") 
           std::vector<std::string>{"A", "B"});
 }
 
+TEST_CASE("parseBrowserAnswer accepts the short answer of WinFrame 1.6") {
+    std::vector<std::uint8_t> packet(36);
+    packet[0] = 36;
+    packet[30] = 1;
+    const BrowserAnswer answer = parseBrowserAnswer(packet);
+    CHECK(answer.names.empty());
+    CHECK(answer.last);
+}
+
 TEST_CASE("parseBrowserAnswer refuses each length that is not correct") {
     const std::vector<std::uint8_t> packet = makeAnswer("Notepad\0"sv, true);
     for (std::size_t size = 0; size < packet.size(); ++size) {
         CHECK_THROWS_AS(parseBrowserAnswer(std::span(packet).first(size)), ProtocolError);
     }
     std::vector<std::uint8_t> shorter = packet;
-    shorter[0] = 39;
+    shorter[0] = 35;
     CHECK_THROWS_AS(parseBrowserAnswer(shorter), ProtocolError);
 }
