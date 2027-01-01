@@ -43,7 +43,7 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          rfb=false rdp=false ica=false files=false tls=false all=false freerdp=false
+          rfb=false rdp=false ica=false record=false files=false tls=false all=false freerdp=false
           if [ -z "$BASE" ]; then
             all=true freerdp=true
           else
@@ -67,17 +67,22 @@ jobs:
               ica=true
             fi
             if changed '^((src|include/solidvnc|tests)/files/|bench/(CMake|loads|bench_files))'; then files=true; fi
+            if changed '^((src|include/solidvnc|tests)/record/|fuzz/(CMake|make|fuzz_record)|bench/(CMake|loads|bench_record))'; then
+              record=true
+            fi
           fi
           tests=
           if $all; then tests='base|' ica=true files=true; fi
           if $all || $tls; then tests+='tls|' rfb=true rdp=true all=true; fi
-          if $rfb; then tests+='rfb|'; fi
+          if $rfb; then tests+='rfb|' record=true; fi
+          if $record; then tests+='record|'; fi
           if $files || $rfb; then tests+='files|'; fi
           if $rdp; then tests+='rdp|'; fi
           if $ica; then tests+='ica|'; fi
           fuzz=
           if $rfb; then fuzz='fuzz_session fuzz_server fuzz_peer'; fi
           if $ica; then fuzz+=' fuzz_ica'; fi
+          if $record; then fuzz+=' fuzz_record'; fi
 
           # The systems that the change has an effect on. Only these have FreeRDP.
           retro='{"target":"winxp","sysroot":"win2k-xp","os":"windows-latest","rdp":true},
@@ -131,6 +136,7 @@ jobs:
             [[ $TESTS != *rfb* ]] || targets="$targets bench_decoders bench_encoders bench_tls"
             [[ $TESTS != *ica* ]] || targets="$targets bench_ica"
             [[ $TESTS != *files* ]] || targets="$targets bench_files"
+            [[ $TESTS != *record* ]] || targets="$targets bench_record"
           fi
           cmake --build build --target $targets
       - name: Test
@@ -279,7 +285,7 @@ jobs:
         if: matrix.target == 'win95'
         run: |
           tool=$(find ~/.local/opt/clang-retro -name check-imports.py | head -n 1)
-          python3 "$tool" build/tests/test_base.exe build/tests/test_tls.exe build/tests/test_rfb.exe build/tests/test_ica.exe build/tests/test_files.exe build/tools/vncprobe.exe build/tools/vncdemo.exe build/tools/icaprobe.exe
+          python3 "$tool" build/tests/test_base.exe build/tests/test_tls.exe build/tests/test_rfb.exe build/tests/test_record.exe build/tests/test_ica.exe build/tests/test_files.exe build/tools/vncprobe.exe build/tools/vncdemo.exe build/tools/icaprobe.exe
       - name: Examine the imports for Windows XP
         if: matrix.target == 'winxp'
         run: |

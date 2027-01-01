@@ -21,7 +21,8 @@ namespace solidvnc::rfb {
 
 /** The features that use the channel. */
 inline constexpr Feature kPeerFeatures =
-    Feature::Chat | Feature::FilesToServer | Feature::FilesToClient | Feature::Sound;
+    Feature::Chat | Feature::FilesToServer | Feature::FilesToClient | Feature::Sound |
+    Feature::Recording;
 
 /**
  * One side of the channel between two SolidVNC computers. The two sides use
@@ -47,14 +48,8 @@ public:
         : side_(side), listener_(listener), send_(std::move(send)), files_(side, *this, listener),
           permitted_(permitted & kPeerFeatures), sound_(bitRate) {}
 
-    /** Tell if this side permits a feature, thus if the channel is useful. */
-    bool useful() const;
-
     /** Tell the other side which features this side permits. Later calls do nothing. */
     void start();
-
-    /** Tell if the two sides opened the channel. */
-    bool started() const;
 
     /**
      * Change the features that this side permits.
@@ -78,6 +73,12 @@ public:
      * @return False if the text is empty or too long, or if chat is not in use.
      */
     bool sendChat(std::string_view text, std::string_view sender);
+
+    /**
+     * Tell the other side about a recording.
+     * @param on  True if this side records.
+     */
+    RecordingNotice announceRecording(bool on);
 
     /**
      * Send sound from the server to the client.
@@ -148,11 +149,20 @@ private:
     /** Add the Features message to the list. The caller has the lock. */
     void putFeatures();
 
+    /** Add the Recording message to the list. The caller has the lock. */
+    void putRecording();
+
     /**
      * Use a Features message.
      * @param data  The data after the type.
      */
     void readFeatures(std::span<const std::uint8_t> data);
+
+    /**
+     * Use a Recording message.
+     * @param data  The data after the type.
+     */
+    void readRecording(std::span<const std::uint8_t> data);
 
     /**
      * Use a chat message.
@@ -168,11 +178,13 @@ private:
     mutable std::mutex mutex_;  ///< Protects the values below.
     Feature permitted_;
     Feature other_ = Feature::None;  ///< The features that the other side permits.
-    bool started_ = false;
+    bool started_ = false;    ///< The other side has the channel.
+    bool recording_ = false;  ///< This side records.
     std::deque<ByteWriter> output_;
     SoundSender sound_;
     std::deque<FilePart> parts_;
-    SoundReader soundReader_;  ///< For the thread of the session only.
+    SoundReader soundReader_;      ///< For the thread of the session only.
+    bool otherRecording_ = false;  ///< For the thread of the session only.
 };
 
 }  // namespace solidvnc::rfb

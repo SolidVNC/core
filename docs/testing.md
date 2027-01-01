@@ -3,12 +3,13 @@
 ## Unit tests
 
 There is one test program for each library: `test_base`, `test_tls`,
-`test_rfb`, `test_rdp` and `test_ica`.
+`test_rfb`, `test_rdp`, `test_record`, `test_files` and `test_ica`.
 Refer to [Build](building.md).
 
 `tests/support` has a simple encoder for each encoding. The decoder tests
 encode synthetic screens, decode them, and compare the pictures. The server
-tests connect the server to our client in memory.
+tests connect the server to our client in memory. `tests/support/file_link.h`
+does the same for two sides that send files.
 
 `tests/support/ica_server.h` makes the data of a Citrix server, with the
 encryption, the compression and all of the older drawing commands.
@@ -22,7 +23,7 @@ window. The tests of `rfb` read the recordings from `DATA`. Refer to
 
 ```sh
 sudo apt-get install dosbox-x
-tests/dos/run.sh build-dos/tests/test_base.exe build-dos/tests/test_tls.exe
+tests/dos/run.sh build-dos/tests/test_base.exe build-dos/tests/test_tls.exe build-dos/tests/test_files.exe
 DATA=tests/data tests/dos/run.sh build-dos/tests/test_rfb.exe
 ```
 
@@ -133,7 +134,8 @@ session with private data.
 `fuzz_session` sends random server data to the VNC client, and `fuzz_ica` does
 the same for the Citrix client. `fuzz_server` sends random client data to the
 VNC server, and `fuzz_peer` sends random messages to the
-[channel](peer-channel.md) between two SolidVNC computers. They need clang.
+[channel](peer-channel.md) between two SolidVNC computers.
+`fuzz_record` opens random session recordings. They need clang.
 
 ```sh
 cmake -B build-fuzz -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER=clang \
@@ -146,6 +148,7 @@ build-fuzz/fuzz/fuzz_session -max_total_time=60 corpus/fuzz_session
 build-fuzz/fuzz/fuzz_server -max_total_time=60 corpus/fuzz_server
 build-fuzz/fuzz/fuzz_peer -max_total_time=60 corpus/fuzz_peer
 build-fuzz/fuzz/fuzz_ica -max_total_time=60 corpus/fuzz_ica
+build-fuzz/fuzz/fuzz_record -max_total_time=60 corpus/fuzz_record
 ```
 
 `fuzz/seeds` has the first part of three encrypted sessions with TigerVNC.
@@ -159,9 +162,11 @@ libraries that use them:
 
 | Change | Jobs |
 | --- | --- |
-| `rfb`, or its tests | Tests of `rfb` on Linux, TigerVNC and x11vnc, fuzz tests |
+| `rfb`, or its tests | Tests of `rfb`, `record` and `files` on Linux, TigerVNC and x11vnc, fuzz tests |
 | `rdp`, or its tests | Tests of `rdp` on Linux, macOS and Windows, FreeRDP and xrdp |
 | `ica`, or its tests | Tests of `ica` on Linux, fuzz test |
+| `record`, or its tests | Tests of `record` on Linux, fuzz test |
+| `files`, or its tests | Tests of `files` on Linux |
 | `tls`, or its tests | Tests of `tls`, `rfb` and `rdp` on all systems, the real servers, fuzz tests |
 | `base`, or the build files | All tests on all systems |
 | `third_party/freerdp` | The jobs for `rdp`, and FreeRDP for the Linux and macOS packages |

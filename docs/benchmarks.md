@@ -198,13 +198,34 @@ A 100 MHz Pentium can do 100 million simple instructions each second, or
 fewer. Thus we expect 1 second or more for the start of a connection, and
 1 to 3 MB each second with ChaCha20. A 486 is some times slower.
 
+## File transfers
+
+These are the values of `bench_files` on a virtual machine with a 2.3 GHz Xeon
+processor and GCC 13. A client sends files to a server on the same computer,
+with the encryption and with the disk.
+
+| Load | Time | Speed |
+| --- | --- | --- |
+| 1 file of 500 MB | 3.1 s | 160 MB/s |
+| 4 files of 100 MB | 2.2 s | 180 MB/s |
+| 900 files of 4 KB | 0.2 s | 18 MB/s |
+
+One computer did the work of the two sides here. A network with 1 Gbit/s is
+slower than this.
+
+`FileExchange` reads the files in parts of 64 KB. We measured the file of 500
+MB with other sizes: 121 MB/s with 16 KB, 146 MB/s with 32 KB, 171 MB/s with
+128 KB and 176 MB/s with 256 KB. A larger part uses more memory and makes the
+other side wait longer for its confirmation, thus the gain is not sufficient.
+
 ## Do the benchmarks again
 
 ```sh
 cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSOLIDVNC_BENCH=ON
-cmake --build build --target bench_decoders bench_encoders bench_ica bench_tls
+cmake --build build --target bench_decoders bench_encoders bench_files bench_ica bench_tls
 build/bench/bench_decoders
 build/bench/bench_encoders
+build/bench/bench_files
 build/bench/bench_ica
 build/bench/bench_tls
 ```

@@ -71,6 +71,18 @@ short is an error, and the connection stops.
 | 2 | Files from the server to the client | `FilesToClient` |
 | 3 | Sound from the server to the client | `Sound` |
 | 4 | Printing at the client | |
+| 5 | The client can record the session | `Recording` |
+
+| Size | Recording message |
+| --- | --- |
+| 1 byte | 2 |
+| 1 byte | 1 if this side records the session now, 0 if not |
+
+A side sends the Recording message when its recording starts or ends, and after
+its Features message if it records then. Refer to
+[session recordings](session-recordings.md#tell-the-people). A client always
+offers the channel on an encrypted connection, also if it has none of the
+functions. Thus a server can always tell it about a recording.
 
 The permissions for the screen, the keyboard, the mouse and the clipboard are
 not here, because they also apply to other VNC programs. The server program
@@ -140,8 +152,9 @@ the server uses even numbers, and no side uses a number again.
 
 ### Files in the program
 
-The core does not use the disk for a transfer. `PeerFiles` has the functions,
-and `PeerListener` has the events. The client gets `PeerFiles` from
+The `rfb` library does not use the disk. `PeerFiles` has the functions, and
+`PeerListener` has the events. Most programs do not use them directly, but use
+[`FileExchange`](#files-on-the-disk). The client gets `PeerFiles` from
 `Session::files()`, and the server gets it from `ServerSession::files()`. The
 two sides have the same functions.
 
@@ -162,6 +175,37 @@ two sides have the same functions.
   path is not a link to a different location.
 - The session keeps up to 1 MB for each transfer that it sends, also if the
   other side gives a larger limit.
+
+### Files on the disk
+
+The library `solidvnc::files` does all of the steps in the table above.
+
+| Class | Function |
+| --- | --- |
+| `FileExchange` | Has the list of the transfers of all connections, and operates them in its own thread |
+| `FileExchangeEvents` | A base class for the listener of a session. It gives the file events to a `FileExchange` |
+| `FileDesk` | The interface to the disk. Its functions do not wait, and its results come later |
+| `LocalFiles` | A `FileDesk` with the access of the program, in its own thread |
+| `filesToSend()` | Makes the list of files for a file or a folder |
+
+A program that operates as a service derives a class from `FileDesk`, and
+gives the work to a process with the access of the user.
+
+- `onTransfersChanged()` comes up to 10 times each second. `transfers()` then
+  gives a copy of the list.
+- A received file never replaces a file. If there is one with the same name,
+  the new name gets a number, for example `report (1).txt`.
+- While a transfer is active, the file has a name such as
+  `report.txt.1f2e3d4c.part`. The number comes from the source, the name, the
+  size and the time of the file. Thus only the same file from the same source
+  can continue.
+- The part stays on the disk if the connection ends, or if a different person
+  uses the computer. All other causes delete it.
+- A link in the directory for the received files stops a transfer that would
+  go through it. `filesToSend()` does not follow the links in a folder.
+- `onDeskChanged()` tells that a different person uses the computer. The
+  transfers of the last person stop. If the same person comes back, for
+  example after a pause, they continue.
 
 ### Files and the picture
 

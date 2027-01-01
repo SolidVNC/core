@@ -43,6 +43,8 @@ struct CursorImage {
     Size size;                  ///< The size. An empty size hides the pointer.
     Point hotspot;              ///< The point of the pointer that selects.
     std::vector<Pixel> pixels;  ///< 0xAARRGGBB values. AA is 0 or 255.
+
+    bool operator==(const CursorImage&) const = default;
 };
 
 /** One screen of the remote computer. */
@@ -219,6 +221,21 @@ public:
      * @return False if the session cannot send the text now.
      */
     bool sendChat(std::string_view text);
+
+    /**
+     * Tell the server that this computer starts or ends a recording of the session.
+     * Call this function before a record::Recorder starts. The other side shows
+     * it to the people there.
+     *
+     * The server can end the permission later. End the recording if
+     * SessionListener::onFeaturesChanged() comes and features() has no
+     * Feature::Recording.
+     * @param on  True before the start, false after the end.
+     */
+    virtual RecordingNotice announceRecording(bool on) {
+        static_cast<void>(on);
+        return RecordingNotice::CannotTell;
+    }
 
     /**
      * Ask the server for a new size of the remote screen.

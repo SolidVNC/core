@@ -12,6 +12,7 @@ namespace solidvnc::rfb {
 namespace {
 
 constexpr std::uint8_t kFeatures = 1;     ///< The type of the Features message.
+constexpr std::uint8_t kRecording = 2;    ///< The type of the Recording message.
 constexpr std::uint8_t kChatMessage = 1;  ///< The type of a chat message.
 
 /** The position of Feature::Chat, which is the first bit in the Features message. */
@@ -34,20 +35,11 @@ std::string readText(std::span<const std::uint8_t> data) {
 
 }  // namespace
 
-bool PeerChannel::useful() const {
-    const std::scoped_lock lock(mutex_);
-    return permitted_ != Feature::None;
-}
-
-bool PeerChannel::started() const {
-    const std::scoped_lock lock(mutex_);
-    return started_;
-}
-
 void PeerChannel::start() {
     const std::scoped_lock lock(mutex_);
     if (std::exchange(started_, true)) return;
     putFeatures();
+    if (recording_) putRecording();
 }
 
 void PeerChannel::permit(Feature permitted) {
@@ -85,6 +77,22 @@ bool PeerChannel::sendChat(std::string_view text, std::string_view sender) {
     }
     send_();
     return true;
+}
+
+RecordingNotice PeerChannel::announceRecording(bool on) {
+    {
+        const std::scoped_lock lock(mutex_);
+        if (on && started_ && side_ == PeerSide::Client && !has(inUse_, Feature::Recording)) {
+            return RecordingNotice::NotPermitted;
+        }
+        const bool changed = std::exchange(recording_, on) != on;
+        // start() sends the message if the channel starts later.
+        if (!started_) return RecordingNotice::CannotTell;
+        if (!changed) return RecordingNotice::Told;
+        putRecording();
+    }
+    send_();
+    return RecordingNotice::Told;
 }
 
 bool PeerChannel::sendSound(const SoundFormat& format, std::span<const std::int16_t> samples) {
@@ -161,6 +169,10 @@ void PeerChannel::putFeatures() {
                            .u32(static_cast<std::uint32_t>(permitted_) >> kFeatureShift));
 }
 
+void PeerChannel::putRecording() {
+    put(Part::Control, ByteWriter().u8(kRecording).u8(recording_ ? 1 : 0));
+}
+
 void PeerChannel::read(ByteReader& reader) {
     const std::uint8_t part = reader.u8();
     const std::uint16_t size = reader.u16();
@@ -173,6 +185,7 @@ void PeerChannel::read(ByteReader& reader) {
     switch (static_cast<Part>(part)) {
         case Part::Control:
             if (type == kFeatures) readFeatures(data);
+            if (type == kRecording) readRecording(data);
             break;
         case Part::Chat:
             if (type == kChatMessage && has(features(), Feature::Chat)) readChat(data);
@@ -200,6 +213,12 @@ void PeerChannel::readFeatures(std::span<const std::uint8_t> data) {
     }
     for (const FileId id : files_.close()) listener_.onFileStopped(id, FileStop::Refused);
     if (changed) listener_.onFeaturesChanged();
+}
+
+void PeerChannel::readRecording(std::span<const std::uint8_t> data) {
+    if (data.empty()) failTooShort();
+    const bool on = data[0] != 0;
+    if (std::exchange(otherRecording_, on) != on) listener_.onRecordingChanged(on);
 }
 
 void PeerChannel::readChat(std::span<const std::uint8_t> data) {

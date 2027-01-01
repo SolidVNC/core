@@ -31,15 +31,6 @@ enum Type : std::uint8_t {
  */
 ByteWriter makeMessage(Type type, FileId id) { return std::move(ByteWriter().u8(type).u32(id)); }
 
-/**
- * Add a 64-bit value.
- * @param out    The message.
- * @param value  The value.
- */
-void putU64(ByteWriter& out, std::uint64_t value) {
-    out.u32(static_cast<std::uint32_t>(value >> 32)).u32(static_cast<std::uint32_t>(value));
-}
-
 /** Stop because the other side does not obey the protocol. */
 [[noreturn]] void failTransfer() {
     throw ProtocolError("The other computer sent an incorrect message about a file.");
@@ -98,8 +89,8 @@ FileId FileTable::offer(const FileInfo& info) {
         nextId_ += 2;
         transfers_[id].size = info.size;
         ByteWriter message = makeMessage(kOffer, id);
-        putU64(message, info.size);
-        putU64(message, static_cast<std::uint64_t>(info.modified));
+        message.u64(info.size);
+        message.u64(static_cast<std::uint64_t>(info.modified));
         output_.sendFileMessage(message.text(info.name));
         return id;
     });
@@ -143,7 +134,7 @@ bool FileTable::accept(FileId id, std::uint64_t position, std::uint32_t limit) {
         if (transfer == nullptr || position > transfer->size || limit == 0) return false;
         *transfer = {transfer->size, position, position, limit, Step::Active};
         ByteWriter message = makeMessage(kAccept, id);
-        putU64(message, position);
+        message.u64(position);
         output_.sendFileMessage(message.u32(limit));
         return true;
     });
@@ -161,7 +152,7 @@ bool FileTable::confirm(FileId id, std::uint64_t position) {
         if (position == transfer->confirmed || transfer->step == Step::Ended) return true;
         transfer->confirmed = position;
         ByteWriter message = makeMessage(kReceived, id);
-        putU64(message, position);
+        message.u64(position);
         output_.sendFileMessage(message);
         return true;
     });

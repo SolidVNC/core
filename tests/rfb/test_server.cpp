@@ -12,6 +12,7 @@
 #include "security.h"
 #include "solidvnc/rfb/encodings.h"
 #include "solidvnc/rfb/server_session.h"
+#include "watched.h"
 
 using namespace solidvnc;
 using namespace solidvnc::test;
@@ -26,37 +27,6 @@ const tls::Credentials& credentials() {
     static const tls::Credentials value = tls::Credentials::generate("test-server");
     return value;
 }
-
-/** Tells a test when something changed in a different thread. */
-class Watched {
-public:
-    /**
-     * Change values, then wake the test.
-     * @param action  The function that changes the values.
-     */
-    template <class Action>
-    void change(Action action) {
-        {
-            const std::scoped_lock lock(mutex_);
-            action();
-        }
-        changed_.notify_all();
-    }
-
-    /**
-     * Wait until a condition is true.
-     * @param condition  The condition.
-     * @return False if this uses too much time.
-     */
-    bool waitFor(const std::function<bool()>& condition) {
-        std::unique_lock lock(mutex_);
-        return changed_.wait_for(lock, std::chrono::seconds(20), condition);
-    }
-
-private:
-    std::mutex mutex_;
-    std::condition_variable changed_;
-};
 
 /**
  * Keeps the events of one transfer in each direction.
@@ -236,7 +206,12 @@ public:
         change([&] { sound.insert(sound.end(), samples.begin(), samples.end()); });
     }
 
+    void onRecordingChanged(bool on) override {
+        change([&] { recording = on; });
+    }
+
     std::vector<std::int16_t> sound;
+    bool recording = false;
 };
 
 /** A server and a client with a connection in memory. */
@@ -702,6 +677,17 @@ TEST_CASE("The client plays the sound of the server") {
     CHECK(link.clientLog.waitFor([&] { return link.clientLog.sound == samples; }));
     link.serverSession->permit(Feature::None);
     CHECK_FALSE(link.serverSession->sendSound({44100, 2}, samples));
+}
+
+TEST_CASE("A client without other functions also gets to know about a recording") {
+    rfb::ServerScreen screen(kSize, "test");
+    Link link(screen, openServer());
+    REQUIRE(link.serverLog.waitFor([&] { return link.serverLog.connected; }));
+    link.serverSession->announceRecording(true);
+    CHECK(link.clientLog.waitFor([&] { return link.clientLog.recording; }));
+    CHECK(link.clientSession->announceRecording(true) == RecordingNotice::NotPermitted);
+    link.serverSession->announceRecording(false);
+    CHECK(link.clientLog.waitFor([&] { return !link.clientLog.recording; }));
 }
 
 TEST_CASE("A client without encryption cannot use the SolidVNC channel") {
