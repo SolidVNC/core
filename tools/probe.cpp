@@ -13,10 +13,20 @@ namespace solidvnc {
 namespace {
 
 /**
- * Write a picture as a binary PPM file.
- * @param picture  The picture.
- * @param path     The file.
+ * Get the X11 key symbols of a UTF-8 text.
+ * @param text  The text.
  */
+std::vector<std::uint32_t> keysOf(const std::string& text) {
+    std::vector<std::uint32_t> keys;
+    for (const wchar_t c : utf8ToWide(text)) {
+        const auto value = static_cast<std::uint32_t>(c);
+        keys.push_back(c == L'\n' ? 0xFF0D : c == L'\t' ? 0xFF09 : value < 0x100 ? value : 0x01000000 + value);
+    }
+    return keys;
+}
+
+}  // namespace
+
 void writePicture(const Framebuffer& picture, const std::string& path) {
     std::ofstream file(path, std::ios::binary);
     const Size size = picture.size();
@@ -30,27 +40,13 @@ void writePicture(const Framebuffer& picture, const std::string& path) {
     if (!file) throw std::runtime_error("Cannot write the picture.");
 }
 
-/**
- * Get the X11 key symbols of a UTF-8 text.
- * @param text  The text.
- */
-std::vector<std::uint32_t> keysOf(const std::string& text) {
-    std::vector<std::uint32_t> keys;
-    for (const wchar_t c : utf8ToWide(text)) {
-        const auto value = static_cast<std::uint32_t>(c);
-        keys.push_back(c == L'\n' ? 0xFF0D : value < 0x100 ? value : 0x01000000 + value);
-    }
-    return keys;
-}
-
-}  // namespace
-
 const char kProbeHelp[] =
     "  -o FILE   write the last picture as a PPM file\n"
     "  -k TEXT   type this text\n"
     "  -c TEXT   send this clipboard text\n"
     "  -s WxH    ask for this desktop size\n"
     "  -m X,Y    move the mouse pointer to this position\n"
+    "  -l X,Y    click the left mouse button at this position\n"
     "  -q MS     stop after this time without a change (default 1000)\n"
     "  -t SEC    the maximum time (default 30)\n"
     "  -b BITS   the smallest encryption key to accept\n"
@@ -69,6 +65,8 @@ bool readOption(ProbeOptions& options, char letter, const std::string& value) {
             return std::sscanf(value.c_str(), "%dx%d", &options.size.width,
                                &options.size.height) == 2;
         case 'm':
+        case 'l':
+            options.click = letter == 'l';
             options.pointer.emplace();
             return std::sscanf(value.c_str(), "%d,%d", &options.pointer->x,
                                &options.pointer->y) == 2;
@@ -134,7 +132,13 @@ int operate(const char* program, Session& session, Probe& events, const ProbeOpt
     const std::chrono::milliseconds quiet(options.quietMilliseconds);
     const std::chrono::seconds limit(options.maxSeconds);
     events.waitQuiet(quiet, limit);
-    if (options.pointer) session.sendPointer(*options.pointer, 0);
+    if (options.pointer) {
+        session.sendPointer(*options.pointer, 0);
+        if (options.click) {
+            session.sendPointer(*options.pointer, kLeftButton);
+            session.sendPointer(*options.pointer, 0);
+        }
+    }
     if (options.size.width > 0) session.requestDesktopSize(options.size);
     if (!options.clipboard.empty()) session.sendClipboard(options.clipboard);
     for (const std::uint32_t key : keysOf(options.type)) {

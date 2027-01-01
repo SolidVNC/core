@@ -15,6 +15,11 @@
 #include <poll.h>
 #include <unistd.h>
 #endif
+#ifdef __MSDOS__
+#include <dosnet.h>
+
+#include <mutex>
+#endif
 
 namespace solidvnc::net {
 
@@ -40,6 +45,8 @@ private:
 }  // namespace
 
 void start() { Winsock::use(); }
+
+std::string startProblem() { return {}; }
 
 int lastError() { return WSAGetLastError(); }
 
@@ -86,7 +93,27 @@ Handle wait(std::span<const Handle> handles, Event event, std::chrono::milliseco
 }
 
 #else
+#ifdef __MSDOS__
+void start() {
+    // The function can need many seconds, because it gets an address. All
+    // threads wait for the first one.
+    static std::once_flag once;
+    std::call_once(once, [] { dosnet_init(); });
+}
+
+std::string startProblem() {
+    switch (dosnet_error) {
+        case DOSNET_NO_DRIVER: return "There is no packet driver. Load the packet driver of the network card first.";
+        case DOSNET_NO_ADDRESS: return "The network gave no address to this computer.";
+        case DOSNET_BAD_CONFIG: return "The file WATTCP.CFG has a value that is not correct.";
+        default: return {};
+    }
+}
+#else
 void start() {}
+
+std::string startProblem() { return {}; }
+#endif
 
 int lastError() { return errno; }
 
@@ -163,7 +190,7 @@ std::vector<Address> resolveWith(const Endpoint& endpoint, Get get, Release rele
         return result;
     }
     for (const addrinfo* item = list; item != nullptr; item = item->ai_next) {
-        if (item->ai_addrlen > sizeof(sockaddr_storage)) continue;
+        if (static_cast<std::size_t>(item->ai_addrlen) > sizeof(sockaddr_storage)) continue;
         Address address;
         std::memcpy(&address.storage, item->ai_addr, item->ai_addrlen);
         address.length = static_cast<int>(item->ai_addrlen);

@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-SolidVNC-Commercial
 //
-// Writes the first inputs of the fuzz tests. The directory "client" gets the
-// data of servers, one file for each encoding and each handshake. The
-// directory "server" gets the data of clients.
+// Writes the first inputs of the fuzz tests. Each test has a directory with its
+// name. fuzz_session gets the data of VNC servers, one file for each encoding
+// and each handshake. fuzz_server gets the data of VNC clients, and fuzz_ica
+// gets the data of Citrix servers.
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <span>
 #include <string>
 
 #include "fake_server.h"
+#include "ica_server.h"
 #include "screens.h"
 #include "solidvnc/rfb/encodings.h"
 
@@ -22,10 +25,10 @@ namespace {
  * @param path  The path of the file.
  * @param data  The data.
  */
-void save(const std::filesystem::path& path, const ByteWriter& data) {
+void save(const std::filesystem::path& path, std::span<const std::uint8_t> data) {
     std::ofstream file(path, std::ios::binary);
-    file.write(reinterpret_cast<const char*>(data.data().data()),
-               static_cast<std::streamsize>(data.data().size()));
+    file.write(reinterpret_cast<const char*>(data.data()),
+               static_cast<std::streamsize>(data.size()));
 }
 
 /**
@@ -47,7 +50,7 @@ void saveServers(const std::filesystem::path& directory) {
                 server.update(1).pixels(*encoder, picture, {0, 0, kSize.width, kSize.height});
             }
             save(directory / ("encoding-" + std::to_string(number) + "-" +
-                              std::to_string(static_cast<int>(filter))), server);
+                              std::to_string(static_cast<int>(filter))), server.data());
         }
     }
 
@@ -60,20 +63,20 @@ void saveServers(const std::filesystem::path& directory) {
     other.rectangle({0, 0, 40, 30}, rfb::encoding::kExtendedDesktopSize).u8(1).pad(3 + 16);
     other.rectangle({0, 0, 0, 0}, rfb::encoding::kLastRect);
     other.u8(1).pad(3).u16(1).pad(6).u8(2).u8(3).pad(3).u32(4).text("text");
-    save(directory / "messages", other);
+    save(directory / "messages", other.data());
 
     ServerScript password;
     password.text("RFB 003.008\n").u8(1).u8(2).pad(16).u32(0);
     password.init(kSize);
-    save(directory / "password", password);
+    save(directory / "password", password.data());
     // fuzz/seeds has the same subtypes with the TLS messages of a real server.
     ServerScript encrypted;
     encrypted.text("RFB 003.008\n").u8(1).u8(19).u8(0).u8(2).u8(0).u8(2).u32(257).u32(262).u8(1);
-    save(directory / "vencrypt", encrypted);
+    save(directory / "vencrypt", encrypted.data());
     ServerScript old;
     old.text("RFB 003.003\n").u32(1);
     old.init(kSize);
-    save(directory / "version-3.3", old);
+    save(directory / "version-3.3", old.data());
 }
 
 /**
@@ -114,18 +117,37 @@ void saveClients(const std::filesystem::path& directory) {
             client.u32(1).u16(0).u16(0).u16(80).u16(50).u32(0);
             client.u8(3).u8(1).u16(0).u16(0).u16(80).u16(50);
             save(directory / ("format-" + std::to_string(encoding) + "-" +
-                              std::to_string(&f - kFormats)), client);
+                              std::to_string(&f - kFormats)), client.data());
         }
     }
     ByteWriter password;
     password.text("RFB 003.007\n").u8(2).pad(16).u8(0);
-    save(directory / "password", password);
+    save(directory / "password", password.data());
     ByteWriter encrypted;
     encrypted.text("RFB 003.008\n").u8(19).u8(0).u8(2).u32(262).u8(22).u8(3).u8(1).u16(4).u8(1);
-    save(directory / "vencrypt", encrypted);
+    save(directory / "vencrypt", encrypted.data());
     ByteWriter old;
     old.text("RFB 003.003\n").pad(16).u8(0);
-    save(directory / "version-3.3", old);
+    save(directory / "version-3.3", old.data());
+}
+
+/**
+ * Write the data of Citrix servers.
+ * @param directory  The directory for the files.
+ */
+void saveIcaServers(const std::filesystem::path& directory) {
+    constexpr Size kSize{100, 60};
+    const DrawScript drawings = drawEachCommand(kSize, 256);
+    for (const bool encrypt : {false, true}) {
+        for (const bool compress : {false, true}) {
+            IcaServer server({encrypt, compress});
+            server.draw(drawings);
+            if (encrypt) server.stopEncryption().draw(drawings);
+            save(directory / ("protection-" + std::to_string(encrypt) + std::to_string(compress)),
+                 server.data());
+        }
+    }
+    save(directory / "colors-16", IcaServer({}).draw(drawEachCommand(kSize, 16)).data());
 }
 
 }  // namespace
@@ -141,10 +163,12 @@ int main(int count, char** values) {
         return 2;
     }
     const std::filesystem::path directory = values[1];
-    for (const char* name : {"client", "server"}) {
+    const auto make = [&](const char* name, void (*write)(const std::filesystem::path&)) {
         std::filesystem::create_directories(directory / name);
-    }
-    saveServers(directory / "client");
-    saveClients(directory / "server");
+        write(directory / name);
+    };
+    make("fuzz_session", saveServers);
+    make("fuzz_server", saveClients);
+    make("fuzz_ica", saveIcaServers);
     return 0;
 }

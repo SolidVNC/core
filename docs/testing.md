@@ -3,12 +3,27 @@
 ## Unit tests
 
 There is one test program for each library: `test_base`, `test_tls`,
-`test_rfb` and `test_rdp`.
+`test_rfb`, `test_rdp` and `test_ica`.
 Refer to [Build](building.md).
 
 `tests/support` has a simple encoder for each encoding. The decoder tests
 encode synthetic screens, decode them, and compare the pictures. The server
 tests connect the server to our client in memory.
+
+`tests/support/ica_server.h` makes the data of a Citrix server, with the
+encryption, the compression and all of the drawing commands.
+
+## Tests on DOS
+
+`tests/dos/run.sh` runs the test programs in the emulator DOSBox-X, without a
+window. The tests of `rfb` read the recordings from `DATA`. Refer to
+[Build for DOS](building.md#build-for-dos).
+
+```sh
+sudo apt-get install dosbox-x
+tests/dos/run.sh build-dos/tests/test_base.exe build-dos/tests/test_tls.exe
+DATA=tests/data tests/dos/run.sh build-dos/tests/test_rfb.exe
+```
 
 ## Tests with real servers
 
@@ -32,6 +47,14 @@ with the picture of the server:
 ```sh
 sudo apt-get install tigervnc-viewer
 tests/interop/server.sh build/tools/vncdemo
+```
+
+`tests/interop/ica.py` examines `icaprobe` with a synthetic server. It needs
+only Python. We examined the session with real WinFrame 1.6 and MetaFrame XP
+servers by hand, because CI cannot have them. Refer to [ICA](ica.md).
+
+```sh
+tests/interop/ica.py build/tools/icaprobe
 ```
 
 `tests/interop/rdp.sh` examines the RDP client with the shadow server of
@@ -106,8 +129,9 @@ session with private data.
 
 ## Fuzz tests
 
-`fuzz_session` sends random server data to the client. `fuzz_server` sends
-random client data to the server. They need clang.
+`fuzz_session` sends random server data to the VNC client, and `fuzz_ica` does
+the same for the Citrix client. `fuzz_server` sends random client data to the
+VNC server. They need clang.
 
 ```sh
 cmake -B build-fuzz -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER=clang \
@@ -115,9 +139,10 @@ cmake -B build-fuzz -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER=cla
   -DSOLIDVNC_SANITIZE=address,undefined -DSOLIDVNC_TESTS=OFF
 cmake --build build-fuzz
 build-fuzz/fuzz/make_corpus corpus
-cp fuzz/seeds/* corpus/client
-build-fuzz/fuzz/fuzz_session -max_total_time=60 corpus/client
-build-fuzz/fuzz/fuzz_server -max_total_time=60 corpus/server
+cp fuzz/seeds/* corpus/fuzz_session
+build-fuzz/fuzz/fuzz_session -max_total_time=60 corpus/fuzz_session
+build-fuzz/fuzz/fuzz_server -max_total_time=60 corpus/fuzz_server
+build-fuzz/fuzz/fuzz_ica -max_total_time=60 corpus/fuzz_ica
 ```
 
 `fuzz/seeds` has the first part of three encrypted sessions with TigerVNC.
@@ -133,6 +158,7 @@ libraries that use them:
 | --- | --- |
 | `rfb`, or its tests | Tests of `rfb` on Linux, TigerVNC and x11vnc, fuzz tests |
 | `rdp`, or its tests | Tests of `rdp` on Linux, macOS and Windows, FreeRDP and xrdp |
+| `ica`, or its tests | Tests of `ica` on Linux, fuzz test |
 | `tls`, or its tests | Tests of `tls`, `rfb` and `rdp` on all systems, the real servers, fuzz tests |
 | `base`, or the build files | All tests on all systems |
 | `third_party/freerdp` | The jobs for `rdp`, and FreeRDP for the Linux and macOS packages |

@@ -20,6 +20,8 @@ if(SOLIDVNC_FUZZ)
   add_compile_options(-fsanitize=fuzzer-no-link)
 endif()
 
+string(REGEX MATCH "-msdos" solidvnc_dos "${CLANG_RETRO_TRIPLE}")
+
 find_package(Threads REQUIRED)
 include(cmake/dependencies.cmake)
 include(cmake/targets.cmake)
@@ -32,13 +34,19 @@ solidvnc_library(base
   src/base/framebuffer.cpp
   src/base/identity.cpp
   src/base/recording.cpp
+  src/base/relay.cpp
   src/base/session.cpp
   src/base/socket.cpp
   src/base/tcp_listener.cpp
   src/base/tcp_stream.cpp
   src/base/text.cpp
+  src/base/udp_socket.cpp
   src/base/unicode.cpp)
 target_link_libraries(solidvnc_base PUBLIC Threads::Threads)
+if(solidvnc_dos)
+  # On DOS, the network functions are not a part of the C library.
+  target_link_libraries(solidvnc_base PUBLIC socket)
+endif()
 if(WIN32)
   target_link_libraries(solidvnc_base PRIVATE wsock32)
   # Windows 95 has no Unicode functions. All other systems use them.
@@ -53,6 +61,9 @@ solidvnc_library(tls
   src/tls/platform.cpp
   src/tls/tls_stream.cpp)
 target_link_libraries(solidvnc_tls PUBLIC solidvnc::base PRIVATE solidvnc_mbedtls)
+if(solidvnc_dos)
+  target_sources(solidvnc_tls PRIVATE src/tls/random_dos.cpp)
+endif()
 
 solidvnc_library(rfb
   src/rfb/client_session.cpp
@@ -68,6 +79,27 @@ solidvnc_library(rfb
   src/rfb/server_session.cpp
   src/rfb/server_sign_in.cpp)
 target_link_libraries(solidvnc_rfb PUBLIC solidvnc::base solidvnc::tls PRIVATE solidvnc_zlib)
+
+solidvnc_library(ica
+  src/ica/bitmap.cpp
+  src/ica/browser.cpp
+  src/ica/canvas.cpp
+  src/ica/client_session.cpp
+  src/ica/commands.cpp
+  src/ica/expander.cpp
+  src/ica/framing.cpp
+  src/ica/input.cpp
+  src/ica/layers.cpp
+  src/ica/modules.cpp
+  src/ica/object_cache.cpp
+  src/ica/thinwire.cpp
+  src/ica/thinwire_bitmaps.cpp
+  src/ica/thinwire_copies.cpp
+  src/ica/thinwire_lines.cpp
+  src/ica/thinwire_text.cpp
+  src/ica/transport.cpp
+  src/ica/wire_reader.cpp)
+target_link_libraries(solidvnc_ica PUBLIC solidvnc::base)
 
 if(SOLIDVNC_RDP)
   include(cmake/freerdp.cmake)

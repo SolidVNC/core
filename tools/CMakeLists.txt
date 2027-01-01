@@ -14,6 +14,7 @@ endfunction()
 
 solidvnc_tool(vncdemo rfb)
 solidvnc_tool(vncprobe rfb probe.cpp)
+solidvnc_tool(icaprobe ica probe.cpp)
 if(SOLIDVNC_RDP)
   solidvnc_tool(rdpprobe rdp probe.cpp)
 endif()

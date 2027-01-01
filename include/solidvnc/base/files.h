@@ -33,12 +33,27 @@ void writeFile(const std::string& path, std::string_view contents,
                FileAccess access = FileAccess::Default);
 
 /**
+ * Delete a file. The function does nothing if there is no file.
+ * @param path  The UTF-8 path.
+ */
+void removeFile(const std::string& path);
+
+/**
+ * Make one directory that only this user can open. On Windows, the parent
+ * directory selects the users.
+ * @param path  The UTF-8 path. The function does nothing if the directory is
+ *              there, or if there is no parent directory.
+ */
+void makeDirectory(const std::string& path);
+
+/**
  * Get the directory for the settings, and make it if necessary.
  *
  * The environment variable SOLIDVNC_CONFIG_DIR replaces the default of the
  * system: "SolidVNC" in %APPDATA% or in the Windows directory on Windows, in
- * ~/Library/Application Support on macOS, and "solidvnc" in $XDG_CONFIG_HOME
- * or ~/.config on other systems.
+ * ~/Library/Application Support on macOS, "SETTINGS" in the directory of the
+ * program on DOS, and "solidvnc" in $XDG_CONFIG_HOME or ~/.config on other
+ * systems.
  */
 std::string settingsDirectory();
 

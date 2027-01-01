@@ -127,11 +127,43 @@ The keys need random numbers from the operating system:
 | --- | --- |
 | Windows XP and later | `RtlGenRandom` |
 | Windows 95 OSR2, NT 4.0, 98, ME, 2000 | CryptoAPI |
+| DOS | The user. Refer to [Random numbers on DOS](#random-numbers-on-dos). |
 | Other systems | `/dev/urandom` |
 
 The first version of Windows 95 has no CryptoAPI. Internet Explorer 3.02 or
 later installs it. Without a source, the connection stops with an error.
-SolidVNC never uses the clock or a different weak source.
+SolidVNC never uses the clock or a different weak source as the only source.
+
+### Random numbers on DOS
+
+DOS has no random numbers. The user makes them one time:
+
+1. Before the first encrypted connection, the program asks the user to move
+   the mouse or to push keys. It uses the time and the value of each event.
+2. The program counts 2 bits for each event, and needs 256 bits. It does not
+   count events that come at a constant rate, for example from a key that
+   stays down.
+3. The program then writes the file `random.dat` to the directory of the
+   settings. From then on, it uses this file and does not ask again.
+
+Each start reads `random.dat` and replaces it immediately with a new value.
+If the program cannot write the file, it does not accept the old value. The
+program adds the time to the value, but counts no bits for it. If the
+processor has the `RDRAND` instruction, the program uses it and asks the user
+nothing.
+
+- **Keep `random.dat` secret, and do not copy it to a second computer.** A
+  person who has the file before a start can possibly calculate the keys.
+  DOS does not protect files.
+- For automatic tests, put 32 random bytes from a different computer in
+  `random.dat`.
+
+A program that uses the core asks `randomReady()` before a connection, and
+calls `addRandomEvent()` for each event. Refer to
+`include/solidvnc/tls/random.h`.
+
+The noise of the clocks is not sufficient. The timer and the processor can
+make a regular pattern that looks random, for example in an emulator.
 
 ## The changes to Mbed TLS
 

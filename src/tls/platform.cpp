@@ -12,6 +12,7 @@
 
 #include "crypto.h"
 #include "solidvnc/base/error.h"
+#include "solidvnc/tls/random.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -26,6 +27,15 @@ namespace solidvnc::tls {
 namespace {
 
 using Condition = std::condition_variable_any;
+
+/** The message for a computer without a source. */
+constexpr const char* kNoRandomNumbers =
+    "This computer has no source of secure random numbers. "
+#ifdef __MSDOS__
+    "Start SolidVNC one time and connect, to make them.";
+#else
+    "On Windows 95, install Internet Explorer 3.02 or later.";
+#endif
 
 /**
  * Get the C++ object of a lock.
@@ -93,9 +103,7 @@ void useCrypto() {
         return psa_crypto_init();
     }();
     if (status == PSA_ERROR_INSUFFICIENT_ENTROPY) {
-        throw EncryptionError(
-            "This computer has no source of secure random numbers. "
-            "On Windows 95, install Internet Explorer 3.02 or later.");
+        throw EncryptionError(kNoRandomNumbers);
     }
     if (status != PSA_SUCCESS) throw EncryptionError("The encryption library did not start.");
 }
@@ -106,6 +114,12 @@ void check(int result, const char* action) {
     mbedtls_strerror(result, text, sizeof text);
     throw EncryptionError(std::string("Cannot ") + action + ": " + text);
 }
+
+#ifndef __MSDOS__  // Refer to random_dos.cpp.
+bool randomReady() { return true; }
+
+double addRandomEvent(std::uint32_t) { return 1; }
+#endif
 
 #ifdef _WIN32
 
@@ -142,7 +156,7 @@ bool systemRandom(std::span<unsigned char> out) {
     return done;
 }
 
-#else
+#elif !defined(__MSDOS__)
 
 bool systemRandom(std::span<unsigned char> out) {
     const int file = open("/dev/urandom", O_RDONLY | O_CLOEXEC);

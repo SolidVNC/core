@@ -36,6 +36,13 @@ constexpr int kStopBoth = SHUT_RDWR;
 /** Start the network functions of the system. Call this function first. */
 void start();
 
+/**
+ * Get the reason why there is no network. Only DOS programs start the network
+ * hardware themselves, thus the other systems never give a reason.
+ * @return The text for the user, or an empty text.
+ */
+std::string startProblem();
+
 /** Get the code of the last socket error. */
 int lastError();
 
