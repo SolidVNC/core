@@ -80,6 +80,9 @@ try {
         Show-Result "picture-$bits ($count colors)" ($count -ge 2) $log
         $quiet = 4000
     }
+    $log = Connect-Probe '-g', '1000x700', '-q', '5000', '-s', '900x600'
+    Show-Result 'new-size' ("$log" -match 'size: 900x600') $log
+
     # Windows does not always make the command window active after a new
     # connection, thus click on its title.
     $log = Connect-Probe '-g', '1000x700', '-q', '5000', '-l', '200,68', '-o',

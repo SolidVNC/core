@@ -190,6 +190,8 @@ solidvnc_library(rdp_native
   src/rdp/native/credssp.cpp
   src/rdp/native/der.cpp
   src/rdp/native/desktop.cpp
+  src/rdp/native/display_channel.cpp
+  src/rdp/native/dynamic_channels.cpp
   src/rdp/native/license.cpp
   src/rdp/native/mcs.cpp
   src/rdp/native/native_session.cpp

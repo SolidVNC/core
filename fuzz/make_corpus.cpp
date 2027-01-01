@@ -332,6 +332,17 @@ void saveRdpServers(const std::filesystem::path& directory) {
     clipboard.sendVirtual(kRdpClipboard, rdp::Bytes(40, 0), 10);
     put("clipboard", 0, clipboard.data());
 
+    // The functions, the display channel, its functions in two parts, and the end.
+    RdpServer display(kSize, 16);
+    display.sendVirtual(kRdpDynamic, rdp::Bytes{0x58, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0});
+    rdp::PduWriter create;
+    create.add({0x10, 7}).text("Microsoft::Windows::RDS::DisplayControl").u8(0);
+    display.sendVirtual(kRdpDynamic, create.data());
+    display.sendVirtual(kRdpDynamic, rdp::Bytes{0x20, 7, 20, 5, 0, 0, 0, 20, 0, 0, 0});
+    display.sendVirtual(kRdpDynamic, rdp::Bytes{0x30, 7, 1, 0, 0, 0, 0, 16, 0, 0, 0, 16, 0, 0});
+    display.sendVirtual(kRdpDynamic, rdp::Bytes{0x40, 7});
+    put("display", 0, display.data());
+
     // One format, the volume, and the same block in the two types of messages.
     RdpServer sound(kSize, 16, true);
     rdp::PduWriter formats;

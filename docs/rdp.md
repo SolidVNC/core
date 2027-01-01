@@ -23,7 +23,7 @@ the same `rdp::ClientOptions`.
 | Keyboard, mouse and mouse pointer | Yes | Yes |
 | License from a server | Yes | Yes |
 | Screen size that the server changes | Yes | Yes |
-| Screen size that the client changes | No | Yes |
+| Screen size that the client changes | Yes | Yes |
 | Clipboard, for text | Yes | Yes |
 | Sound | Without compression | Yes |
 | RemoteFX, NSCodec, ClearCodec and the graphics pipeline | No | Yes |
@@ -34,8 +34,7 @@ server that it has only these. All versions of Windows send them, but they use
 more data than the new encodings.
 
 The client tells the server that it has no drawing commands and no compression
-of the data stream. It refuses a server that uses them
-anyway.
+of the data stream. It refuses a server that uses them anyway.
 
 ## Use it
 
@@ -69,6 +68,8 @@ The files are in `src/rdp/native`.
 | `bitmap` | The compression of the bitmaps | MS-RDPBCGR, MS-RDPEGDI |
 | `virtual_channel` | The base class of the virtual channels. It divides and joins their messages. | MS-RDPBCGR 2.2.6 |
 | `clipboard_channel` | The clipboard, for text | MS-RDPECLIP |
+| `dynamic_channels` | The channels that the server opens during the session | MS-RDPEDYC |
+| `display_channel` | The request for a new size of the screen | MS-RDPEDISP |
 | `sound_channel` | The sound, without compression | MS-RDPEA |
 | `pointers` | The shapes of the mouse pointer | MS-RDPBCGR |
 

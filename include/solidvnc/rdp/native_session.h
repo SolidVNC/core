@@ -39,6 +39,7 @@ protected:
     void doSendKey(std::uint32_t keysym, bool down) override;
     void doSendPointer(Point position, std::uint8_t buttons) override;
     void doSendClipboard(std::string_view text) override;
+    void doRequestDesktopSize(Size size) override;
 
 private:
     struct Parts;

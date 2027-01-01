@@ -12,6 +12,7 @@
 #include "bitmap.h"
 #include "../input.h"
 #include "clipboard_channel.h"
+#include "display_channel.h"
 #include "pointers.h"
 #include "share.h"
 #include "sound_channel.h"
@@ -61,7 +62,8 @@ public:
 
     /** Get the functions that operate now. Any thread can call this function. */
     Feature features() const noexcept {
-        return clipboard_.ready() ? Feature::Clipboard : Feature::None;
+        return (clipboard_.ready() ? Feature::Clipboard : Feature::None) |
+               (display_.ready() ? Feature::DesktopResize : Feature::None);
     }
 
     /**
@@ -69,6 +71,12 @@ public:
      * @param text  The UTF-8 text.
      */
     void sendClipboard(std::string_view text) { clipboard_.offer(text); }
+
+    /**
+     * Ask for a new size of the remote screen. Any thread can call this function.
+     * @param size  The size.
+     */
+    void requestSize(Size size) { display_.requestSize(size); }
 
 private:
     using Clock = std::chrono::steady_clock;
@@ -152,6 +160,8 @@ private:
     std::string name_;
     std::uint16_t channel_ = 0;
     ClipboardChannel clipboard_;
+    DynamicChannels dynamic_;
+    DisplayChannel display_{dynamic_};
     SoundChannel sound_;
     UnusedChannel devices_;  ///< Windows sends no sound to a client without this channel.
     std::vector<VirtualChannel*> channels_;  ///< The channels that the client asks for.

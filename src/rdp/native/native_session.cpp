@@ -61,4 +61,6 @@ void NativeSession::doSendClipboard(std::string_view text) {
     parts_->desktop.sendClipboard(text);
 }
 
+void NativeSession::doRequestDesktopSize(Size size) { parts_->desktop.requestSize(size); }
+
 }  // namespace solidvnc::rdp

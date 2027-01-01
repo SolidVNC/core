@@ -348,7 +348,7 @@ std::vector<Bytes> virtualMessages(ByteView client, std::uint16_t channel) {
 }
 
 RdpServer::RdpServer(Size size, int colorBits, bool sound) : colorBits_(colorBits) {
-    std::vector<std::uint16_t> channels{kRdpClipboard};
+    std::vector<std::uint16_t> channels{kRdpClipboard, kRdpDynamic};
     if (sound) channels.insert(channels.end(), {kRdpSound, kRdpSound + 1});
     PduWriter blocks;
     blocks.le16(0x0C01).le16(12).le32(0x00080004).le32(1);

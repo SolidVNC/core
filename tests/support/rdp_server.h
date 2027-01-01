@@ -21,8 +21,11 @@ inline constexpr std::uint16_t kRdpChannel = 1003;
 /** The first virtual channel of RdpServer, for the clipboard. */
 inline constexpr std::uint16_t kRdpClipboard = 1004;
 
-/** The next virtual channel of RdpServer, for the sound. */
-inline constexpr std::uint16_t kRdpSound = 1005;
+/** The next virtual channel of RdpServer. It carries the dynamic channels. */
+inline constexpr std::uint16_t kRdpDynamic = 1005;
+
+/** The virtual channel of RdpServer for the sound. */
+inline constexpr std::uint16_t kRdpSound = 1006;
 
 /**
  * Get the messages that a client sent on a virtual channel.
@@ -160,6 +163,7 @@ protected:
         desktop_.sendPointer(position, buttons);
     }
     void doSendClipboard(std::string_view text) override { desktop_.sendClipboard(text); }
+    void doRequestDesktopSize(Size size) override { desktop_.requestSize(size); }
 
 private:
     rdp::Transport transport_;

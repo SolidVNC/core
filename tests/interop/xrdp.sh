@@ -114,8 +114,8 @@ finish() {
   exit $failed
 }
 
-# Our own client cannot change the size of the screen yet. Each number of
-# color bits has its own compression. Xvnc cannot use 8 or 15 bits.
+# Each number of color bits has its own compression in our own client. Xvnc
+# cannot use 8 or 15 bits.
 if [ "$client" = native ]; then
   for bits in 16 24 32; do
     connect "bits$bits" -d "$bits" -g 900x700 -o "$work/$bits.ppm"
@@ -125,20 +125,18 @@ if [ "$client" = native ]; then
     echo "bits $bits: color $color" >>"$work/all.log"
     expect "picture-$bits" [ "$color" = "$expected" ]
   done
-  size='-g 900x700'
-else
-  size=
-  connect resize -s 900x700 -o "$work/client.ppm"
-  fingerprint=$(openssl x509 -in "$work/cert.pem" -noout -fingerprint -sha256 | cut -d= -f2)
-  expect certificate grep -qF "fingerprint: $fingerprint" "$work/resize.log"
-  expect new-size grep -qF 'size: 900x700' "$work/resize.log"
-  color=$(convert "$work/client.ppm" -format '%[hex:p{800,600}]' info: || true)
-  expect picture [ "$color" = 3060C0 ]
 fi
+
+connect resize -s 900x700 -o "$work/client.ppm"
+fingerprint=$(openssl x509 -in "$work/cert.pem" -noout -fingerprint -sha256 | cut -d= -f2)
+expect certificate grep -qF "fingerprint: $fingerprint" "$work/resize.log"
+expect new-size grep -qF 'size: 900x700' "$work/resize.log"
+color=$(convert "$work/client.ppm" -format '%[hex:p{800,600}]' info: || true)
+expect picture [ "$color" = 3060C0 ]
 
 # The commands go to the terminal in the session. They copy the clipboard to
 # a file, and then put a new text in it.
-connect text $size -q 3000 -m 100,100 -c 'from the client' -k \
+connect text -q 3000 -m 100,100 -c 'from the client' -k \
   'echo "typed ~#{}" >typed; sleep 1; xclip -o -selection clipboard >clip
 printf "from the server" | xclip -selection clipboard
 '
@@ -160,7 +158,7 @@ for start in range(0, len(sound), 8192):
     part = sound[start:start + 8192]
     server.sendall(struct.pack("<II", 0, len(part) + 8) + part)
 EOF
-connect sound $size -a "$work/sound.raw" -q 3000 -k "python3 $work/play.py 2>sound-error
+connect sound -a "$work/sound.raw" -q 3000 -k "python3 $work/play.py 2>sound-error
 "
 expect sound-format grep -qF 'sound: 44100 Hz, 2 channels' "$work/sound.log"
 expect sound-samples python3 - "$work/sound.raw" <<'EOF'
