@@ -8,6 +8,7 @@
 #include <freerdp/codec/region.h>
 #include <freerdp/codec/rfx.h>
 #include <freerdp/codec/zgfx.h>
+#include <freerdp/settings.h>
 
 #include <cstdlib>
 #include <memory>
@@ -33,6 +34,9 @@ constexpr Size kSizes[] = {{128, 64}, {150, 70}};
 
 /** FreeRDP uses a faster calculation for the colors, which is not as exact. */
 constexpr int kTolerance = 2;
+
+/** The thread sanitizer does not know the threads of the FreeRDP library. */
+constexpr UINT32 kOneThread = THREADING_FLAGS_DISABLE_THREADS;
 
 /** A list of areas of FreeRDP. */
 struct Region {
@@ -101,7 +105,7 @@ public:
 private:
     rdp::ProgressiveDecoder decoder_;
     std::unique_ptr<PROGRESSIVE_CONTEXT, decltype(&progressive_context_free)> context_{
-        progressive_context_new(FALSE), progressive_context_free};
+        progressive_context_new_ex(FALSE, kOneThread), progressive_context_free};
     UINT32 frame_ = 0;
 };
 
@@ -156,7 +160,7 @@ TEST_CASE("RemoteFX gives the same picture as FreeRDP") {
                 std::vector<Rect> damage;
                 rdp::RemoteFxDecoder().draw(data, {0, 0, size.width, size.height}, ours, damage);
                 const std::unique_ptr<RFX_CONTEXT, decltype(&rfx_context_free)> context(
-                    rfx_context_new(FALSE), rfx_context_free);
+                    rfx_context_new_ex(FALSE, kOneThread), rfx_context_free);
                 REQUIRE(rfx_context_reset(context.get(), static_cast<UINT32>(size.width),
                                           static_cast<UINT32>(size.height)));
                 Region region;
