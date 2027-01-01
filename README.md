@@ -14,16 +14,18 @@ against TigerVNC and x11vnc.
 server can do it. It also shows a short phrase, so that two people can
 confirm by telephone that they have the correct computer.
 
-**It is ready for more than VNC.** It can also connect to a computer that uses
-RDP, for example a Windows computer, and to Citrix servers, from WinFrame to
-Citrix Virtual Apps and Desktops. X11 connections will use the same base.
+**It is for more than VNC.** It also connects to Windows Remote Desktop (RDP),
+and to Citrix servers, from WinFrame to Citrix Virtual Apps and Desktops.
+
+**It does more than show a screen.** Two SolidVNC computers can also send files,
+sound, video and chat messages, and print. They can find each other with a code,
+through a [SolidVNC gateway](https://github.com/SolidVNC/gateway).
 
 ## Status
 
-This is early work, and there is no release. The library can connect to a
-VNC server, show the screen, and send the keyboard, the mouse and text. It
-can also be the server for VNC viewers. The RDP client is new. We test each
-change with Windows Server.
+This is early work, and there is no finished release. The RDP client is new. We
+test each change with Windows Server.
+
 Some VNC servers have no encryption. Use them only on a network that you
 trust.
 
@@ -32,6 +34,12 @@ trust.
 - [How to build it](docs/building.md)
 - [How it works](docs/architecture.md)
 - [How it protects a connection](docs/encryption.md)
+- [How two computers connect with a code](docs/gateway.md)
+- [How an organization locks the settings](docs/policy.md)
+- [How it sends video](docs/video.md)
+- [How it prints](docs/printing.md)
+- [How RDP works](docs/rdp.md)
+- [How Citrix connections work](docs/ica.md)
 - [How we test it](docs/testing.md)
 - [How fast it is](docs/benchmarks.md)
 - [How to contribute](CONTRIBUTING.md)
