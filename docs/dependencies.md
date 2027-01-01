@@ -17,7 +17,7 @@ GStreamer is not in the table, because SolidVNC does not contain it. If the
 system has it, `solidvnc::video` loads it. Refer to [Video](video.md).
 
 Mbed TLS also permits GPL-2.0-or-later. SolidVNC uses it with Apache-2.0.
-SolidVNC changes one part of it. Refer to
+SolidVNC changes two parts of it. Refer to
 [Encryption](encryption.md#the-changes-to-mbed-tls).
 
 Linux and macOS supply FreeRDP and OpenSSL. For Windows and for packages,

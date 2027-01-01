@@ -66,7 +66,11 @@ change this. TigerVNC servers have no certificate in their default settings.
 
 ### Encryption of RDP
 
-FreeRDP encrypts RDP connections with OpenSSL, and not with `solidvnc::tls`.
+[Our own RDP client](rdp.md#security) uses `solidvnc::tls`. It follows all of
+the rules above. It also permits the CBC ciphers of TLS 1.2 as the last
+choice, because Windows 7 and 8 need them (`ClientSettings::oldCiphers`).
+
+The other RDP client uses FreeRDP. FreeRDP encrypts RDP connections with OpenSSL, and not with `solidvnc::tls`.
 The identity and the catchphrase of the server are the same as with VNC,
 because `tls::identityFromPem()` makes them from the certificate.
 
@@ -171,16 +175,23 @@ make a regular pattern that looks random, for example in an emulator.
 `cmake/mbedtls.cmake` gets the release and compiles only the necessary files.
 The configuration is in `src/tls/mbedtls`.
 
-`cmake/mbedtls-anonymous.cmake` adds the cipher suite
+`cmake/mbedtls-changes.cmake` adds the cipher suite
 `TLS_ECDH_anon_WITH_AES_256_CBC_SHA` for the client. Mbed TLS has no suite
 without a certificate, and TigerVNC servers use one as their default. The
 client offers this suite only for method 2, and never with a certificate
 suite. The server side never accepts it.
 
+The configuration permits the PSK mode of TLS 1.3, and SolidVNC does not use it.
+Without this mode, a Windows server stops the connection, because it cannot
+send a session ticket.
+
+The script also lets Mbed TLS read a certificate with an empty name for the
+issuer. The RDP servers of FreeRDP make such a certificate.
+
 When you install a new version of Mbed TLS, do these steps:
 
 1. Change the version and the hash in `cmake/mbedtls.cmake`.
-2. If CMake stops in `mbedtls-anonymous.cmake`, compare the text in the
+2. If CMake stops in `mbedtls-changes.cmake`, compare the text in the
    script with the new source.
 3. Do the tests with [real servers](testing.md#tests-with-real-servers).
 

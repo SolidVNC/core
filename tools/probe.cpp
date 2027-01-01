@@ -146,6 +146,8 @@ int operate(const char* program, Session& session, Probe& events, const ProbeOpt
         if (options.click) {
             session.sendPointer(*options.pointer, kLeftButton);
             session.sendPointer(*options.pointer, 0);
+            // The keys must not arrive before the server activates the window.
+            events.waitQuiet(quiet, limit);
         }
     }
     if (options.size.width > 0) session.requestDesktopSize(options.size);

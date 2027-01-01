@@ -51,11 +51,15 @@ solidvnc_test(tls tls/test_tls.cpp)
 target_include_directories(test_tls PRIVATE ${PROJECT_SOURCE_DIR}/src/tls)
 target_link_libraries(test_tls PRIVATE solidvnc_mbedtls)
 
+solidvnc_test(rdp_native rdp_native/test_bitmap.cpp rdp_native/test_input.cpp
+  rdp_native/test_session.cpp rdp_native/test_sign_in.cpp)
+target_link_libraries(test_rdp_native PRIVATE solidvnc_rdp_test_support)
+
 if(SOLIDVNC_RDP)
-  solidvnc_test(rdp rdp/test_clipboard.cpp rdp/test_input.cpp rdp/test_session.cpp
+  solidvnc_test(rdp rdp/test_clipboard.cpp rdp/test_codecs.cpp rdp/test_session.cpp
     rdp/test_sound.cpp)
   target_include_directories(test_rdp PRIVATE ${PROJECT_SOURCE_DIR}/src/rdp)
-  target_link_libraries(test_rdp PRIVATE solidvnc::rdp solidvnc_freerdp)
+  target_link_libraries(test_rdp PRIVATE solidvnc::rdp solidvnc_rdp_test_support solidvnc_freerdp)
 endif()
 
 solidvnc_test(files files/test_exchange.cpp files/test_local_files.cpp)
