@@ -16,6 +16,7 @@ $Probe = (Resolve-Path $Probe).Path
 $user = 'solidvnc-test'
 $typed = Join-Path $env:PUBLIC 'typed.txt'
 $script:failed = $false
+$start = Get-Date
 $work = (New-Item -ItemType Directory -Force $Directory).FullName
 Remove-Item $typed -ErrorAction Ignore
 
@@ -85,6 +86,14 @@ try {
     $env:PROBE_PASSWORD = 'wrong'
     $log = Connect-Probe '-t', '20'
     Show-Result 'wrong-password' ("$log" -match 'did not accept the user name') $log
+    if ($script:failed) {
+        # The server tells only its own event log why it refused a connection.
+        $logs = 'System', 'Security', 'Microsoft-Windows-TerminalServices-*', 'Microsoft-Windows-RemoteDesktopServices-*'
+        Get-WinEvent -ListLog $logs -ErrorAction Ignore | Where-Object RecordCount | ForEach-Object {
+            Get-WinEvent -MaxEvents 12 -FilterHashtable @{ LogName = $_.LogName; StartTime = $start } `
+                -ErrorAction Ignore | Format-List LogName, TimeCreated, Id, Message | Out-Host
+        }
+    }
 } finally {
     Remove-LocalUser $user
 }

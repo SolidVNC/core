@@ -438,6 +438,12 @@ std::size_t TlsStream::readSome(std::span<std::uint8_t> out) {
             case 0:
             case MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY:
                 return 0;
+            case MBEDTLS_ERR_SSL_FATAL_ALERT_MESSAGE: {
+                const std::scoped_lock lock(engine_->mutex);
+                throw EncryptionError(
+                    "The other computer stopped the encrypted connection (TLS alert " +
+                    std::to_string(mbedtls_ssl_get_fatal_alert(engine_->context.get())) + ").");
+            }
             default:
                 check(result, "read the encrypted data");
         }
