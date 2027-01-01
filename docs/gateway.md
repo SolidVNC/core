@@ -88,6 +88,8 @@ that a new version can add more of them:
 
 - `STUN,HOST,PORT`
 - `TURN,HOST,PORT,USER,PASSWORD`, with the user and the password in Base64
+- `TURNTCP,HOST,PORT,USER,PASSWORD`, to reach the server with TCP
+- `TURNTLS,HOST,PORT,USER,PASSWORD`, to reach the server with TLS
 
 The host `-` is the address of the gateway itself.
 

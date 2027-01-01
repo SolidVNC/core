@@ -75,9 +75,21 @@ this kind.
 | Same port | New port | TURN server, if the first router also examines the port of the sender |
 | New port | New port | TURN server |
 | Blocks UDP to unknown computers | All | TURN server |
+| Blocks all UDP | All | TURN server, with TCP or TLS |
 
-A network that blocks all UDP packets cannot use these connections. Refer to
-[Limits](#limits).
+### Networks that block UDP
+
+`TurnServer::transport` selects how the computer reaches a TURN server: with
+UDP, TCP or TLS. Add the same server one time for each method. The library
+uses UDP if it can, because TCP stops all data when one packet is lost.
+
+The library does not examine the certificate of a TURN server. The password
+protects the requests, and the data has its own encryption. TLS is only for
+networks that permit no other data.
+
+`TurnTunnel` carries the packets in the TCP connection. It keeps a maximum of
+128 KB that it cannot send immediately, and drops more packets. Thus
+`RateControl` sees the speed of the network, as with UDP.
 
 ## The packets
 
@@ -137,6 +149,7 @@ would get almost nothing.
 | `CongestionControl` | The base class of the methods for the speed |
 | `PathFinder` | The search for the best path |
 | `Relay` | An address on a TURN server |
+| `TurnTunnel` | A TCP connection or a TLS connection to a TURN server |
 | `StunMessage` | Reads and writes the messages of STUN and TURN |
 | `GatewayHost`, `GatewayClient` | The two sides at the gateway |
 | `DirectConnection` | Joins the parts, and operates the sockets in a thread |
@@ -171,8 +184,10 @@ The client shows the path, the time of the first answer and the speed.
 
 ## Limits
 
-- The library sends to a TURN server with UDP only. A network that permits
-  only TCP or TLS has no connection.
+- A network that permits only the connections of a web proxy has no
+  connection.
+- If the TCP connection to a TURN server ends, the library does not make it
+  again. It uses a different path if there is one.
 - The library finds the address of the usual network connection and the
   addresses of the computer name. It does not ask the system for all of them.
 - The sockets do not change after the start. If the computer goes to a
