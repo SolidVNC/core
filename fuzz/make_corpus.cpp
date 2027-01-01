@@ -3,18 +3,22 @@
 // Writes the first inputs of the fuzz tests. Each test has a directory with its
 // name. fuzz_session gets the data of VNC servers, one file for each encoding
 // and each handshake. fuzz_server gets the data of VNC clients, fuzz_peer gets
-// the messages between two SolidVNC computers, and fuzz_ica gets the data of
-// Citrix servers.
+// the messages between two SolidVNC computers, fuzz_ica gets the data of
+// Citrix servers, and fuzz_record gets recordings.
+#include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <span>
 #include <string>
+#include <thread>
 
 #include "color_script.h"
 #include "fake_server.h"
 #include "ica_server.h"
+#include "memory_file.h"
 #include "screens.h"
+#include "solidvnc/record/recorder.h"
 #include "solidvnc/rfb/encodings.h"
 #include "zstd_codec.h"
 
@@ -146,6 +150,7 @@ void savePeers(const std::filesystem::path& directory) {
         data.u8(side);
         data.u8(0).u16(5).u8(1).u32(0xFFFFFFFF);
         data.u8(1).u16(9).u8(1).u8(3).text("Kimtext");
+        data.u8(0).u16(2).u8(2).u8(1);
         save(directory / ("chat-" + std::to_string(side)), data.data());
 
         // A file from the other side, and then the answers for a file to the other side.
@@ -173,6 +178,27 @@ void savePeers(const std::filesystem::path& directory) {
         }
         save(directory / ("file-" + std::to_string(side)), data.data());
     }
+}
+
+/**
+ * Write recordings, with and without the end.
+ * @param directory  The directory for the files.
+ */
+void saveRecordings(const std::filesystem::path& directory) {
+    constexpr Size kSize{100, 60};
+    constexpr Rect kFull{0, 0, kSize.width, kSize.height};
+    Bytes file;
+    rfb::ServerScreen screen(kSize, "name");
+    record::Recorder recorder(screen, std::make_unique<MemoryFile>(file));
+    screen.update(textScreen(kSize), {&kFull, 1});
+    screen.setCursor({{2, 1}, {1, 0}, {0xFF102030, 0}});
+    recorder.addChat("text", "Kim");
+    recorder.addSound({8000, 1}, std::vector<std::int16_t>(800, 9));
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    screen.resize({80, 50});
+    recorder.stop();
+    save(directory / "complete", file);
+    save(directory / "no-end", std::span(file).first(file.size() - 20));
 }
 
 /**
@@ -222,5 +248,6 @@ int main(int count, char** values) {
     make("fuzz_server", saveClients);
     make("fuzz_peer", savePeers);
     make("fuzz_ica", saveIcaServers);
+    make("fuzz_record", saveRecordings);
     return 0;
 }

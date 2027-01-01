@@ -40,6 +40,14 @@ public:
     }
 
     /**
+     * Add a 64-bit value.
+     * @param value  The value.
+     */
+    ByteWriter& u64(std::uint64_t value) {
+        return u32(static_cast<std::uint32_t>(value >> 32)).u32(static_cast<std::uint32_t>(value));
+    }
+
+    /**
      * Add a signed 32-bit value.
      * @param value  The value.
      */

@@ -48,6 +48,13 @@ public:
         static_cast<void>(samples);
     }
 
+    /**
+     * The other computer started or ended a recording of this session. Show it
+     * to the user for all of the time.
+     * @param on  True if it records now.
+     */
+    virtual void onRecordingChanged(bool on) { static_cast<void>(on); }
+
     // The events of the file transfers. Do not wait for the disk or for a person
     // in these functions, because the picture waits. An event can also come
     // immediately after a different thread stopped the transfer.

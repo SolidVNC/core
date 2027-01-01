@@ -12,6 +12,7 @@
 #include "monitors.h"
 #include "peer_channel.h"
 #include "pixel_format.h"
+#include "rectangles.h"
 #include "server_sign_in.h"
 #include "solidvnc/base/error.h"
 #include "solidvnc/base/text.h"
@@ -22,35 +23,6 @@ namespace {
 
 constexpr std::size_t kMaxRectangles = 0xFFFE;
 constexpr std::size_t kSendSize = 64 * 1024;
-
-/**
- * Add the header of a rectangle to a message.
- * @param out       The message.
- * @param area      The rectangle.
- * @param encoding  The encoding number.
- */
-void putHeader(ByteWriter& out, const Rect& area, std::int32_t encoding) {
-    out.u16(clampToU16(area.x)).u16(clampToU16(area.y));
-    out.u16(clampToU16(area.width)).u16(clampToU16(area.height)).s32(encoding);
-}
-
-/**
- * Cut the damaged areas into rectangles that an encoder permits.
- * @param areas  The areas.
- * @param limit  The largest rectangle.
- */
-std::vector<Rect> cut(const std::vector<Rect>& areas, Size limit) {
-    std::vector<Rect> list;
-    for (const Rect& area : areas) {
-        for (int y = 0; y < area.height; y += limit.height) {
-            for (int x = 0; x < area.width; x += limit.width) {
-                list.push_back({area.x + x, area.y + y, std::min(limit.width, area.width - x),
-                                std::min(limit.height, area.height - y)});
-            }
-        }
-    }
-    return list;
-}
 
 }  // namespace
 
@@ -335,6 +307,10 @@ bool ServerSession::sendClipboard(std::string_view text) {
 Feature ServerSession::features() const noexcept { return peer_->features(); }
 
 PeerFiles& ServerSession::files() noexcept { return peer_->files(); }
+
+RecordingNotice ServerSession::announceRecording(bool on) {
+    return peer_->announceRecording(on);
+}
 
 void ServerSession::permit(Feature features) { peer_->permit(features); }
 

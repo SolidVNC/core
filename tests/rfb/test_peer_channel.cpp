@@ -29,6 +29,8 @@ public:
         sound.insert(sound.end(), samples.begin(), samples.end());
     }
 
+    void onRecordingChanged(bool on) override { recording.push_back(on); }
+
     /**
      * Make a side.
      * @param side       The side.
@@ -61,6 +63,7 @@ public:
 
     int changes = 0;
     std::vector<std::string> chat;
+    std::vector<bool> recording;
     std::vector<SoundFormat> formats;
     std::vector<std::int16_t> sound;
     PeerChannel channel;
@@ -233,5 +236,42 @@ TEST_CASE("The server sends sound in small pieces") {
         CHECK(server.next().size() == 5);
         CHECK(server.channel.sendSound(format, piece));
         CHECK(server.next().front() == 1);  // The format comes again.
+    }
+}
+
+TEST_CASE("Each side tells the other side about a recording") {
+    Side server(PeerSide::Server, Feature::Recording);
+    Side client(PeerSide::Client, Feature::Recording);
+    const auto move = [](Side& from, Side& to) {
+        for (Bytes data = from.next(); !data.empty(); data = from.next()) {
+            to.read(0, W().bytes(data));
+        }
+    };
+    SUBCASE("A recording that is older than the connection") {
+        CHECK(server.channel.announceRecording(true) == RecordingNotice::CannotTell);
+        server.channel.start();
+        move(server, client);
+        CHECK(client.recording == std::vector{true});
+        CHECK(server.channel.announceRecording(true) == RecordingNotice::Told);
+        CHECK_FALSE(server.channel.hasOutput());
+    }
+    SUBCASE("The client needs a permission") {
+        server.channel.start();
+        move(server, client);
+        move(client, server);
+        CHECK(client.channel.announceRecording(true) == RecordingNotice::Told);
+        move(client, server);
+        server.channel.permit(Feature::None);
+        move(server, client);
+        CHECK(client.changes == 2);
+        CHECK(client.channel.announceRecording(false) == RecordingNotice::Told);
+        move(client, server);
+        CHECK(server.recording == std::vector{true, false});
+        CHECK(client.channel.announceRecording(true) == RecordingNotice::NotPermitted);
+        CHECK_FALSE(client.channel.hasOutput());
+        CHECK(server.channel.announceRecording(true) == RecordingNotice::Told);
+    }
+    SUBCASE("A message without its value") {
+        CHECK_THROWS_AS(client.read(0, W().u8(2)), ProtocolError);
     }
 }

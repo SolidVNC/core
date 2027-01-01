@@ -178,7 +178,7 @@ void ClientSession::initialize() {
         functions.push_back(encoding::kFirstZstdWindow +
                             windowLogFor(options_.compressionMemory));
     }
-    peerOffered_ = connection_->encrypted() && peer_->useful();
+    peerOffered_ = connection_->encrypted();
     if (peerOffered_) functions.push_back(encoding::kPeerChannel);
     ByteWriter encodings;
     encodings.u8(kSetEncodings).pad(1).u16(
@@ -359,6 +359,10 @@ void ClientSession::sendPeerMessages() {
 }
 
 PeerFiles* ClientSession::files() noexcept { return &peer_->files(); }
+
+RecordingNotice ClientSession::announceRecording(bool on) {
+    return peer_->announceRecording(on);
+}
 
 bool ClientSession::doSendChat(std::string_view text) { return peer_->sendChat(text, {}); }
 
