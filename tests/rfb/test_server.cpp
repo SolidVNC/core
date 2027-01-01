@@ -743,7 +743,8 @@ public:
      * @return False if this uses too much time.
      */
     bool playUntil(const std::function<bool()>& condition) {
-        const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+        auto last = std::chrono::steady_clock::now();
+        const auto end = last + std::chrono::seconds(20);
         while (!condition()) {
             if (std::chrono::steady_clock::now() > end) return false;
             const Framebuffer photo = photoScreen({kWindow.width, kWindow.height}, ++frame_);
@@ -751,6 +752,9 @@ public:
                 std::copy_n(photo.row(y), kWindow.width, picture.row(kWindow.y + y) + kWindow.x);
             }
             screen.update(picture, std::span(&kWindow, 1));
+            const auto now = std::chrono::steady_clock::now();
+            longestPause = std::max(longestPause, now - last);
+            last = now;
             std::this_thread::sleep_for(std::chrono::milliseconds(15));
         }
         return true;
@@ -758,6 +762,7 @@ public:
 
     rfb::ServerScreen screen;
     Framebuffer picture;
+    std::chrono::steady_clock::duration longestPause{};  ///< The longest time between two frames.
 
 private:
     std::uint32_t frame_ = 0;
@@ -780,7 +785,9 @@ TEST_CASE("A video goes as H.264, and the exact picture follows") {
         video.picture.fill({0, 0, 320, 40}, 0x123456);
         video.screen.update(video.picture, std::vector<Rect>{{0, 0, 320, 40}});
         CHECK(link.shows(video.picture));
-        CHECK(codec.encoders == round);
+        // In a slow simulator, the video stops and starts again.
+        const bool isSmooth = video.longestPause < std::chrono::milliseconds(200);
+        CHECK((isSmooth ? codec.encoders == round : codec.encoders >= round));
     }
     // The size changes while the video plays.
     const int before = codec.decoded;
