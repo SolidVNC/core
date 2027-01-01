@@ -21,7 +21,7 @@ if(SOLIDVNC_FUZZ)
 endif()
 
 string(REGEX MATCH "-msdos" solidvnc_dos "${CLANG_RETRO_TRIPLE}")
-string(REGEX MATCH "-apple-macos9?$" solidvnc_classic_mac "${CLANG_RETRO_TRIPLE}")
+string(REGEX MATCH "^(m68k|powerpc)-apple-macos9?$" solidvnc_classic_mac "${CLANG_RETRO_TRIPLE}")
 if(solidvnc_dos OR solidvnc_classic_mac)
   # It has no accounts, no random numbers, and threads that operate until they wait.
   set(solidvnc_simple_system ON)

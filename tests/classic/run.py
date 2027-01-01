@@ -194,13 +194,15 @@ def stop_late(system, timeout):
     os._exit(1)
 
 
-def simulate(tools, program, files, timeout):
+def simulate(tools, program, files, timeout, screen=None):
     """Run one program in this process. It ends the process.
 
     tools    The directory of the simulators.
     program  The path of the program.
     files    The names and the contents of the files that the program can read.
     timeout  The time limit in seconds.
+    screen   A mixin for FakeScreen, or None. For a PowerPC program, its
+             function add_functions() can supply more functions of the system.
     """
     sys.path.insert(0, str(tools))
     powerpc = is_powerpc(program)
@@ -232,6 +234,8 @@ def simulate(tools, program, files, timeout):
         """The fake network."""
 
     sim68k.FakeOS, sim68k.FakeNet = Heap, Network
+    if screen:
+        sim68k.FakeScreen = type("Screen", (screen, sim68k.FakeScreen), {})
     options = ["--exit-status", "--steps", "0"]
     if not powerpc:
         sim68k.A5_AT, sim68k.CODE_AT = 8 * MEGABYTE, 9 * MEGABYTE
@@ -246,7 +250,9 @@ def simulate(tools, program, files, timeout):
          "    funcs[\"SetApplLimit\"] = lambda: memory(0xA02D)\n"
          "    funcs[\"MaxApplZone\"] = lambda: memory(0xA063)\n"
          "    funcs[\"FreeMem\"] = lambda: ret(memory(0xA01C)[1])\n"
-         "    funcs[\"GetIndResource\"] = lambda: ret(0)\n")])
+         "    funcs[\"GetIndResource\"] = lambda: ret(0)\n"
+         "    if hasattr(screen, \"add_functions\"):\n"
+         "        screen.add_functions(funcs, arg, sarg, ret)\n")])
     # Keep the distances between the areas at the end of the memory.
     for name in ("STUBS", "TVECS", "STACK_TOP", "RETURN", "THREAD_END", "BOOT", "MEM_SIZE"):
         setattr(simppc, name, getattr(simppc, name) + 224 * MEGABYTE)

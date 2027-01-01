@@ -8,7 +8,7 @@
 // An old C library can have wrong functions. Refer to src/base/classic_math.cpp.
 TEST_CASE("The mathematical functions are correct") {
     // The compiler must not calculate the results.
-    volatile double number = 2.75, negative = -7.5, large = 1e10, small = 0.3;
+    volatile double number = 2.75, exponent = 2.75, negative = -7.5, large = 1e10, small = 0.3;
     CHECK(std::floor(number) == 2);
     CHECK(std::floor(negative) == -8);
     CHECK(std::ceil(number) == 3);
@@ -25,7 +25,7 @@ TEST_CASE("The mathematical functions are correct") {
     CHECK(std::hypot(number, negative) == doctest::Approx(7.98827265).epsilon(1e-8));
     CHECK(std::fmod(negative, number) == -2);
     CHECK(std::ldexp(number, 10) == 2816);
-    CHECK(std::pow(number, number) == doctest::Approx(16.1497167).epsilon(1e-8));
+    CHECK(std::pow(number, exponent) == doctest::Approx(16.1497167).epsilon(1e-8));
     CHECK(std::log(small) == doctest::Approx(-1.2039728).epsilon(1e-6));
     CHECK(std::atan2(negative, number) == doctest::Approx(-1.2193515).epsilon(1e-6));
     int power = 0;
@@ -34,9 +34,9 @@ TEST_CASE("The mathematical functions are correct") {
     double whole = 0;
     CHECK(std::modf(negative, &whole) == -0.5);
     CHECK(whole == -7);
-    volatile double infinity = std::numeric_limits<double>::infinity();
+    volatile double infinity = std::numeric_limits<double>::infinity(), same = infinity;
     CHECK(std::isinf(infinity));
-    CHECK(std::isnan(infinity - infinity));
+    CHECK(std::isnan(infinity - same));
     CHECK(std::isfinite(number));
     CHECK(std::signbit(negative));
 }
