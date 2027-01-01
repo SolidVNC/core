@@ -15,8 +15,11 @@ struct ClientOptions {
     /** The size of the remote screen. Old servers can only have a maximum of 1024 x 768. */
     Size screen{800, 600};
 
-    /** The number of colors of the remote screen: 16 or 256. */
-    int colors = 256;
+    /**
+     * The number of colors of the remote screen: 16, 256, 1 << 15 or 1 << 24.
+     * WinFrame has a maximum of 256. Later servers have a minimum of 1 << 15.
+     */
+    int colors = 1 << 24;
 
     /** The name that the administrator of the server sees, as UTF-8 text. */
     std::string clientName = "SolidVNC";
@@ -34,9 +37,12 @@ struct ClientOptions {
 /**
  * A session with a Citrix server. It uses the ICA 3.0 protocol.
  *
- * The user signs in on the remote screen, thus the session does not ask for
- * credentials. Old servers have no safe encryption. The listener gets this
- * information in onSecurity().
+ * MetaFrame XP and later servers ask for the credentials in onCredentials().
+ * The user name can have a domain: "DOMAIN\name". If the user name is empty,
+ * the user signs in on the remote screen. With WinFrame, this is always so.
+ *
+ * The session has no safe encryption. The listener gets this information in
+ * onSecurity().
  */
 class ClientSession final : public Session {
 public:

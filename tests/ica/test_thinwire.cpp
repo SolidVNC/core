@@ -9,7 +9,7 @@
 #include "ica_server.h"
 #include "screens.h"
 #include "solidvnc/base/error.h"
-#include "thinwire.h"
+#include "thinwire_screen.h"
 
 using namespace solidvnc;
 using namespace solidvnc::ica;
@@ -19,29 +19,16 @@ namespace {
 
 using Art = std::vector<std::string>;
 
-/** A decoder with a small screen. */
-class Screen final : public ThinwireListener, private InputStream {
+/** A decoder with a small screen that has a palette. */
+class Screen final : public ThinwireScreen {
 public:
     /**
      * Start a screen. Its pixels are 0.
      * @param size    The size.
      * @param colors  16 or 256.
      */
-    explicit Screen(Size size = {12, 6}, int colors = 256) : decoder_(*this, *this) {
+    explicit Screen(Size size = {12, 6}, int colors = 256) {
         draw(DrawScript().screen(size, colors));
-    }
-
-    /**
-     * Do all of the commands.
-     * @param script  The commands.
-     */
-    void draw(const DrawScript& script) {
-        data_ = script.data();
-        position_ = 0;
-        while (position_ < data_.size()) {
-            decoder_.step();
-            decoder_.render(picture_);
-        }
     }
 
     /**
@@ -50,10 +37,10 @@ public:
      */
     Art art(char dot = '.') const {
         Art rows;
-        for (int y = 0; y < picture_.size().height; ++y) {
+        for (int y = 0; y < picture().size().height; ++y) {
             std::string row;
-            for (int x = 0; x < picture_.size().width; ++x) {
-                const auto color = std::find(kColors.begin(), kColors.end(), picture_.row(y)[x]);
+            for (int x = 0; x < picture().size().width; ++x) {
+                const auto color = std::find(kColors.begin(), kColors.end(), pixel(x, y));
                 const auto index = static_cast<std::size_t>(color - kColors.begin());
                 row += index == 0 ? dot : "0123456789abcdef?"[index];
             }
@@ -62,37 +49,11 @@ public:
         return rows;
     }
 
-    void onScreen(Size size) override {
-        if (size.area() > 100000) throw LimitError("The screen is too large for a test.");
-        picture_.resize(size);
-    }
-    void onPointer(const CursorImage& pointer) override { pointers.push_back(pointer); }
-
-    /** Get the color of a pixel. */
-    Pixel pixel(int x, int y) const { return picture_.row(y)[x]; }
-
-    std::vector<CursorImage> pointers;
-
 private:
     /** The colors of a screen with 16 colors. */
     static constexpr std::array<Pixel, 16> kColors{
         0x000000, 0x800000, 0x008000, 0x808000, 0x000080, 0x800080, 0x008080, 0x808080,
         0xC0C0C0, 0xFF0000, 0x00FF00, 0xFFFF00, 0x0000FF, 0xFF00FF, 0x00FFFF, 0xFFFFFF};
-
-    /**
-     * Give one byte each time, so that position_ is always correct.
-     * @param out  Receives the byte.
-     */
-    std::size_t readSome(std::span<std::uint8_t> out) override {
-        if (position_ == data_.size()) return 0;
-        out[0] = data_[position_++];
-        return 1;
-    }
-
-    Bytes data_;
-    std::size_t position_ = 0;
-    Framebuffer picture_;
-    Thinwire decoder_;
 };
 
 }  // namespace

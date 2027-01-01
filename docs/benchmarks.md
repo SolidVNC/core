@@ -62,8 +62,10 @@ This table shows Tight at level 2 with different block sizes:
 ## Citrix
 
 `bench_ica` measures the time to decode the data of a Citrix server with a
-screen of 1024 x 768 pixels and 256 colors. The computer was a virtual machine
-with GCC 13. "Protected" data has the compression and the Basic encryption.
+screen of 1024 x 768 pixels. The computer was a virtual machine with GCC 13.
+"Protected" data has the compression and the Basic encryption.
+
+With 256 colors, for WinFrame:
 
 | Load | Plain | Protected |
 | --- | --- | --- |
@@ -73,9 +75,19 @@ with GCC 13. "Protected" data has the compression and the Basic encryption.
 | Photo with noise | 791 KB, 2.0 ms | 756 KB, 11 ms |
 | 1000 long lines | 11 KB, 10 ms | 8.5 KB, 10 ms |
 
-All of the loads are quicker than one update of a 60 Hz screen. The slowest
-part is the compression: it expands approximately 80 MB each second, which is
-much more than the networks of these servers can send.
+With full colors, for MetaFrame XP and later servers:
+
+| Load | Plain | Protected |
+| --- | --- | --- |
+| A page of text (6144 letters) | 13 KB, 1.3 ms | 2.1 KB, 1.4 ms |
+| Scroll by one line | 0.3 KB, 0.7 ms | less than 0.1 KB, 0.7 ms |
+| Photo with noise | 1408 KB, 4.9 ms | 1369 KB, 21 ms |
+| Color gradient | 29 KB, 0.8 ms | 3.7 KB, 1.1 ms |
+
+Almost all of the loads are quicker than one update of a 60 Hz screen. The
+slowest part is the compression: it expands approximately 80 MB each second,
+which is much more than the networks of these servers can send. A full screen of
+noise is the exception. The Linux agent does not use this compression.
 
 ## Decisions
 

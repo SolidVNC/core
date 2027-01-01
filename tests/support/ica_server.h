@@ -10,6 +10,7 @@
 #include <string_view>
 #include <vector>
 
+#include "byte_script.h"
 #include "canvas.h"
 #include "little_endian.h"
 #include "solidvnc/ica/framing.h"
@@ -17,27 +18,8 @@
 namespace solidvnc::test {
 
 /** Makes the drawing commands of a Citrix server. Each function adds one item. */
-class DrawScript {
+class DrawScript : public ByteScript<DrawScript> {
 public:
-    /**
-     * Add bytes.
-     * @param values  The bytes.
-     */
-    DrawScript& bytes(std::initializer_list<int> values);
-
-    /**
-     * Add bytes.
-     * @param values  The bytes.
-     */
-    DrawScript& bytes(std::span<const std::uint8_t> values);
-
-    /**
-     * Add a little-endian number.
-     * @param value  The number.
-     * @param count  The number of bytes.
-     */
-    DrawScript& number(std::uint32_t value, int count);
-
     /**
      * Add two numbers of 12 bits.
      * @param first   The first number.
@@ -102,9 +84,6 @@ public:
      */
     DrawScript& point(Point point, bool last = false);
 
-    /** Get the commands. */
-    const ica::Bytes& data() const { return data_; }
-
 private:
     /**
      * Add the two colors of a text.
@@ -113,7 +92,6 @@ private:
      */
     void textColors(int color, int background);
 
-    ica::Bytes data_;
     bool deep_ = true;               ///< The screen has 256 colors.
     std::array<bool, 128> sent_{};  ///< The letters that the client has.
 };
@@ -165,6 +143,7 @@ public:
         bool compress = false;
         std::uint8_t key = kTestKey;  ///< The key that the client selects.
         ica::Priority priority = ica::Priority::High;  ///< The priority of each buffer.
+        bool modern = false;  ///< Start the handshake as MetaFrame XP and later servers do.
     };
 
     /**
@@ -183,7 +162,17 @@ public:
      * Send the data of the picture channel.
      * @param drawing  The drawing commands.
      */
-    IcaServer& draw(const DrawScript& drawing);
+    IcaServer& draw(const ica::Bytes& drawing);
+
+    /**
+     * Send the data of the picture channel.
+     * @tparam Script  The class that makes the commands.
+     * @param drawing  The drawing commands.
+     */
+    template <class Script>
+    IcaServer& draw(const Script& drawing) {
+        return draw(drawing.data());
+    }
 
     /** Stop the encryption, as a server does after the sign-in. */
     IcaServer& stopEncryption();

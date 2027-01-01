@@ -1,13 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-SolidVNC-Commercial
 #pragma once
 
-#include <array>
 #include <memory>
 #include <vector>
 
-#include "bitmap.h"
-#include "canvas.h"
-#include "object_cache.h"
+#include "little_endian.h"
 #include "solidvnc/base/framebuffer.h"
 #include "solidvnc/base/session.h"
 #include "wire_reader.h"
@@ -33,105 +30,57 @@ public:
      * @param pointer  The shape.
      */
     virtual void onPointer(const CursorImage& pointer) = 0;
+
+    /**
+     * The decoder has an answer for the server.
+     * @param answer  The data of the answer.
+     */
+    virtual void onAnswer(const Bytes& answer) = 0;
 };
 
-/** Reads the patterns that fill areas, and remembers them for the server. */
-class BrushReader {
+/**
+ * The base class of the two generations of the picture format. Each one has
+ * its own commands and its own screen.
+ */
+class PictureDecoder {
 public:
-    /**
-     * Read a brush.
-     * @param reader   The source.
-     * @param colors   The number of colors of the screen.
-     * @param cache    The cache for the color patterns.
-     * @param letters  The cache for the small patterns.
-     * @return The brush. It is correct until the next call.
-     */
-    const Brush& read(WireReader& reader, int colors, ObjectCache& cache, ObjectCache& letters);
+    virtual ~PictureDecoder() = default;
 
-private:
     /**
-     * Read the pattern of a new brush.
-     * @param reader   The source.
-     * @param colors   The number of colors of the screen.
-     * @param cache    The cache for the color patterns.
-     * @param letters  The cache for the small patterns.
-     * @param keep     False if the brush is for only one command.
+     * Do a command.
+     * @param number  The command number. The reader is at the data of the command.
+     * @throws ProtocolError  The command is not known, or its data is not correct.
      */
-    Brush define(WireReader& reader, int colors, ObjectCache& cache, ObjectCache& letters,
-                 bool keep);
+    virtual void run(int number) = 0;
 
-    Brush current_;
-    std::array<Brush, 112> objects_{};
+    /** Tell if the picture changed after the last call of render(). */
+    virtual bool damaged() const noexcept = 0;
+
+    /**
+     * Draw the changes in the picture of the session.
+     * @param picture  The picture. It must have the size of the screen.
+     * @return The areas that changed.
+     */
+    virtual std::vector<Rect> render(Framebuffer& picture) = 0;
 };
 
-/** The data that all of the commands use. */
-struct Workspace {
-    /**
-     * Make an empty workspace.
-     * @param channel   The data of the picture channel.
-     * @param receiver  Receives the events.
-     */
-    Workspace(InputStream& channel, ThinwireListener& receiver)
-        : reader(channel), listener(receiver) {}
+/**
+ * Get a pixel of a pointer that only has the two Windows masks.
+ * @param keep    The bit of the first mask.
+ * @param invert  The bit of the second mask.
+ * @return A pixel for CursorImage. With the two bits, Windows inverts the
+ *         screen. Black is visible on most text.
+ */
+constexpr Pixel maskedPixel(bool keep, bool invert) {
+    constexpr Pixel kBlack = 0xFF000000;
+    if (invert) return keep ? kBlack : 0xFFFFFFFF;
+    return keep ? 0 : kBlack;
+}
 
-    /** Tell if the screen has 256 colors. The other screens have 16 colors. */
-    bool deep() const { return colors == 256; }
-
-    /** Get the map from the 16 standard colors to the colors of the screen. */
-    const ColorMap& standardMap() const;
-
-    /**
-     * Read an operation, and a brush if the operation uses a pattern.
-     * @param brush  Receives the brush, or null.
-     */
-    RasterOp readOperation(const Brush*& brush);
-
-    /** Read the brush that an operation uses. */
-    const Brush* readBrush() { return &brushes.read(reader, colors, cache, letters); }
-
-    WireReader reader;
-    ThinwireListener& listener;
-    Canvas canvas;
-    int colors = 256;
-    std::array<Pixel, 256> palette{};  ///< The color of each color number.
-    ObjectCache cache{kCacheSize, BlockSize::Bytes128};
-    ObjectCache letters{4096 * 32, BlockSize::Bytes32};  ///< Small letters and patterns.
-    BrushReader brushes;
-};
-
-/** A group of related commands of the server. It keeps the data that only they use. */
-class CommandGroup {
-public:
-    virtual ~CommandGroup() = default;
-
-    /**
-     * Do a command if it is in this group.
-     * @param number  The command number.
-     * @param work    The shared data.
-     * @return False if the command is not in this group.
-     */
-    virtual bool run(int number, Workspace& work) = 0;
-};
-
-/** Make the commands that fill areas. */
-std::unique_ptr<CommandGroup> makeFillCommands();
-
-/** Make the commands that copy areas of the screen, and keep areas for later. */
-std::unique_ptr<CommandGroup> makeCopyCommands();
-
-/** Make the commands that draw pictures. */
-std::unique_ptr<CommandGroup> makeBitmapCommands();
-
-/** Make the commands that draw text. */
-std::unique_ptr<CommandGroup> makeTextCommands();
-
-/** Make the commands that draw lines. */
-std::unique_ptr<CommandGroup> makeLineCommands();
-
-/** Make the commands for the screen size, the colors and the mouse pointer. */
-std::unique_ptr<CommandGroup> makeScreenCommands();
-
-/** Decodes the picture channel of a Citrix server (Thinwire, version 3). */
+/**
+ * Decodes the picture channel of a Citrix server (Thinwire). The server
+ * selects the generation of the format with its first command.
+ */
 class Thinwire {
 public:
     /**
@@ -145,18 +94,20 @@ public:
     void step();
 
     /** Tell if the picture changed after the last call of render(). */
-    bool damaged() const noexcept { return work_.canvas.damaged(); }
+    bool damaged() const noexcept { return active_->damaged(); }
 
     /**
      * Draw the changes in the picture of the session.
      * @param picture  The picture. It must have the size of the screen.
      * @return The areas that changed.
      */
-    std::vector<Rect> render(Framebuffer& picture);
+    std::vector<Rect> render(Framebuffer& picture) { return active_->render(picture); }
 
 private:
-    Workspace work_;
-    std::vector<std::unique_ptr<CommandGroup>> groups_;
+    WireReader reader_;
+    std::unique_ptr<PictureDecoder> palette_;
+    std::unique_ptr<PictureDecoder> color_;
+    PictureDecoder* active_;
 };
 
 }  // namespace solidvnc::ica

@@ -39,7 +39,8 @@ TEST_CASE("The expander gives the original data") {
     // A small alphabet makes long strings. A large one fills the dictionary many times.
     for (const int alphabet : {1, 2, 5, 40, 256}) {
         std::vector<Bytes> packets;
-        for (int i = 0; i < 60; ++i) {
+        // Some of the packets end exactly when the dictionary is full.
+        for (int i = 0; i < 400; ++i) {
             Bytes packet(static_cast<std::size_t>(random.below(600)));
             for (std::uint8_t& byte : packet) byte = static_cast<std::uint8_t>(random.below(alphabet));
             packets.push_back(packet);

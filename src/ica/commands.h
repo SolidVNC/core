@@ -20,10 +20,19 @@ enum Command : std::uint8_t {
     kChannelByte = 0x2F,
     kChannelData = 0x30,
     kLongChannelData = 0x31,
+    kPictureAnswer = 0x3A,
+    kCredentials = 0x44,
 };
 
 /** The virtual channel for the picture. */
 constexpr std::uint8_t kPictureChannel = 9;
+
+/**
+ * Make a command that has its length in two bytes.
+ * @param command  The command.
+ * @param data     The data.
+ */
+Bytes makeCommand(Command command, const Bytes& data);
 
 /** Receives the commands that are not for the picture. */
 class CommandListener {
@@ -32,6 +41,9 @@ public:
 
     /** The server made a sound signal. */
     virtual void onBeep() = 0;
+
+    /** The server asks for the user name and the password. */
+    virtual void onCredentialsRequest() = 0;
 };
 
 /** Gives the data of the picture channel, and uses the other commands of the server. */
