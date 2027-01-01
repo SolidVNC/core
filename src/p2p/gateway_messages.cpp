@@ -14,6 +14,7 @@ namespace solidvnc::p2p {
 namespace {
 
 constexpr std::size_t kMaxServers = 16;
+constexpr std::array<std::string_view, 3> kTurnWords{"TURN", "TURNTCP", "TURNTLS"};  ///< In the sequence of TurnTransport.
 
 /**
  * Divide a text.
@@ -89,8 +90,9 @@ void addServers(const GatewayMessage& message, const std::string& gateway, Direc
         const std::vector<std::string> parts = split(word, ',');
         if (parts[0] == "STUN" && parts.size() == 3) {
             options.stunServers.push_back(readAddress(parts, gateway));
-        } else if (parts[0] == "TURN" && parts.size() == 5) {
-            options.turnServers.push_back({readAddress(parts, gateway), decodeWord(parts[3]), decodeWord(parts[4])});
+        } else if (const auto kind = std::ranges::find(kTurnWords, parts[0]); kind != kTurnWords.end() && parts.size() == 5) {
+            options.turnServers.push_back({readAddress(parts, gateway), decodeWord(parts[3]), decodeWord(parts[4]),
+                                           static_cast<TurnTransport>(kind - kTurnWords.begin())});
         }
     }
 }

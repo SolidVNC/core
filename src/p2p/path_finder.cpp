@@ -222,11 +222,19 @@ void PathFinder::askPublicAddress() {
 }
 
 bool PathFinder::canReach(const Address& address) const {
-    return std::ranges::any_of(settings_.local, [&](const Address& local) { return local.isV6 == address.isV6; });
+    return address.tunnel != 0 || std::ranges::any_of(settings_.local, [&](const Address& local) { return local.isV6 == address.isV6; });
 }
 
 bool PathFinder::gathered(Time now) const {
-    return now >= startTime_ + kGatherTime || (waiting_ == 0 && std::ranges::all_of(relays_, [](const auto& relay) { return relay->ready(); }));
+    if (now >= startTime_ + kGatherTime) return true;
+    bool direct = true, tunnels = true, hasAddress = false;
+    for (const auto& relay : relays_) {
+        const bool tunnel = relay->server().tunnel != 0;
+        (tunnel ? tunnels : direct) &= relay->ready();
+        hasAddress |= !tunnel && relay->address();
+    }
+    // If UDP operates, the slower connections with TCP are not necessary.
+    return waiting_ == 0 && direct && (tunnels || hasAddress);
 }
 
 const Offer& PathFinder::offer() {
@@ -236,7 +244,9 @@ const Offer& PathFinder::offer() {
         for (const Address& address : public_) addCandidate(own_.candidates, {CandidateKind::Public, address});
     }
     for (const auto& relay : relays_) {
-        if (relay->mapped() && !settings_.relayOnly) addCandidate(own_.candidates, {CandidateKind::Public, *relay->mapped()});
+        // The address of a TCP connection is not good for UDP.
+        const bool useful = relay->mapped() && relay->server().tunnel == 0;
+        if (useful && !settings_.relayOnly) addCandidate(own_.candidates, {CandidateKind::Public, *relay->mapped()});
         if (relay->address()) addCandidate(own_.candidates, {CandidateKind::Relay, *relay->address()});
     }
     keepTime_ = Time{};
@@ -286,7 +296,8 @@ PathFinder::Path* PathFinder::addPath(Relay* relay, const Address& remote, Candi
     path.start = now;
     path.kind = relay != nullptr ? CandidateKind::Relay : kind;
     const bool twoRelays = relay != nullptr && kind == CandidateKind::Relay;
-    path.rank = static_cast<int>(path.kind) * 4 + (twoRelays ? 0 : 2) + (remote.isV6 ? 1 : 0);
+    const bool tunnel = relay != nullptr && relay->server().tunnel != 0;
+    path.rank = static_cast<int>(path.kind) * 8 + (twoRelays ? 0 : 4) + (tunnel ? 0 : 2) + (remote.isV6 ? 1 : 0);
     return &paths_.emplace_back(path);
 }
 

@@ -34,6 +34,7 @@ enum class RouterKind {
     SamePort,       ///< The same, but only from the same port.
     Changing,       ///< As SamePort, and each destination gets a different public port.
     Blocked,        ///< The router permits only packets to the TURN server.
+    TcpOnly,        ///< The router permits no packets. Only a TCP connection is possible.
 };
 
 /** A network that gives each packet to a receiver. */
@@ -113,7 +114,7 @@ public:
     void send(const p2p::Address& from, const p2p::Address& to, const p2p::Bytes& data) {
         // The packet can be for a different computer behind this router.
         if (const auto near = computers_.find(to); near != computers_.end()) return near->second(from, data);
-        if (kind_ == RouterKind::Blocked && to != relay_) return;
+        if (kind_ == RouterKind::TcpOnly || (kind_ == RouterKind::Blocked && to != relay_)) return;
         const auto key = std::pair(from, kind_ == RouterKind::Changing ? to : p2p::Address{});
         auto port = ports_.find(key);
         if (port == ports_.end()) {

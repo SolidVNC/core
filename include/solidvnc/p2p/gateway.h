@@ -26,7 +26,8 @@ struct GatewayOptions {
 
     /**
      * Tells if the gateway is the correct one. The connection fails if the
-     * function gives false or is empty. It runs in the thread of the connection.
+     * function gives false or is empty. It runs in the thread of the connection,
+     * and must not wait for a person: the gateway waits for 10 seconds only.
      */
     std::function<bool(const ServerIdentity&)> trust;
 

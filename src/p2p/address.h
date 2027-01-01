@@ -17,6 +17,7 @@ struct Address {
     bool isV6 = false;
     std::array<std::uint8_t, 16> ip{};  ///< An IPv4 address uses only the first 4 bytes.
     std::uint16_t port = 0;
+    std::uint8_t tunnel = 0;  ///< Not 0 for a server at the end of a TurnTunnel. The other members are then 0.
 
     auto operator<=>(const Address&) const = default;
 

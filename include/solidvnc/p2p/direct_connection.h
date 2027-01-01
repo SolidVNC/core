@@ -12,11 +12,19 @@
 
 namespace solidvnc::p2p {
 
+/** How this computer reaches a TURN server. */
+enum class TurnTransport {
+    Udp,
+    Tcp,  ///< For a network that blocks UDP.
+    Tls,  ///< For a network that permits only encrypted connections.
+};
+
 /** A server that forwards the data if there is no direct path (TURN). */
 struct TurnServer {
-    Endpoint address;  ///< The usual port is 3478.
+    Endpoint address;  ///< The usual port is 3478, or 5349 with TLS.
     std::string userName;
     std::string password;
+    TurnTransport transport = TurnTransport::Udp;
 };
 
 /** The settings of a direct connection. */

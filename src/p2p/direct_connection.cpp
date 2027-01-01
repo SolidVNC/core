@@ -11,6 +11,7 @@
 #include "path_finder.h"
 #include "solidvnc/base/error.h"
 #include "transport.h"
+#include "turn_tunnel.h"
 
 namespace solidvnc::p2p {
 namespace {
@@ -21,6 +22,7 @@ using std::chrono::seconds;
 constexpr auto kSilence = seconds(40);      ///< The connection failed if the other computer says nothing for this time.
 constexpr auto kLinger = seconds(2);        ///< The time to deliver the last data.
 constexpr auto kLongestWait = seconds(10);
+constexpr std::size_t kMaxTunnels = 16;
 constexpr int kBatch = 64;                  ///< The packets to receive before the next ones are sent.
 
 }  // namespace
@@ -162,13 +164,24 @@ private:
             const std::vector<Address> addresses = findAddresses(server);
             settings.stun.insert(settings.stun.end(), addresses.begin(), addresses.end());
         }
+        std::vector<std::unique_ptr<TurnTunnel>> tunnels;
         for (const TurnServer& server : options_.turnServers) {
+            if (server.transport != TurnTransport::Udp) {
+                if (tunnels.size() == kMaxTunnels) continue;
+                tunnels.push_back(std::make_unique<TurnTunnel>(server.address, server.transport == TurnTransport::Tls,
+                                                               [&wakes = *sockets] { wakes.wake(); }));
+                Address address;
+                address.tunnel = static_cast<std::uint8_t>(tunnels.size());
+                settings.relays.push_back({address, server.userName, server.password});
+                continue;
+            }
             for (const Address& address : findAddresses(server.address)) {
                 settings.relays.push_back({address, server.userName, server.password});
             }
         }
         const std::scoped_lock lock(mutex_);
         sockets_ = std::move(sockets);
+        tunnels_ = std::move(tunnels);
         finder_.emplace(std::move(settings), Clock::now());
     }
 
@@ -190,13 +203,28 @@ private:
             sleepEnd_ = Time{};
             now = Clock::now();
             for (int i = 0; packet && i < kBatch; ++i) {
-                const auto data = finder_->receive(packet->first, packet->second, now);
-                if (data && transport_) transport_->receive(*data, now);
+                use(packet->first, packet->second, now);
                 packet = sockets_->receive(milliseconds(0));
+            }
+            Address server;
+            for (const auto& tunnel : tunnels_) {
+                ++server.tunnel;
+                while (const auto data = tunnel->receive()) use(server, *data, now);
             }
         }
         finder_->close(out_);
         sendAll();
+    }
+
+    /**
+     * Use a packet from the network.
+     * @param from    The sender.
+     * @param packet  The packet.
+     * @param now     The time.
+     */
+    void use(const Address& from, ByteView packet, Time now) {
+        const auto data = finder_->receive(from, packet, now);
+        if (data && transport_) transport_->receive(*data, now);
     }
 
     /** Get the time for the next work without a packet. */
@@ -245,7 +273,10 @@ private:
 
     /** Give the packets to the sockets. */
     void sendAll() {
-        for (const Datagram& item : out_) sockets_->send(item.to, item.data);
+        for (const Datagram& item : out_) {
+            if (item.to.tunnel != 0) tunnels_[item.to.tunnel - 1U]->send(item.data);
+            else sockets_->send(item.to, item.data);
+        }
         out_.clear();
     }
 
@@ -255,6 +286,7 @@ private:
     mutable std::mutex mutex_;  ///< Protects all members below. The thread does not hold it while it waits.
     std::condition_variable changed_;
     std::unique_ptr<DatagramSockets> sockets_;
+    std::vector<std::unique_ptr<TurnTunnel>> tunnels_;  ///< They use the sockets to wake the thread.
     std::optional<PathFinder> finder_;
     std::optional<Transport> transport_;
     std::optional<Offer> own_;

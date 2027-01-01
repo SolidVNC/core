@@ -127,11 +127,16 @@ TEST_CASE("The reader divides the messages and refuses incorrect ones") {
 
 TEST_CASE("The servers of the gateway go to the settings") {
     DirectOptions options;
-    addServers({"SERVERS", "STUN,stun.example,3478", "STUN,-,5990", "NEW,1,2,3", "TURN,::1,3479,dXNlcg,cGFzcw"}, "gateway", options);
+    addServers({"SERVERS", "STUN,stun.example,3478", "STUN,-,5990", "NEW,1,2,3", "TURN,::1,3479,dXNlcg,cGFzcw",
+                "TURNTCP,-,3478,dXNlcg,cGFzcw", "TURNTLS,-,5349,dXNlcg,cGFzcw"}, "gateway", options);
     REQUIRE(options.stunServers.size() == 2);
     CHECK(options.stunServers[0] == Endpoint{"stun.example", 3478});
     CHECK(options.stunServers[1] == Endpoint{"gateway", 5990});
-    REQUIRE(options.turnServers.size() == 1);
+    REQUIRE(options.turnServers.size() == 3);
+    CHECK((options.turnServers[0].transport == TurnTransport::Udp));
+    CHECK((options.turnServers[1].transport == TurnTransport::Tcp));
+    CHECK((options.turnServers[2].transport == TurnTransport::Tls));
+    CHECK(options.turnServers[2].address == Endpoint{"gateway", 5349});
     CHECK(options.turnServers[0].address == Endpoint{"::1", 3479});
     CHECK(options.turnServers[0].userName == "user");
     CHECK(options.turnServers[0].password == "pass");
