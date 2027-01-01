@@ -18,6 +18,7 @@ namespace solidvnc::print {
 namespace {
 
 constexpr std::string_view kStart = "RaS2";
+constexpr auto kStartSize = static_cast<std::uint32_t>(kStart.size());
 constexpr std::size_t kHeaderSize = 1796;
 constexpr int kMaxDpi = 9600;
 
@@ -293,7 +294,7 @@ public:
     /** Refer to PageImageReader::nextPage(). */
     std::optional<PageFormat> nextPage() {
         if (!started_) {
-            if (reader_.string(kStart.size(), kStart.size(), "the print job") != kStart) {
+            if (reader_.string(kStartSize, kStartSize, "the print job") != kStart) {
                 throw ProtocolError("The print job does not have pictures of pages.");
             }
             started_ = true;
