@@ -165,8 +165,6 @@ Manager and MacTCP or Open Transport. The code is different in these areas:
   are too small for the encryption.
 - `src/base/malloc.cpp` replaces `malloc()`. When the memory of the program is
   full, it takes more from the free memory of the computer.
-- `src/base/classic_math.cpp` replaces functions of the C library that give
-  wrong results.
 - There is no Kerberos, no OpenID Connect and no IPv6.
 
 ## Build for iPhone and Android

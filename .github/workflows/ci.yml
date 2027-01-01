@@ -443,12 +443,14 @@ jobs:
         with:
           name: old-mac-${{ matrix.target }}
           packages: ${{ matrix.sysroot == 'macosx10.4' && 'automake autoconf libtool uuid-dev libssl-dev' || '' }}
-      # The key changes when clang-retro has a new nightly release.
+      # The key changes when the compiler or a sysroot for old Macs has a new
+      # nightly release. Each of them has its own release.
       - name: Find the clang-retro release
         id: release
         run: |
-          curl -fsSL --retry 3 -o sums \
-            https://github.com/clang-retro/toolchain/releases/download/nightly/SHA256SUMS
+          for repository in toolchain mac-sdk macosx-sdk; do
+            curl -fsSL --retry 3 "https://github.com/clang-retro/$repository/releases/download/nightly/SHA256SUMS"
+          done >sums
           echo "key=$(sha256sum sums | cut -c1-16)" >>"$GITHUB_OUTPUT"
       - uses: actions/cache@v6
         id: toolchain

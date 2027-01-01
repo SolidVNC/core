@@ -5,7 +5,7 @@
 #include <limits>
 #include <sstream>
 
-// An old C library can have wrong functions. Refer to src/base/classic_math.cpp.
+// The C library of an old system can have wrong functions.
 TEST_CASE("The mathematical functions are correct") {
     // The compiler must not calculate the results.
     volatile double number = 2.75, exponent = 2.75, negative = -7.5, large = 1e10, small = 0.3;

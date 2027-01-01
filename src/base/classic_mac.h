@@ -14,4 +14,14 @@ std::string preferencesFolder();
 /** Get the folder that shows on the desktop. */
 std::string desktopFolder();
 
+/**
+ * Give a file a new name in the same folder. The function replaces the
+ * target. std::rename() gives the system a target without its folder, and the
+ * classic Mac OS does not accept that.
+ * @param from  The old path.
+ * @param to    The new path.
+ * @return False if the function failed.
+ */
+bool renameFile(const std::string& from, const std::string& to);
+
 }  // namespace solidvnc::mac
