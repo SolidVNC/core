@@ -1,0 +1,110 @@
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-SolidVNC-Commercial
+//
+// Connects two computers that are behind routers, and measures the connection.
+// Refer to docs/direct-connections.md.
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <exception>
+#include <iostream>
+#include <string>
+#include <vector>
+
+#include "solidvnc/base/endpoint.h"
+#include "solidvnc/p2p/direct_connection.h"
+
+using namespace solidvnc;
+
+namespace {
+
+constexpr std::uint16_t kStunPort = 3478;
+
+/** Tell the user how to use the program, then stop. */
+[[noreturn]] void usage() {
+    std::fputs(
+        "usage: p2pprobe client|server [options]\n"
+        "Start the program on two computers, one as the client and one as the server.\n"
+        "Each program writes one line. Give this line to the other program.\n"
+        "  -s HOST[::PORT]                a STUN server\n"
+        "  -t USER:PASSWORD@HOST[::PORT]  a TURN server\n"
+        "  -r yes                         use only the TURN server\n"
+        "  -m MEGABYTES                   the data that the server sends (default 10)\n",
+        stderr);
+    std::exit(2);
+}
+
+/**
+ * Read a server with its user.
+ * @param text  The text in the form of the option -t.
+ */
+p2p::TurnServer parseTurnServer(const std::string& text) {
+    const std::size_t at = text.rfind('@'), colon = text.find(':');
+    if (at == std::string::npos || colon > at) usage();
+    return {parseEndpoint(text.substr(at + 1), kStunPort), text.substr(0, colon), text.substr(colon + 1, at - colon - 1)};
+}
+
+/**
+ * Receive the data and one byte after it, and write the results.
+ * @param connection  The connection.
+ * @param size        The number of bytes.
+ */
+void receive(p2p::DirectConnection& connection, std::size_t size) {
+    using Clock = std::chrono::steady_clock;
+    std::vector<std::uint8_t> data(64 * 1024);
+    const auto start = Clock::now();
+    connection.write(std::vector<std::uint8_t>{1});
+    Clock::duration answer{};
+    for (std::size_t got = 0; got < size;) {
+        const std::size_t part = connection.readSome(data);
+        if (part == 0) throw std::runtime_error("The connection ended early.");
+        if (got == 0) answer = Clock::now() - start;
+        got += part;
+    }
+    const std::chrono::duration<double> time = Clock::now() - start;
+    const char* const names[] = {"local", "public", "relayed"};
+    std::printf("path %s, first answer %.1f ms, %.1f Mbit/s\n", names[static_cast<int>(connection.path())],
+                std::chrono::duration<double, std::milli>(answer).count(), static_cast<double>(size) * 8e-6 / time.count());
+}
+
+}  // namespace
+
+/**
+ * Connect and send data.
+ * @param count   The number of arguments.
+ * @param values  The arguments.
+ * @return 0 for success.
+ */
+int main(int count, char** values) {
+    if (count < 2 || count % 2 != 0) usage();
+    const std::string side = values[1];
+    if (side != "client" && side != "server") usage();
+    p2p::DirectOptions options;
+    std::size_t size = 10'000'000;
+    try {
+        for (int i = 2; i < count; i += 2) {
+            const std::string option = values[i], value = values[i + 1];
+            if (option == "-s") options.stunServers.push_back(parseEndpoint(value, kStunPort));
+            else if (option == "-t") options.turnServers.push_back(parseTurnServer(value));
+            else if (option == "-r") options.relayOnly = value == "yes";
+            else if (option == "-m") size = static_cast<std::size_t>(std::stoul(value)) * 1'000'000;
+            else usage();
+        }
+        p2p::DirectConnection connection(side == "client" ? p2p::DirectRole::Client : p2p::DirectRole::Server, options);
+        std::cout << connection.offer() << std::endl;
+        std::string other;
+        std::getline(std::cin, other);
+        connection.connect(other);
+        if (side == "client") {
+            receive(connection, size);
+        } else {
+            std::uint8_t start = 0;
+            if (connection.readSome(std::span(&start, 1)) == 1) connection.write(std::vector<std::uint8_t>(size));
+            // The client closes the connection after all data.
+            connection.readSome(std::span(&start, 1));
+        }
+    } catch (const std::exception& error) {
+        std::fprintf(stderr, "error: %s\n", error.what());
+        return 1;
+    }
+    return 0;
+}
