@@ -21,6 +21,7 @@ struct ProbeOptions {
     std::string picture;    ///< The file for the last picture.
     std::string type;       ///< Text for the keyboard.
     std::string clipboard;  ///< Text for the clipboard.
+    std::string sound;      ///< The file for the sound samples.
     Size size;              ///< A new size for the remote screen.
     std::optional<Point> pointer;  ///< A position for the mouse pointer.
     bool click = false;            ///< Click the left mouse button at the position.

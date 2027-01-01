@@ -25,7 +25,7 @@ the same `rdp::ClientOptions`.
 | Screen size that the server changes | Yes | Yes |
 | Screen size that the client changes | No | Yes |
 | Clipboard, for text | Yes | Yes |
-| Sound | No | Yes |
+| Sound | Without compression | Yes |
 | RemoteFX, NSCodec, ClearCodec and the graphics pipeline | No | Yes |
 | Printers, local disks, gateway | No | No |
 
@@ -69,10 +69,11 @@ The files are in `src/rdp/native`.
 | `bitmap` | The compression of the bitmaps | MS-RDPBCGR, MS-RDPEGDI |
 | `virtual_channel` | The base class of the virtual channels. It divides and joins their messages. | MS-RDPBCGR 2.2.6 |
 | `clipboard_channel` | The clipboard, for text | MS-RDPECLIP |
+| `sound_channel` | The sound, without compression | MS-RDPEA |
 | `pointers` | The shapes of the mouse pointer | MS-RDPBCGR |
 
-`input`, `pointer` and `windows_text` in `src/rdp` change the keys, the mouse
-events, the shapes and the clipboard text. The two clients share them.
+`input`, `pointer`, `windows_text` and `samples` in `src/rdp` change the keys,
+the mouse events, the shapes, the clipboard text and the sound. The two clients share them.
 
 ## Security
 

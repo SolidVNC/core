@@ -41,34 +41,13 @@ struct Message {
  */
 std::vector<Message> clipboardMessages(ByteView data) {
     std::vector<Message> messages;
-    Bytes joined;
-    PduReader in(data);
-    while (in.left() > 0) {
-        if (in.u8() != 3) {  // An input packet has 2 bytes for its length.
-            in.skip((in.big16() & 0x7FFF) - 3);
-            continue;
-        }
-        in.skip(1);
-        PduReader packet = in.part(in.big16() - 4);
-        packet.skip(3);
-        if (packet.u8() != 0x64) continue;
-        packet.skip(2);
-        if (packet.big16() != kRdpClipboard) continue;
-        packet.skip(3);
-        const std::uint32_t total = packet.u32();
-        const std::uint32_t flags = packet.u32();
-        CHECK(packet.left() <= 1600);
-        CHECK(((flags & 1) != 0) == joined.empty());
-        joined.insert(joined.end(), packet.rest().begin(), packet.rest().end());
-        CHECK(((flags & 2) != 0) == (joined.size() == total));
-        if (!(flags & 2)) continue;
-        PduReader message(joined);
-        const std::uint16_t type = message.u16();
-        const std::uint16_t result = message.u16();
-        const std::uint32_t size = message.u32();
-        CHECK(size == message.left());
-        messages.push_back({type, result, {message.rest().begin(), message.rest().end()}});
-        joined.clear();
+    for (const Bytes& message : virtualMessages(data, kRdpClipboard)) {
+        PduReader in(message);
+        const std::uint16_t type = in.u16();
+        const std::uint16_t flags = in.u16();
+        const std::uint32_t size = in.u32();
+        CHECK(size == in.left());
+        messages.push_back({type, flags, {in.rest().begin(), in.rest().end()}});
     }
     return messages;
 }

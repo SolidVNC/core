@@ -14,6 +14,7 @@
 #include "clipboard_channel.h"
 #include "pointers.h"
 #include "share.h"
+#include "sound_channel.h"
 #include "solidvnc/base/session.h"
 #include "transport.h"
 
@@ -151,7 +152,9 @@ private:
     std::string name_;
     std::uint16_t channel_ = 0;
     ClipboardChannel clipboard_;
-    std::array<VirtualChannel*, 1> channels_{&clipboard_};
+    SoundChannel sound_;
+    UnusedChannel devices_;  ///< Windows sends no sound to a client without this channel.
+    std::vector<VirtualChannel*> channels_;  ///< The channels that the client asks for.
     ShareSettings share_;
     bool active_ = false;  ///< The server accepts input.
     std::uint32_t errorInfo_ = 0;

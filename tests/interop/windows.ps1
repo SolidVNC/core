@@ -16,6 +16,7 @@ $Probe = (Resolve-Path $Probe).Path
 $user = 'solidvnc-test'
 $typed = Join-Path $env:PUBLIC 'typed.txt'
 $copied = Join-Path $env:PUBLIC 'copied.txt'
+$wave = Join-Path $env:PUBLIC 'tone.wav'
 $script:failed = $false
 $start = Get-Date
 $work = (New-Item -ItemType Directory -Force $Directory).FullName
@@ -93,6 +94,31 @@ try {
     $text = if (Test-Path $copied) { "$(Get-Content $copied -Raw)" } else { '' }
     Show-Result 'clipboard-to-server' ($text.Trim() -eq 'from the client') ($log + $text)
     Show-Result 'clipboard-from-server' ($log -contains 'clipboard: from the server') $log
+
+    # Play two seconds of sound, with a constant value for each channel.
+    Start-Service Audiosrv
+    $tone = [IO.MemoryStream]::new()
+    $out = [IO.BinaryWriter]::new($tone)
+    $bytes = 2 * 44100 * 4
+    $out.Write([Text.Encoding]::ASCII.GetBytes('RIFF')); $out.Write([int] ($bytes + 36))
+    $out.Write([Text.Encoding]::ASCII.GetBytes('WAVEfmt ')); $out.Write(16)
+    foreach ($value in 1, 2) { $out.Write([int16] $value) }
+    $out.Write(44100); $out.Write(44100 * 4)
+    foreach ($value in 4, 16) { $out.Write([int16] $value) }
+    $out.Write([Text.Encoding]::ASCII.GetBytes('data')); $out.Write([int] $bytes)
+    for ($i = 0; $i -lt $bytes; $i += 4) { $out.Write([int16] 1000); $out.Write([int16] -2000) }
+    [IO.File]::WriteAllBytes($wave, $tone.ToArray())
+    $sound = Join-Path $work 'sound.raw'
+    $log = Connect-Probe '-g', '1000x700', '-q', '6000', '-l', '200,68', '-a', $sound, '-k',
+        "powershell -c `"(New-Object Media.SoundPlayer '$wave').PlaySync()`"`n"
+    $data = if (Test-Path $sound) { [IO.File]::ReadAllBytes($sound) } else { [byte[]]::new(0) }
+    # Windows mixes the sound, thus the values can change a little.
+    $correct = 0
+    for ($i = 0; $i + 3 -lt $data.Length; $i += 4) {
+        if ([Math]::Abs([BitConverter]::ToInt16($data, $i) - 1000) -lt 20 -and
+            [Math]::Abs([BitConverter]::ToInt16($data, $i + 2) + 2000) -lt 20) { $correct++ }
+    }
+    Show-Result "sound ($correct of $($data.Length / 4) samples)" ($correct -gt 44100) $log
 
     $env:PROBE_PASSWORD = 'wrong'
     $log = Connect-Probe '-t', '20'

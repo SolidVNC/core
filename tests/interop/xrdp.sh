@@ -97,7 +97,7 @@ expect() {
 
 # Connect to the session. All connections have the same session.
 #   $1     the name of the log
-#   $2...  the options of rdpprobe
+#   $2...  the options of the program
 connect() {
   local log=$work/$1.log
   shift
@@ -114,7 +114,7 @@ finish() {
   exit $failed
 }
 
-# Our own client does not have the sound or a new size yet. Each number of
+# Our own client cannot change the size of the screen yet. Each number of
 # color bits has its own compression. Xvnc cannot use 8 or 15 bits.
 if [ "$client" = native ]; then
   for bits in 16 24 32; do
@@ -146,8 +146,6 @@ expect keyboard grep -qxF 'typed ~#{}' "$home/typed"
 expect clipboard-to-server grep -qF 'from the client' "$home/clip"
 expect clipboard-from-server grep -qF 'clipboard: from the server' "$work/text.log"
 
-[ "$client" != native ] || finish
-
 # A program in the session plays one second of sound. It writes to the socket of
 # xrdp, as the sound module of xrdp for PulseAudio does.
 cat >"$work/play.py" <<'EOF'
@@ -162,7 +160,7 @@ for start in range(0, len(sound), 8192):
     part = sound[start:start + 8192]
     server.sendall(struct.pack("<II", 0, len(part) + 8) + part)
 EOF
-connect sound -a "$work/sound.raw" -q 3000 -k "python3 $work/play.py 2>sound-error
+connect sound $size -a "$work/sound.raw" -q 3000 -k "python3 $work/play.py 2>sound-error
 "
 expect sound-format grep -qF 'sound: 44100 Hz, 2 channels' "$work/sound.log"
 expect sound-samples python3 - "$work/sound.raw" <<'EOF'

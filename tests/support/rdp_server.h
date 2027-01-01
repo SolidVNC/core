@@ -21,6 +21,17 @@ inline constexpr std::uint16_t kRdpChannel = 1003;
 /** The first virtual channel of RdpServer, for the clipboard. */
 inline constexpr std::uint16_t kRdpClipboard = 1004;
 
+/** The next virtual channel of RdpServer, for the sound. */
+inline constexpr std::uint16_t kRdpSound = 1005;
+
+/**
+ * Get the messages that a client sent on a virtual channel.
+ * @param client   The data of a PlainRdpSession.
+ * @param channel  The channel.
+ * @throws std::logic_error  The parts of a message are not correct.
+ */
+std::vector<rdp::Bytes> virtualMessages(rdp::ByteView client, std::uint16_t channel);
+
 /**
  * Get a palette with 3 bits for red and green, and 2 bits for blue.
  */
@@ -51,8 +62,9 @@ public:
      * Start a session. The data contains the full handshake.
      * @param size       The size of the screen.
      * @param colorBits  The number of bits of the colors.
+     * @param sound      True if the client asks for the sound.
      */
-    RdpServer(Size size, int colorBits);
+    RdpServer(Size size, int colorBits, bool sound = false);
 
     /** Send the settings again, for example with a new size. */
     RdpServer& activate(Size size);

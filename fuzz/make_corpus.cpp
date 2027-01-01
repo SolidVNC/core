@@ -332,6 +332,18 @@ void saveRdpServers(const std::filesystem::path& directory) {
     clipboard.sendVirtual(kRdpClipboard, rdp::Bytes(40, 0), 10);
     put("clipboard", 0, clipboard.data());
 
+    // One format, the volume, and the same block in the two types of messages.
+    RdpServer sound(kSize, 16, true);
+    rdp::PduWriter formats;
+    formats.add({7, 0, 38, 0}).zeros(14).le16(1).zeros(1).le16(8).zeros(1);
+    formats.le16(1).le16(2).le32(44100).le32(176400).le16(4).le16(16).le16(0);
+    sound.sendVirtual(kRdpSound, formats.data());
+    sound.sendVirtual(kRdpSound, rdp::Bytes{3, 0, 4, 0, 0xFF, 0x7F, 0xFF, 0x7F});
+    sound.sendVirtual(kRdpSound, rdp::Bytes{2, 0, 16, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 2, 3, 4});
+    sound.sendVirtual(kRdpSound, rdp::Bytes{0, 0, 0, 0, 5, 6, 7, 8});
+    sound.sendVirtual(kRdpSound, rdp::Bytes{13, 0, 16, 0, 1, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4});
+    put("sound", 5, sound.data());
+
     rdp::PduWriter challenge;
     challenge.text("NTLMSSP").u8(0);
     challenge.le32(2).le32(0).le32(0).le32(0xE28A8233).zeros(16).le16(4).le16(4).le32(48).zeros(4);

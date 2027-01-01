@@ -91,7 +91,14 @@ Desktop::Desktop(Transport& transport, SessionListener& listener, const ClientOp
                  std::string name)
     : transport_(transport), listener_(listener), options_(options), name_(std::move(name)),
       clipboard_(transport, [&listener](const std::string& text) { listener.onClipboard(text); },
-                 options.maxClipboard) {
+                 options.maxClipboard),
+      sound_(transport,
+             [&listener](const SoundFormat& format, std::span<const std::int16_t> samples) {
+                 listener.onSound(format, samples);
+             }),
+      devices_(transport, "rdpdr"),
+      channels_{&clipboard_} {
+    if (options.sound) channels_.insert(channels_.end(), {&sound_, &devices_});
     share_.desktopSize = options.desktopSize;
 }
 

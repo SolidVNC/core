@@ -78,4 +78,18 @@ private:
     std::mutex sendMutex_;  ///< Keeps the parts of a message together.
 };
 
+/** A channel that the client only asks for. It ignores all messages. */
+class UnusedChannel final : public VirtualChannel {
+public:
+    /**
+     * Make a channel.
+     * @param transport  The connection. It must exist longer than this object.
+     * @param name       The name, with a maximum of 7 characters.
+     */
+    UnusedChannel(Transport& transport, std::string_view name) : VirtualChannel(transport, name, 0) {}
+
+protected:
+    void useMessage(PduReader in) override { static_cast<void>(in); }
+};
+
 }  // namespace solidvnc::rdp

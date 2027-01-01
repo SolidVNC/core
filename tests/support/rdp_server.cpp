@@ -317,10 +317,45 @@ Bytes encodeBitmap(const Framebuffer& picture, const Rect& area, int colorBits, 
     return toBytes(out);
 }
 
-RdpServer::RdpServer(Size size, int colorBits) : colorBits_(colorBits) {
+std::vector<Bytes> virtualMessages(ByteView client, std::uint16_t channel) {
+    /** Stop the test for a part that is not correct. */
+    const auto require = [](bool correct) {
+        if (!correct) throw std::logic_error("A part of a virtual channel is not correct.");
+    };
+    std::vector<Bytes> messages;
+    Bytes joined;
+    rdp::PduReader in(client);
+    while (in.left() > 0) {
+        if (in.u8() != 3) {  // An input packet has 2 bytes for its length.
+            in.skip((in.big16() & 0x7FFF) - 3U);
+            continue;
+        }
+        in.skip(1);
+        rdp::PduReader packet = in.part(in.big16() - 4U);
+        packet.skip(3);
+        if (packet.u8() != 0x64) continue;
+        packet.skip(2);
+        if (packet.big16() != channel) continue;
+        packet.skip(3);
+        const std::uint32_t total = packet.u32();
+        const std::uint32_t flags = packet.u32();
+        require(packet.left() <= 1600 && ((flags & 1) != 0) == joined.empty());
+        joined.insert(joined.end(), packet.rest().begin(), packet.rest().end());
+        require(((flags & 2) != 0) == (joined.size() == total));
+        if (flags & 2) messages.push_back(std::exchange(joined, {}));
+    }
+    return messages;
+}
+
+RdpServer::RdpServer(Size size, int colorBits, bool sound) : colorBits_(colorBits) {
+    std::vector<std::uint16_t> channels{kRdpClipboard};
+    if (sound) channels.insert(channels.end(), {kRdpSound, kRdpSound + 1});
     PduWriter blocks;
     blocks.le16(0x0C01).le16(12).le32(0x00080004).le32(1);
-    blocks.le16(0x0C03).le16(12).le16(kRdpChannel).le16(1).le16(kRdpClipboard).le16(0);
+    blocks.le16(0x0C03).le16(static_cast<std::uint32_t>(8 + (channels.size() + 1) / 2 * 4));
+    blocks.le16(kRdpChannel).le16(static_cast<std::uint32_t>(channels.size()));
+    for (const std::uint16_t channel : channels) blocks.le16(channel);
+    blocks.zeros(channels.size() % 2 * 2);
     blocks.le16(0x0C02).le16(12).le32(0).le32(0);
     PduWriter conference;
     conference.add({0, 5, 0, 0x14, 0x7C, 0, 1}).u8(0x2A);
@@ -333,7 +368,8 @@ RdpServer::RdpServer(Size size, int colorBits) : colorBits_(colorBits) {
                       rdp::derItem(DerTag::Sequence, {rdp::derInteger(34)}),
                       rdp::derItem(DerTag::OctetString, {conference.data()})}));
     add(Bytes{0x2E, 0, 0, kUser - 1001});
-    for (const std::uint16_t channel : {kUser, kRdpChannel, kRdpClipboard}) {
+    channels.insert(channels.begin(), {kUser, kRdpChannel});
+    for (const std::uint16_t channel : channels) {
         PduWriter join;
         join.add({0x3E, 0, 0, kUser - 1001}).u16(channel).u16(channel);
         add(join.data());
