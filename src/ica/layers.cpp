@@ -4,8 +4,10 @@
 #include "layers.h"
 
 #include <algorithm>
+#include <chrono>
 #include <optional>
 #include <random>
+#include <span>
 #include <string_view>
 
 #include "expander.h"
@@ -13,6 +15,25 @@
 
 namespace solidvnc::ica {
 namespace {
+
+/**
+ * Fill bytes with numbers from the clock. They are not secure, and they do not
+ * need to be: the client sends its key as plain text. std::random_device has
+ * a function that Windows 95 does not have.
+ * @param out  The bytes.
+ */
+void fillBytes(std::span<std::uint8_t> out) {
+    const auto time = std::chrono::steady_clock::now().time_since_epoch().count();
+    std::minstd_rand numbers(static_cast<std::minstd_rand::result_type>(time));
+    for (std::uint8_t& byte : out) byte = static_cast<std::uint8_t>(numbers() >> 8);
+}
+
+/** Select a key for the Basic encryption. */
+std::uint8_t makeKey() {
+    std::uint8_t key = 0;
+    fillBytes({&key, 1});
+    return key;
+}
 
 /**
  * Remove the header byte of a layer.
@@ -39,7 +60,7 @@ public:
      * @param key  The key, or nothing to select one.
      */
     explicit BasicEncryption(std::optional<std::uint8_t> key)
-        : key_(key ? *key : static_cast<std::uint8_t>(std::random_device{}())) {}
+        : key_(key ? *key : makeKey()) {}
 
     std::uint8_t identifier() const override { return kBasicEncryption; }
 
@@ -81,8 +102,7 @@ public:
         // Repeat the message of the server: unused bytes, then the name of the mode.
         const std::string_view text = modeText(answer_);
         Bytes message(kModeLength - text.size());
-        std::random_device random;
-        for (std::uint8_t& byte : message) byte = static_cast<std::uint8_t>(random());
+        fillBytes(message);
         message.insert(message.end(), text.begin(), text.end());
         encrypt(message);
         message.insert(message.begin(), answer_);
