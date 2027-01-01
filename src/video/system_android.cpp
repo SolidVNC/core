@@ -26,27 +26,15 @@ public:
      * Make the decoder. Call working() before you use it.
      * @param size  The size of the video.
      */
-    explicit Decoder(Size size)
-        : size_(size), colors_(usualColors(size)), codec_(AMediaCodec_createDecoderByType(kH264)) {
-        if (codec_ == nullptr) return;
-        AMediaFormat* const format = AMediaFormat_new();
-        AMediaFormat_setString(format, "mime", kH264);
-        AMediaFormat_setInt32(format, "width", size.width);
-        AMediaFormat_setInt32(format, "height", size.height);
-        AMediaFormat_setInt32(format, "low-latency", 1);  // From Android 11. Other versions ignore it.
-        working_ = AMediaCodec_configure(codec_, format, nullptr, nullptr, 0) == AMEDIA_OK &&
-                   AMediaCodec_start(codec_) == AMEDIA_OK;
-        AMediaFormat_delete(format);
+    explicit Decoder(Size size) : size_(size), colors_(usualColors(size)) {
+        // Some decoders do not accept the option for a low delay. They must start without it.
+        if (!start(true)) start(false);
     }
 
-    ~Decoder() override {
-        if (codec_ == nullptr) return;
-        if (working_) AMediaCodec_stop(codec_);
-        AMediaCodec_delete(codec_);
-    }
+    ~Decoder() override { close(); }
 
     /** Tell if the system accepted the format. */
-    bool working() const noexcept { return working_; }
+    bool working() const noexcept { return codec_ != nullptr; }
 
     bool decode(std::span<const std::uint8_t> frame, const VideoTarget& target) override {
         for (const Unit& unit : units(frame)) {
@@ -58,6 +46,32 @@ public:
 
 private:
     static constexpr std::int64_t kWait = 1'000'000;  ///< The longest time for one step, in microseconds.
+
+    /**
+     * Start the decoder of the system.
+     * @param lowDelay  Ask for a low delay. Android 11 and later know this option.
+     * @return False if the system does not accept the format.
+     */
+    bool start(bool lowDelay) {
+        codec_ = AMediaCodec_createDecoderByType(kH264);
+        if (codec_ == nullptr) return false;
+        AMediaFormat* const format = AMediaFormat_new();
+        AMediaFormat_setString(format, "mime", kH264);
+        AMediaFormat_setInt32(format, "width", size_.width);
+        AMediaFormat_setInt32(format, "height", size_.height);
+        if (lowDelay) AMediaFormat_setInt32(format, "low-latency", 1);
+        const bool good = AMediaCodec_configure(codec_, format, nullptr, nullptr, 0) == AMEDIA_OK &&
+                          AMediaCodec_start(codec_) == AMEDIA_OK;
+        AMediaFormat_delete(format);
+        if (!good) close();
+        return good;
+    }
+
+    /** Stop the decoder of the system. */
+    void close() {
+        if (codec_ != nullptr) AMediaCodec_delete(codec_);
+        codec_ = nullptr;
+    }
 
     /**
      * Give a frame to the decoder.
@@ -162,8 +176,7 @@ private:
 
     Size size_;
     ColorRule colors_;
-    AMediaCodec* codec_;
-    bool working_ = false;
+    AMediaCodec* codec_ = nullptr;  ///< Null if the decoder did not start.
     std::int64_t time_ = 0;  ///< The time of the last frame, in microseconds.
     ColorFormat color_{};
     std::int32_t stride_ = 0;
