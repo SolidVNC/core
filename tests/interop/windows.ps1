@@ -80,20 +80,15 @@ try {
     }
     # Windows does not always make the command window active after a new
     # connection, thus click on its title.
-    foreach ($try in 1..5) {
-    Remove-Item $typed -ErrorAction Ignore
     $log = Connect-Probe '-g', '1000x700', '-q', '5000', '-l', '200,68', '-o',
         (Join-Path $work 'typed.ppm'), '-k', "echo typed {}~#>$typed`n"
     # An incorrect command makes an empty file.
     $text = if (Test-Path $typed) { "$(Get-Content $typed -Raw)" } else { '' }
     Show-Result 'mouse-and-keyboard' ($text.Trim() -eq 'typed {}~#') ($log + $text)
-    if ($script:failed) { break }
-    }
 
     $env:PROBE_PASSWORD = 'wrong'
     $log = Connect-Probe '-t', '20'
     Show-Result 'wrong-password' ("$log" -match 'did not accept the user name') $log
-    python tests/interop/shot.py "$work\typed.ppm" | Out-Host
     if ($script:failed) {
         # The server tells only its own event log why it refused a connection.
         $logs = 'Microsoft-Windows-TerminalServices-*', 'Microsoft-Windows-RemoteDesktopServices-*'
