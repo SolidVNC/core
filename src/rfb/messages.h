@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <span>
 
 namespace solidvnc::rfb {
 
@@ -49,6 +50,16 @@ enum ServerMessage : std::uint8_t {
 
 /** The message of the channel between two SolidVNC computers, in the two directions. */
 inline constexpr std::uint8_t kPeerMessage = 0x53;
+
+/**
+ * Read a big-endian number.
+ * @param data  The bytes of the number, 1 to 8.
+ */
+inline std::uint64_t readNumber(std::span<const std::uint8_t> data) {
+    std::uint64_t value = 0;
+    for (const std::uint8_t byte : data) value = value << 8 | byte;
+    return value;
+}
 
 /**
  * Limit a position or a length to the values that the protocol can send.

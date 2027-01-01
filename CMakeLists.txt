@@ -33,6 +33,7 @@ solidvnc_library(base
   src/base/files.cpp
   src/base/framebuffer.cpp
   src/base/identity.cpp
+  src/base/peer_files.cpp
   src/base/recording.cpp
   src/base/relay.cpp
   src/base/session.cpp
@@ -73,6 +74,7 @@ solidvnc_library(rfb
   src/rfb/des.cpp
   src/rfb/encoders.cpp
   src/rfb/expanding_reader.cpp
+  src/rfb/file_table.cpp
   src/rfb/pixel_format.cpp
   src/rfb/security.cpp
   src/rfb/peer_channel.cpp

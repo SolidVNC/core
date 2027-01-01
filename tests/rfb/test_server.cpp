@@ -58,8 +58,96 @@ private:
     std::condition_variable changed_;
 };
 
+/**
+ * Keeps the events of one transfer in each direction.
+ * @tparam Listener  The listener that gets the events.
+ */
+template <class Listener>
+class FileLog : public Listener {
+public:
+    /** The events that the program uses in its own thread. */
+    struct Transfer {
+        FileId id = 0;  ///< The transfer that the other side offered.
+        std::vector<std::uint8_t> received;
+        bool ended = false;
+        bool accepted = false;
+        std::uint64_t confirmed = 0;
+        bool saved = false;
+        bool stopped = false;
+    };
+
+    void onFileOffered(FileId id, const FileInfo&) override {
+        files.change([&] { transfer.id = id; });
+    }
+    void onFileAccepted(FileId, std::uint64_t) override {
+        files.change([&] { transfer.accepted = true; });
+    }
+    void onFileData(FileId, std::span<const std::uint8_t> data) override {
+        files.change([&] {
+            transfer.received.insert(transfer.received.end(), data.begin(), data.end());
+        });
+    }
+    void onFileConfirmed(FileId, std::uint64_t position) override {
+        files.change([&] { transfer.confirmed = position; });
+    }
+    void onFileEnded(FileId) override {
+        files.change([&] { transfer.ended = true; });
+    }
+    void onFileSaved(FileId) override {
+        files.change([&] { transfer.saved = true; });
+    }
+    void onFileStopped(FileId, FileStop) override {
+        files.change([&] { transfer.stopped = true; });
+    }
+
+    /**
+     * Send a file, in the thread of the program.
+     * @param to    The session.
+     * @param data  The data of the file.
+     * @return False if the transfer did not get to its end.
+     */
+    bool sendFile(PeerFiles& to, std::span<const std::uint8_t> data) {
+        const FileId id = to.offer({"file", data.size(), 0});
+        if (!files.waitFor([&] { return transfer.accepted || transfer.stopped; })) return false;
+        while (!data.empty()) {
+            const auto ready = [&] { return to.room(id) > 0 || transfer.stopped; };
+            if (!files.waitFor(ready) || to.room(id) == 0) return false;
+            const auto part = data.first(to.room(id));
+            if (!to.send(id, part)) return false;
+            data = data.subspan(part.size());
+        }
+        return to.end(id) && files.waitFor([&] { return transfer.saved || transfer.stopped; }) &&
+               transfer.saved;
+    }
+
+    /**
+     * Receive a file, in the thread of the program.
+     * @param from  The session.
+     * @return False if the transfer did not get to its end.
+     */
+    bool receiveFile(PeerFiles& from) {
+        if (!files.waitFor([&] { return transfer.id != 0; }) || !from.accept(transfer.id)) {
+            return false;
+        }
+        for (std::size_t position = 0;;) {
+            bool ended = false;
+            const bool changed = files.waitFor([&] {
+                ended = transfer.ended;
+                return transfer.received.size() > position || ended || transfer.stopped;
+            });
+            if (!changed || transfer.stopped) return false;
+            files.change([&] { position = transfer.received.size(); });
+            if (ended) return from.saved(transfer.id);
+            from.confirm(transfer.id, position);
+        }
+    }
+
+    Transfer transfer;
+    Watched files;
+};
+
 /** Keeps the events of a server session. */
-class ServerLog : public rfb::ServerListener, public Watched {
+class ServerLog : public FileLog<rfb::ServerListener>, public Watched {
 public:
     rfb::Decision onSignIn(const rfb::SignInAttempt& attempt) override {
         method = attempt.method();
@@ -115,7 +203,7 @@ public:
 };
 
 /** An event log that a test can use while the session operates. */
-class ClientLog : public EventLog, public Watched {
+class ClientLog : public FileLog<EventLog>, public Watched {
 public:
     void onStateChanged(SessionState state) override {
         change([&] { EventLog::onStateChanged(state); });
@@ -545,6 +633,55 @@ TEST_CASE("Two SolidVNC computers can chat if the server permits it") {
         CHECK(link.clientLog.featureChanges == 0);
         CHECK_FALSE(link.clientSession->sendChat("Hello"));
         CHECK_FALSE(link.serverSession->sendChat("Hello"));
+    }
+}
+
+TEST_CASE("Files go in the two directions while the picture changes") {
+    rfb::ServerScreen screen(kSize, "test");
+    rfb::ServerOptions server = openServer();
+    rfb::ClientOptions client;
+    server.features = client.features = Feature::FilesToServer | Feature::FilesToClient;
+    Link link(screen, server, client);
+    REQUIRE(link.clientLog.waitFor([&] { return link.clientLog.featureChanges == 1; }));
+    REQUIRE(link.serverLog.waitFor([&] { return link.serverLog.featureChanges == 1; }));
+    PeerFiles& clientFiles = *link.clientSession->files();
+    PeerFiles& serverFiles = link.serverSession->files();
+
+    SUBCASE("Complete files") {
+        std::vector<std::uint8_t> up(3'000'000), down(2'500'001);
+        for (std::size_t i = 0; i < up.size(); ++i) up[i] = static_cast<std::uint8_t>(i * i >> 7);
+        for (std::size_t i = 0; i < down.size(); ++i) down[i] = static_cast<std::uint8_t>(i >> 3);
+        const auto start = [](auto action) { return std::async(std::launch::async, action); };
+        std::future<bool> results[] = {
+            start([&] { return link.clientLog.sendFile(clientFiles, up); }),
+            start([&] { return link.serverLog.receiveFile(serverFiles); }),
+            start([&] { return link.serverLog.sendFile(serverFiles, down); }),
+            start([&] { return link.clientLog.receiveFile(clientFiles); })};
+        for (int i = 0; i < 20; ++i) {
+            const Framebuffer picture = i % 2 == 0 ? photoScreen(kSize) : textScreen(kSize);
+            show(screen, picture);
+            CHECK(link.shows(picture));
+            CHECK(link.clientSession->sendKey('a', i % 2 == 0));
+        }
+        for (std::future<bool>& result : results) CHECK(result.get());
+        CHECK(link.serverLog.transfer.received == up);
+        CHECK(link.clientLog.transfer.received == down);
+        CHECK(link.serverLog.waitFor([&] { return link.serverLog.keys.size() == 20; }));
+    }
+    SUBCASE("The end of the permission stops the transfer") {
+        CHECK(clientFiles.offer({"file", 5, 0}) != 0);
+        CHECK(link.serverLog.files.waitFor([&] { return link.serverLog.transfer.id != 0; }));
+        link.serverSession->permit(Feature::FilesToClient);
+        CHECK(link.clientLog.files.waitFor([&] { return link.clientLog.transfer.stopped; }));
+        CHECK(clientFiles.offer({"file", 5, 0}) == 0);
+        CHECK(serverFiles.offer({"file", 5, 0}) != 0);
+    }
+    SUBCASE("The end of the session stops the transfer") {
+        const FileId id = clientFiles.offer({"file", 5, 0});
+        link.serverSession->stop();
+        link.clientResult.wait();
+        CHECK_FALSE(clientFiles.stop(id, FileStop::Cancelled));
+        CHECK(clientFiles.offer({"file", 5, 0}) == 0);
     }
 }
 

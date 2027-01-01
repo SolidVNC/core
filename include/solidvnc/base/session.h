@@ -13,6 +13,7 @@
 #include "solidvnc/base/feature.h"
 #include "solidvnc/base/framebuffer.h"
 #include "solidvnc/base/identity.h"
+#include "solidvnc/base/peer_files.h"
 #include "solidvnc/base/peer_listener.h"
 #include "solidvnc/base/session_base.h"
 #include "solidvnc/base/sound.h"
@@ -186,6 +187,12 @@ public:
 
     /** Get the optional functions that this connection has now. */
     virtual Feature features() const noexcept = 0;
+
+    /**
+     * Get the file transfers. The view-only mode does not stop them.
+     * @return The transfers, or null if the protocol has none.
+     */
+    virtual PeerFiles* files() noexcept { return nullptr; }
 
     /**
      * Set the view-only mode. In this mode the session sends no input.

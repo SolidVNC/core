@@ -82,7 +82,8 @@ ServerSession::ServerSession(std::unique_ptr<Stream> stream, ServerScreen& scree
       listener_(listener),
       options_(options),
       connection_(std::make_unique<Connection>(std::move(stream))),
-      peer_(std::make_unique<PeerChannel>(PeerSide::Server, options.features, listener)),
+      peer_(std::make_unique<PeerChannel>(PeerSide::Server, options.features, listener,
+                                          [this] { wakeSender(); })),
       format_(std::make_shared<const PixelFormat>()),
       compression_(std::make_unique<Compression>()),
       damage_(std::make_unique<DamageMap>()) {
@@ -106,6 +107,7 @@ void ServerSession::finish() noexcept {
         wake_.notify_all();
         sender_.join();
     }
+    peer_->close();
 }
 
 void ServerSession::stateChanged(SessionState state) {
@@ -170,7 +172,10 @@ void ServerSession::initialize() {
 void ServerSession::step() {
     guard([this] {
         const std::uint8_t type = connection_->reader().u8();
-        if (type == kPeerMessage && peerOffered_) return peer_->read(connection_->reader());
+        if (type == kPeerMessage && peerOffered_) {
+            peer_->read(connection_->reader());
+            return wakeSender();
+        }
         switch (type) {
             case kSetPixelFormat: return readPixelFormat();
             case kSetEncodings: return readEncodings();
@@ -329,22 +334,20 @@ bool ServerSession::sendClipboard(std::string_view text) {
 
 Feature ServerSession::features() const noexcept { return peer_->features(); }
 
-void ServerSession::permit(Feature features) {
+PeerFiles& ServerSession::files() noexcept { return peer_->files(); }
+
+void ServerSession::permit(Feature features) { peer_->permit(features); }
+
+void ServerSession::wakeSender() {
     {
+        // The lock makes sure that the thread is not between its test and its wait.
         const std::scoped_lock lock(mutex_);
-        peer_->permit(features);
     }
     wake_.notify_all();
 }
 
 bool ServerSession::sendChat(std::string_view text, std::string_view sender) {
-    if (state() != SessionState::Connected || stopping()) return false;
-    {
-        const std::scoped_lock lock(mutex_);
-        if (!peer_->sendChat(text, sender)) return false;
-    }
-    wake_.notify_all();
-    return true;
+    return state() == SessionState::Connected && !stopping() && peer_->sendChat(text, sender);
 }
 
 bool ServerSession::sendBell() {

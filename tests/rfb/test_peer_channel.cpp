@@ -44,7 +44,7 @@ public:
 
     int changes = 0;
     std::vector<std::string> chat;
-    PeerChannel channel{PeerSide::Server, Feature::Chat | Feature::Clipboard, *this};
+    PeerChannel channel{PeerSide::Server, Feature::Chat | Feature::Clipboard, *this, [] {}};
 };
 
 using Bytes = std::vector<std::uint8_t>;

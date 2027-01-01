@@ -147,6 +147,22 @@ void savePeers(const std::filesystem::path& directory) {
         data.u8(0).u16(5).u8(1).u32(0xFFFFFFFF);
         data.u8(1).u16(9).u8(1).u8(3).text("Kimtext");
         save(directory / ("chat-" + std::to_string(side)), data.data());
+
+        // A file from the other side, and then the answers for a file to the other side.
+        const auto put = [&data](const ByteWriter& message) {
+            data.u8(2).u16(static_cast<std::uint16_t>(message.size())).bytes(message.data());
+        };
+        const std::uint32_t theirs = side == 0 ? 1 : 2;
+        const std::uint32_t ours = 3 - theirs;
+        put(ByteWriter().u8(1).u32(theirs).u32(0).u32(50).u32(0).u32(1).text("a/b.txt"));
+        put(ByteWriter().u8(3).u32(theirs).pad(20));
+        put(ByteWriter().u8(3).u32(theirs).pad(30));
+        put(ByteWriter().u8(5).u32(theirs));
+        put(ByteWriter().u8(2).u32(ours).u32(0).u32(10).u32(60000));
+        put(ByteWriter().u8(4).u32(ours).u32(0).u32(50000));
+        put(ByteWriter().u8(7).u32(ours));
+        put(ByteWriter().u8(6).u32(theirs).u8(1));
+        save(directory / ("file-" + std::to_string(side)), data.data());
     }
 }
 

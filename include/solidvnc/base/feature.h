@@ -13,7 +13,9 @@ enum class Feature : std::uint32_t {
     DesktopResize = 1U << 1,  ///< The client can change the size of the remote screen.
 
     // The functions between two SolidVNC computers.
-    Chat = 1U << 2,  ///< The two sides can send chat messages.
+    Chat = 1U << 2,           ///< The two sides can send chat messages.
+    FilesToServer = 1U << 3,  ///< The client can offer files to the server.
+    FilesToClient = 1U << 4,  ///< The server can offer files to the client.
 };
 
 /** The longest chat message, in bytes of UTF-8 text. */

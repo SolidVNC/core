@@ -6,6 +6,7 @@
 
 #include "solidvnc/base/byte_reader.h"
 #include "solidvnc/base/byte_writer.h"
+#include "solidvnc/base/fair_mutex.h"
 #include "solidvnc/base/stream.h"
 
 namespace solidvnc::rfb {
@@ -61,7 +62,7 @@ private:
     std::unique_ptr<Stream> secure_;
     Stream* active_;
     ByteReader reader_;
-    std::mutex sendMutex_;
+    FairMutex sendMutex_;
 };
 
 }  // namespace solidvnc::rfb
