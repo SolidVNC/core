@@ -17,9 +17,6 @@ namespace {
 /** The largest number of parts for the same file, if it comes more than one time at once. */
 constexpr int kMaxParts = 16;
 
-/** The system permits no longer name for a part, in bytes. */
-constexpr std::size_t kMaxPartName = 255;
-
 /** The largest number of files with the same name and a number. */
 constexpr int kMaxCopies = 10000;
 
@@ -90,6 +87,9 @@ std::string copyName(const std::string& name, int number) {
     return parts.base.substr(0, 8 - end.size()) + end + parts.extension;
 }
 #else
+/** The system permits no longer name for a part, in bytes. */
+constexpr std::size_t kMaxPartName = 255;
+
 /**
  * Change a name to one that this system can use.
  * @param name  The name of a file or a folder.
