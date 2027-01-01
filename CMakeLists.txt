@@ -75,6 +75,7 @@ solidvnc_library(rfb
   src/rfb/expanding_reader.cpp
   src/rfb/pixel_format.cpp
   src/rfb/security.cpp
+  src/rfb/peer_channel.cpp
   src/rfb/server_screen.cpp
   src/rfb/server_session.cpp
   src/rfb/server_sign_in.cpp

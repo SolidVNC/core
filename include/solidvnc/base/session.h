@@ -10,37 +10,14 @@
 #include <string_view>
 #include <vector>
 
+#include "solidvnc/base/feature.h"
 #include "solidvnc/base/framebuffer.h"
 #include "solidvnc/base/identity.h"
+#include "solidvnc/base/peer_listener.h"
 #include "solidvnc/base/session_base.h"
 #include "solidvnc/base/sound.h"
 
 namespace solidvnc {
-
-/** The optional functions of a session. Join the values with the | operator. */
-enum class Feature : std::uint32_t {
-    None = 0,
-    Clipboard = 1U << 0,      ///< The session can send and receive text.
-    DesktopResize = 1U << 1,  ///< The client can change the size of the remote screen.
-};
-
-/**
- * Join two feature sets.
- * @param a  The first set.
- * @param b  The second set.
- */
-constexpr Feature operator|(Feature a, Feature b) {
-    return static_cast<Feature>(static_cast<std::uint32_t>(a) | static_cast<std::uint32_t>(b));
-}
-
-/**
- * Tell if a set contains a feature.
- * @param set      The set.
- * @param feature  The feature.
- */
-constexpr bool has(Feature set, Feature feature) {
-    return (static_cast<std::uint32_t>(set) & static_cast<std::uint32_t>(feature)) != 0;
-}
 
 /** How a session protects its data. */
 struct SecurityInfo {
@@ -95,10 +72,8 @@ enum PointerButton : std::uint8_t {
  * All calls come from the thread that operates Session::run(). A function
  * can call the send functions and stop() of the session.
  */
-class SessionListener {
+class SessionListener : public PeerListener {
 public:
-    virtual ~SessionListener() = default;
-
     /**
      * The session went to a new step.
      * @param state  The new step.
@@ -245,6 +220,13 @@ public:
     bool sendClipboard(std::string_view text);
 
     /**
+     * Send a chat message. The view-only mode does not stop it.
+     * @param text  The UTF-8 text, with up to kMaxChat bytes.
+     * @return False if the session cannot send the text now.
+     */
+    bool sendChat(std::string_view text);
+
+    /**
      * Ask the server for a new size of the remote screen.
      * @param size  The new size.
      * @return False if the session cannot change the size now.
@@ -280,12 +262,30 @@ protected:
      */
     virtual void doRequestDesktopSize(Size size) { static_cast<void>(size); }
 
+    /**
+     * Send a chat message. The base class checked Feature::Chat.
+     * @param text  The UTF-8 text.
+     * @return False if the text is not correct.
+     */
+    virtual bool doSendChat(std::string_view text) {
+        static_cast<void>(text);
+        return false;
+    }
+
     /** Get the receiver of the events. */
     SessionListener& listener() noexcept { return listener_; }
 
 private:
     /**
-     * Do a send action if the session has a connection and can send input.
+     * Do a send action if the session has a connection.
+     * @param action  The action. It returns false after a failure.
+     * @return False if the action did not occur or failed.
+     */
+    template <class Action>
+    bool sendNow(Action action);
+
+    /**
+     * Do a send action if the session can send input.
      * @param action  The action.
      * @return False if the action did not occur or failed.
      */

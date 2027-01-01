@@ -74,7 +74,7 @@ jobs:
           if $rdp; then tests+='rdp|'; fi
           if $ica; then tests+='ica|'; fi
           fuzz=
-          if $rfb; then fuzz='fuzz_session fuzz_server'; fi
+          if $rfb; then fuzz='fuzz_session fuzz_server fuzz_peer'; fi
           if $ica; then fuzz+=' fuzz_ica'; fi
 
           # The systems that the change has an effect on. Only these have FreeRDP.

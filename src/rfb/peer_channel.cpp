@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-SolidVNC-Commercial
+#include "peer_channel.h"
+
+#include <string>
+#include <utility>
+
+#include "messages.h"
+#include "solidvnc/base/error.h"
+#include "solidvnc/base/unicode.h"
+
+namespace solidvnc::rfb {
+namespace {
+
+constexpr std::uint8_t kFeatures = 1;     ///< The type of the Features message.
+constexpr std::uint8_t kChatMessage = 1;  ///< The type of a chat message.
+
+/** The position of Feature::Chat, which is the first bit in the Features message. */
+constexpr int kFeatureShift = 2;
+static_assert(static_cast<std::uint32_t>(Feature::Chat) == 1U << kFeatureShift);
+
+/**
+ * Make text that is always correct UTF-8.
+ * @param data  The bytes from the other computer.
+ */
+std::string readText(std::span<const std::uint8_t> data) {
+    // The change to wide text and back replaces the incorrect sequences.
+    return wideToUtf8(utf8ToWide(std::string(data.begin(), data.end())));
+}
+
+/** Stop because a message does not have all of its values. */
+[[noreturn]] void failTooShort() {
+    throw ProtocolError("A message of the SolidVNC channel is too short.");
+}
+
+}  // namespace
+
+bool PeerChannel::useful() const {
+    const std::scoped_lock lock(mutex_);
+    return permitted_ != Feature::None;
+}
+
+bool PeerChannel::started() const {
+    const std::scoped_lock lock(mutex_);
+    return started_;
+}
+
+void PeerChannel::start() {
+    const std::scoped_lock lock(mutex_);
+    if (std::exchange(started_, true)) return;
+    putFeatures();
+}
+
+void PeerChannel::permit(Feature permitted) {
+    const std::scoped_lock lock(mutex_);
+    permitted = permitted & kPeerFeatures;
+    if (std::exchange(permitted_, permitted) == permitted) return;
+    inUse_ = permitted_ & other_;
+    if (started_) putFeatures();
+}
+
+bool PeerChannel::sendChat(std::string_view text, std::string_view sender) {
+    if (text.empty() || text.size() > kMaxChat || sender.size() > 0xFF) return false;
+    const std::scoped_lock lock(mutex_);
+    if (!has(inUse_, Feature::Chat)) return false;
+    put(Part::Chat, ByteWriter().u8(kChatMessage).u8(static_cast<std::uint8_t>(sender.size()))
+                        .text(sender).text(text));
+    return true;
+}
+
+bool PeerChannel::hasOutput() const {
+    const std::scoped_lock lock(mutex_);
+    return !output_.empty();
+}
+
+bool PeerChannel::take(ByteWriter& out) {
+    const std::scoped_lock lock(mutex_);
+    if (output_.empty()) return false;
+    out = std::move(output_.front());
+    output_.pop_front();
+    return true;
+}
+
+void PeerChannel::put(Part part, const ByteWriter& data) {
+    output_.emplace_back();
+    output_.back().u8(kPeerMessage).u8(static_cast<std::uint8_t>(part))
+        .u16(static_cast<std::uint16_t>(data.size())).bytes(data.data());
+}
+
+void PeerChannel::putFeatures() {
+    put(Part::Control, ByteWriter().u8(kFeatures)
+                           .u32(static_cast<std::uint32_t>(permitted_) >> kFeatureShift));
+}
+
+void PeerChannel::read(ByteReader& reader) {
+    const std::uint8_t part = reader.u8();
+    const std::uint16_t size = reader.u16();
+    static_assert(ByteReader::kDefaultCapacity >= 0xFFFF);
+    std::span<const std::uint8_t> data(reader.take(size), size);
+    if (data.empty()) return;
+    const std::uint8_t type = data[0];
+    data = data.subspan(1);
+    // A newer version can have more parts and more types.
+    switch (static_cast<Part>(part)) {
+        case Part::Control:
+            if (type == kFeatures) readFeatures(data);
+            break;
+        case Part::Chat:
+            if (type == kChatMessage && has(features(), Feature::Chat)) readChat(data);
+            break;
+    }
+}
+
+void PeerChannel::readFeatures(std::span<const std::uint8_t> data) {
+    if (data.size() < 4) failTooShort();
+    std::uint32_t bits = 0;
+    for (const std::uint8_t byte : data.first(4)) bits = bits << 8 | byte;
+    start();
+    bool changed = false;
+    {
+        const std::scoped_lock lock(mutex_);
+        other_ = static_cast<Feature>(bits << kFeatureShift) & kPeerFeatures;
+        const Feature now = permitted_ & other_;
+        changed = inUse_.exchange(now) != now;
+    }
+    if (changed) listener_.onFeaturesChanged();
+}
+
+void PeerChannel::readChat(std::span<const std::uint8_t> data) {
+    if (data.empty() || data.size() < data[0] + std::size_t{2}) failTooShort();
+    const std::size_t nameSize = data[0];
+    const std::string text = readText(data.subspan(1 + nameSize));
+    listener_.onChat(text, side_ == PeerSide::Client ? readText(data.subspan(1, nameSize))
+                                                     : std::string());
+}
+
+}  // namespace solidvnc::rfb

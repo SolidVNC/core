@@ -2,8 +2,9 @@
 //
 // Writes the first inputs of the fuzz tests. Each test has a directory with its
 // name. fuzz_session gets the data of VNC servers, one file for each encoding
-// and each handshake. fuzz_server gets the data of VNC clients, and fuzz_ica
-// gets the data of Citrix servers.
+// and each handshake. fuzz_server gets the data of VNC clients, fuzz_peer gets
+// the messages between two SolidVNC computers, and fuzz_ica gets the data of
+// Citrix servers.
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -136,6 +137,20 @@ void saveClients(const std::filesystem::path& directory) {
 }
 
 /**
+ * Write the messages of the channel between two SolidVNC computers.
+ * @param directory  The directory for the files.
+ */
+void savePeers(const std::filesystem::path& directory) {
+    for (const std::uint8_t side : {0, 1}) {
+        ByteWriter data;
+        data.u8(side);
+        data.u8(0).u16(5).u8(1).u32(0xFFFFFFFF);
+        data.u8(1).u16(9).u8(1).u8(3).text("Kimtext");
+        save(directory / ("chat-" + std::to_string(side)), data.data());
+    }
+}
+
+/**
  * Write the data of Citrix servers.
  * @param directory  The directory for the files.
  */
@@ -180,6 +195,7 @@ int main(int count, char** values) {
     };
     make("fuzz_session", saveServers);
     make("fuzz_server", saveClients);
+    make("fuzz_peer", savePeers);
     make("fuzz_ica", saveIcaServers);
     return 0;
 }

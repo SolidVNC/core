@@ -1,0 +1,149 @@
+# The channel between two SolidVNC computers
+
+Chat, file transfer and sound are not in the VNC standard. Two SolidVNC
+computers use this channel for them. It is a part of the usual VNC connection,
+and it does not change the picture or the input.
+
+The third column tells what the core has now.
+
+| Function | Direction | State |
+| --- | --- | --- |
+| Chat | The two directions | Ready |
+| Files | The two directions, each with its own permission | Design only |
+| Sound | From the server to the client | Design only |
+| Printing | From the server to the client | Has a number, no design |
+
+## Rules
+
+- **The channel needs encryption.** Without it, the two sides do not offer the
+  channel.
+- **The server decides.** It tells the client which functions are permitted,
+  and it can change them at each time. The server also ignores data that is not
+  permitted, thus it does not trust the client.
+- **The picture goes first.** All data has small parts. The server sends one
+  part and then looks for changes of the picture.
+- **Each side limits its memory.** A side never must keep more data than it
+  permitted before.
+- **Other VNC programs see no difference.** They do not offer the channel, and
+  the other side then sends nothing.
+
+## Start
+
+1. The client puts the number `0x535A0002` in its SetEncodings message.
+2. The server answers with its Features message. A server without the channel
+   ignores the number.
+3. The client answers with its Features message.
+4. The functions that are in the two messages are in use.
+
+Before step 2, the client sends no message of the channel. A new Features
+message replaces the one before.
+
+## Messages
+
+The two directions use the same message:
+
+| Size | Value |
+| --- | --- |
+| 1 byte | `0x53`, the type of the VNC message |
+| 1 byte | The part of the channel: 0 control, 1 chat, 2 files, 3 sound, 4 printing |
+| 2 bytes | The length of the data |
+| The length | The data |
+
+All numbers are big-endian. The type `0x53` is not in the public list of VNC
+messages.
+
+A receiver ignores a message if it does not know the part or the type of the
+data, and if the function is not in use. It also ignores more data after the
+known values. A new version can thus add functions. A known message that is too
+short is an error, and the connection stops.
+
+## Control
+
+| Size | Features message |
+| --- | --- |
+| 1 byte | 1 |
+| 4 bytes | The functions that this side permits. Each one has a bit. |
+
+| Bit | Function | Name in `Feature` |
+| --- | --- | --- |
+| 0 | Chat | `Chat` |
+| 1 | Files from the client to the server | `FilesToServer` |
+| 2 | Files from the server to the client | `FilesToClient` |
+| 3 | Sound from the server to the client | `Sound` |
+| 4 | Printing at the client | |
+
+The permissions for the screen, the keyboard, the mouse and the clipboard are
+not here, because they also apply to other VNC programs. The server program
+applies them.
+
+## Chat
+
+| Size | Chat message |
+| --- | --- |
+| 1 byte | 1 |
+| 1 byte | The length of the name |
+| That length | The UTF-8 name of the person who wrote the text |
+| The remaining bytes | The UTF-8 text, 1 to 16384 bytes |
+
+The receiver replaces incorrect UTF-8 sequences. The name is usually empty,
+because each side knows the user of the other side from the sign-in. A server
+with more than one client can send the text of one client to the others, and it
+then gives the name. The server ignores a name from a client, because a client
+could give an incorrect name.
+
+## Files
+
+One side offers a file, and the other side accepts or refuses it. No side can
+read a file or a directory that the other side did not offer. The server
+program decides where a file goes, and the client user does the same.
+
+Each message starts with its type (1 byte) and the number of the transfer (4
+bytes). The sender of the file selects the number, and the two directions have
+different numbers.
+
+| Type | Sent by | Other data |
+| --- | --- | --- |
+| 1, offer | The sender | Size (8 bytes), time of the last change in seconds since 1970 (8 bytes), name (UTF-8, up to 1024 bytes) |
+| 2, accept | The receiver | The first position to send (8 bytes), the limit (4 bytes) |
+| 3, data | The sender | Up to 32768 bytes of the file |
+| 4, received | The receiver | The position after the bytes that are on the disk (8 bytes) |
+| 5, end | The sender | None. The file is complete. |
+| 6, stop | The two sides | The reason (1 byte): 0 cancelled, 1 refused, 2 no access to the file, 3 no space on the disk, 4 interrupted, 5 other |
+
+- The sender stops when the data after the last position is equal to the
+  limit. The usual limit is 1 MB. A slow disk thus does not fill the memory.
+- The first position is not 0 if the receiver has a part of the file from an
+  earlier connection. The size and the time must be the same as before.
+- An offer can stay without an answer, and a last position can stay the same,
+  for example while the screen of the server is locked. This is a pause. No
+  side stops a transfer because of the time.
+- After the reason "interrupted", the sender can offer the same file again, and
+  the receiver can continue from its last position.
+- The name can have directories with `/` between them, for a folder. The
+  receiver does not trust it. It refuses a name that is empty, has `..`, `\`,
+  `:` or a control character, starts with `/`, or is a device of Windows. It
+  also refuses a part that ends with a dot or a space.
+- The receiver writes to a temporary name, and gives the file its name at the
+  end message. It also compares the size.
+- A side stops all transfers in a direction when that permission ends.
+- There can be 4 transfers at one time in each direction. The sender keeps the
+  other files for later.
+
+## Sound
+
+| Type | Other data |
+| --- | --- |
+| 1, format | The method (1 byte), the channels (1 byte), the samples of each channel in one second (4 bytes) |
+| 2, data | The sound, for not more than 20 ms |
+
+| Method | Data |
+| --- | --- |
+| 0 | Signed 16-bit samples, little-endian, left and then right |
+| 1 | One Opus packet |
+
+A new format message can come at each time, for example when a person selects a
+different sound device.
+
+The server removes sound that is older than 200 ms, because late sound does
+not help. The client can play the sound with the same function that it uses for
+RDP.

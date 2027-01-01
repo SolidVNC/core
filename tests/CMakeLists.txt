@@ -17,7 +17,7 @@ endfunction()
 solidvnc_test(base base/test_base.cpp base/test_files.cpp base/test_relay.cpp
   base/test_session.cpp base/test_tcp.cpp)
 solidvnc_test(rfb rfb/test_decoders.cpp rfb/test_encoders.cpp rfb/test_handshake.cpp
-  rfb/test_messages.cpp rfb/test_recordings.cpp rfb/test_server.cpp)
+  rfb/test_messages.cpp rfb/test_peer_channel.cpp rfb/test_recordings.cpp rfb/test_server.cpp)
 
 solidvnc_test(ica ica/test_browser.cpp ica/test_color_bitmap.cpp
   ica/test_color_thinwire.cpp ica/test_formats.cpp ica/test_framing.cpp

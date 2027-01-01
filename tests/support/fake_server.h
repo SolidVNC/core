@@ -65,6 +65,10 @@ public:
     void onCursor(const CursorImage& cursor) override { cursors.push_back(cursor); }
     void onClipboard(const std::string& text) override { clipboard.push_back(text); }
     void onBell() override { ++bells; }
+    void onFeaturesChanged() override { ++featureChanges; }
+    void onChat(const std::string& text, const std::string& sender) override {
+        chat.push_back(sender + ": " + text);
+    }
 
     std::optional<std::string> password;
     std::string userName;
@@ -84,6 +88,8 @@ public:
     Framebuffer last;
     int updates = 0;
     int bells = 0;
+    int featureChanges = 0;
+    std::vector<std::string> chat;  ///< The sender, ": " and the text.
 };
 
 /** The result of playScript(). */
