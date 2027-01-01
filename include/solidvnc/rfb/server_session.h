@@ -236,6 +236,19 @@ public:
      */
     void permit(Feature features);
 
+    /**
+     * Tell the client that the server starts or ends a recording of the session.
+     * Call this function before a record::Recorder starts. The other side shows
+     * it to the people there.
+     * A server with more than one client must tell each of them, and also each
+     * client that connects later. Immediately after the connection, the result
+     * is CannotTell, because the server does not know the client. The session
+     * sends the message when it can. Call the function again after some seconds
+     * to get the result.
+     * @param on  True before the start, false after the end.
+     */
+    RecordingNotice announceRecording(bool on);
+
     /** Get the file transfers. They are in use while the session has a connection. */
     PeerFiles& files() noexcept;
 

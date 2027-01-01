@@ -80,6 +80,7 @@ public:
 
     Feature features() const noexcept override;
     PeerFiles* files() noexcept override;
+    RecordingNotice announceRecording(bool on) override;
 
 protected:
     void open() override;

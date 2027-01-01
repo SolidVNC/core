@@ -17,8 +17,11 @@ solidvnc_fuzz(fuzz_server rfb)
 solidvnc_fuzz(fuzz_peer rfb)
 target_include_directories(fuzz_peer PRIVATE ${PROJECT_SOURCE_DIR}/src/rfb)
 solidvnc_fuzz(fuzz_ica ica)
+solidvnc_fuzz(fuzz_record record)
+target_link_libraries(fuzz_record PRIVATE solidvnc_test_support)
 
 # Makes the first inputs for the fuzz tests.
 add_executable(make_corpus make_corpus.cpp)
-target_link_libraries(make_corpus PRIVATE solidvnc_test_support solidvnc_ica_test_support)
+target_link_libraries(make_corpus PRIVATE solidvnc_test_support solidvnc_ica_test_support
+  solidvnc::record)
 solidvnc_options(make_corpus)

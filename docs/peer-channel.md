@@ -71,6 +71,18 @@ short is an error, and the connection stops.
 | 2 | Files from the server to the client | `FilesToClient` |
 | 3 | Sound from the server to the client | `Sound` |
 | 4 | Printing at the client | |
+| 5 | The client can record the session | `Recording` |
+
+| Size | Recording message |
+| --- | --- |
+| 1 byte | 2 |
+| 1 byte | 1 if this side records the session now, 0 if not |
+
+A side sends the Recording message when its recording starts or ends, and after
+its Features message if it records then. Refer to
+[session recordings](session-recordings.md#tell-the-people). A client always
+offers the channel on an encrypted connection, also if it has none of the
+functions. Thus a server can always tell it about a recording.
 
 The permissions for the screen, the keyboard, the mouse and the clipboard are
 not here, because they also apply to other VNC programs. The server program
