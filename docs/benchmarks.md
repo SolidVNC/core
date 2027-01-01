@@ -126,8 +126,8 @@ noise is the exception. The Linux agent does not use this compression.
 ## RDP
 
 `bench_rdp` measures the time of [our own RDP client](rdp.md) to decode one full
-screen of 1920 x 1080 pixels. The server sends it in tiles of 64 x 64 pixels.
-The computer was a virtual machine with GCC 13.
+screen of 1920 x 1080 pixels. The server sends bitmaps of 64 x 64 pixels, or one
+picture of the graphics pipeline. The computer was a virtual machine with GCC 13.
 
 | Bits | Text | Photo with noise | Color gradient |
 | --- | --- | --- | --- |
@@ -135,6 +135,27 @@ The computer was a virtual machine with GCC 13.
 | 16 | 274 KB, 3.5 ms | 633 KB, 14 ms | 230 KB, 3.8 ms |
 | 24 | 385 KB, 2.6 ms | 6237 KB, 3.8 ms | 1080 KB, 4.0 ms |
 | 32 | 768 KB, 4.2 ms | 6710 KB, 11 ms | 909 KB, 4.6 ms |
+
+These are the encodings of the graphics pipeline. The encoders are simple ones
+for tests, thus the data of a real server is smaller.
+
+| Encoding | Text | Photo with noise | Color gradient |
+| --- | --- | --- | --- |
+| ClearCodec | 126 KB, 17 ms | 6110 KB, 63 ms | 1372 KB, 30 ms |
+| RemoteFX | 510 KB, 40 ms | 830 KB, 58 ms | 33 KB, 27 ms |
+| Progressive RemoteFX | 503 KB, 65 ms | 906 KB, 75 ms | 38 KB, 38 ms |
+| Planar | 337 KB, 18 ms | 5703 KB, 56 ms | 15 KB, 12 ms |
+
+ClearCodec uses 6 times less data for text than bitmaps with 32 bits. RemoteFX
+uses 8 times less for a photo. On a slow network this saves much more time than
+
+On one processor, our RemoteFX decoders need almost the same time as those of
+FreeRDP. FreeRDP uses all processors. Our ClearCodec decoder is faster.
+
+The decompression of the messages first used 32 ms for the text and 123 ms for the
+photo as plain pixels. A ring with one function call for each byte was the
+cause. Now the data before a message is in one piece of memory, and the two
+times are 8 ms and 50 ms.
 
 The small number of colors removes the noise from a photo with 8 bits.
 

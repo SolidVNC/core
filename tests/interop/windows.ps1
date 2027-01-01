@@ -17,6 +17,7 @@ $user = 'solidvnc-test'
 $typed = Join-Path $env:PUBLIC 'typed.txt'
 $copied = Join-Path $env:PUBLIC 'copied.txt'
 $wave = Join-Path $env:PUBLIC 'tone.wav'
+$photo = Join-Path $env:PUBLIC 'photo.png'
 $script:failed = $false
 $start = Get-Date
 $work = (New-Item -ItemType Directory -Force $Directory).FullName
@@ -58,6 +59,43 @@ function Measure-Colors([string] $Path) {
     $colors.Count
 }
 
+<#
+Get the mean difference between two PPM pictures, for a part of their pixels.
+  First   The path of a picture.
+  Second  The path of a picture with the same size.
+#>
+function Measure-Difference([string] $First, [string] $Second) {
+    if (-not ((Test-Path $First) -and (Test-Path $Second))) { return 255 }
+    [byte[]] $a = [IO.File]::ReadAllBytes($First)
+    [byte[]] $b = [IO.File]::ReadAllBytes($Second)
+    if ($a.Length -ne $b.Length) { return 255 }
+    $sum = 0
+    $count = 0
+    for ($i = 15; $i -lt $a.Length; $i += 7) {
+        $sum += [Math]::Abs([int] $a[$i] - [int] $b[$i])
+        $count++
+    }
+    [Math]::Round($sum / $count, 2)
+}
+
+<#
+Make a picture that is similar to a photo: a small number of random colors,
+with smooth changes between them.
+  Path  The path of the PNG file.
+#>
+function New-Photo([string] $Path) {
+    Add-Type -AssemblyName System.Drawing
+    $random = [Random]::new(1)
+    $small = [Drawing.Bitmap]::new(24, 16)
+    for ($y = 0; $y -lt 16; $y++) {
+        for ($x = 0; $x -lt 24; $x++) {
+            $small.SetPixel($x, $y, [Drawing.Color]::FromArgb($random.Next(256), $random.Next(256),
+                $random.Next(256)))
+        }
+    }
+    [Drawing.Bitmap]::new($small, 720, 480).Save($Path)
+}
+
 $env:PROBE_USER = $user
 $env:PROBE_PASSWORD = 'Aa1-' + [Guid]::NewGuid()
 $password = ConvertTo-SecureString $env:PROBE_PASSWORD -AsPlainText -Force
@@ -97,6 +135,26 @@ try {
     $text = if (Test-Path $copied) { "$(Get-Content $copied -Raw)" } else { '' }
     Show-Result 'clipboard-to-server' ($text.Trim() -eq 'from the client') ($log + $text)
     Show-Result 'clipboard-from-server' ($log -contains 'clipboard: from the server') $log
+
+    # Show a photo. With 32 bits Windows uses the graphics pipeline, which has
+    # lossy encodings. With 24 bits it sends bitmaps, which are exact.
+    New-Photo $photo
+    $window = "`$f = New-Object Windows.Forms.Form; `$f.WindowState = 'Maximized'; " +
+        "`$f.BackgroundImage = [Drawing.Image]::FromFile('$photo'); [void] `$f.ShowDialog()"
+    Connect-Probe '-g', '1000x700', '-q', '6000', '-l', '200,68', '-k',
+        "start powershell -sta -c `"Add-Type -A System.Windows.Forms; $window`"`n" | Out-Null
+    $pictures = foreach ($bits in 32, 24) {
+        $picture = Join-Path $work "photo-$bits.ppm"
+        $log = Connect-Probe '-d', $bits, '-g', '1000x700', '-q', '5000', '-o', $picture
+        $picture
+    }
+    $count = Measure-Colors $pictures[1]
+    $difference = Measure-Difference $pictures[0] $pictures[1]
+    Show-Result "photo ($count colors, mean difference $difference)" (
+        $count -gt 1000 -and $difference -lt 4) $log
+    # Close the window of the test user, and no program of a different session.
+    $own = (Get-Process -Id $PID).SessionId
+    Get-Process powershell -ErrorAction Ignore | Where-Object SessionId -ne $own | Stop-Process -Force
 
     # Play two seconds of sound, with a constant value for each channel.
     Start-Service Audiosrv

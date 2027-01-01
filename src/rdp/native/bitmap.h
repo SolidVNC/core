@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "graphics/planar.h"
 #include "pdu.h"
 #include "solidvnc/base/framebuffer.h"
 
@@ -39,8 +40,8 @@ public:
 
 private:
     std::vector<Pixel> pixels_;
-    std::vector<std::uint32_t> raw_;     ///< The color numbers of the run lengths.
-    std::vector<std::uint8_t> plane_;    ///< One color of the planar method.
+    std::vector<std::uint32_t> raw_;  ///< The color numbers of the run lengths.
+    PlanarDecoder planar_;
 };
 
 /**

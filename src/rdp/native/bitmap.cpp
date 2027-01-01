@@ -2,7 +2,6 @@
 #include "bitmap.h"
 
 #include <algorithm>
-#include <cstring>
 
 namespace solidvnc::rdp {
 namespace {
@@ -249,84 +248,6 @@ private:
 };
 
 /**
- * Decode one plane with run lengths (MS-RDPEGDI 2.2.2.5.1).
- * @param in     The data.
- * @param plane  Receives the values.
- * @param size   The size of the plane.
- */
-void expandPlane(PduReader& in, std::uint8_t* plane, Size size) {
-    const auto width = static_cast<std::size_t>(size.width);
-    for (int y = 0; y < size.height; ++y) {
-        std::uint8_t* const row = plane + static_cast<std::size_t>(y) * width;
-        const std::uint8_t* const above = y > 0 ? row - width : nullptr;
-        std::uint8_t last = 0;  // The value, or the difference from the row above.
-        std::size_t x = 0;
-        /** Use the last value for some pixels. */
-        const auto repeat = [&](std::size_t count) {
-            if (!above) {
-                std::memset(row + x, last, count);
-            } else if (last == 0) {
-                std::memcpy(row + x, above + x, count);
-            } else {
-                for (std::size_t i = x; i < x + count; ++i) {
-                    row[i] = static_cast<std::uint8_t>(above[i] + last);
-                }
-            }
-            x += count;
-        };
-        while (x < width) {
-            const std::uint8_t control = in.u8();
-            std::size_t run = control & 15;
-            std::size_t values = control >> 4;
-            if (run == 1 || run == 2) {  // A long run without values.
-                run = run * 16 + values;
-                values = 0;
-            }
-            if (run + values == 0 || run + values > width - x) fail();
-            for (const std::uint8_t value : in.take(values)) {
-                if (!above) {
-                    row[x++] = last = value;
-                    continue;
-                }
-                // The lowest bit of a difference is its sign.
-                last = static_cast<std::uint8_t>(value >> 1 ^ -(value & 1));
-                row[x] = static_cast<std::uint8_t>(above[x] + last);
-                ++x;
-            }
-            repeat(run);
-        }
-    }
-}
-
-/**
- * Decode the planar method, which has the colors one after the other.
- * @param bitmap  The bitmap.
- * @param plane   Memory for one plane.
- * @param pixels  Receives the pixels, with the bottom row first.
- */
-void decodePlanar(const Bitmap& bitmap, std::vector<std::uint8_t>& plane,
-                  std::vector<Pixel>& pixels) {
-    constexpr int kOtherColors = 0x0F;  ///< Less colors, which the client did not permit.
-    constexpr int kRunLengths = 0x10;
-    constexpr int kNoAlpha = 0x20;
-    PduReader in(bitmap.data);
-    const std::uint8_t format = in.u8();
-    if (format & kOtherColors) fail();
-    plane.resize(pixels.size());
-    std::fill(pixels.begin(), pixels.end(), 0);
-    for (int shift = format & kNoAlpha ? 16 : 24; shift >= 0; shift -= 8) {
-        const std::uint8_t* values = plane.data();
-        if (format & kRunLengths) {
-            expandPlane(in, plane.data(), bitmap.size);
-        } else {
-            values = in.take(plane.size()).data();
-        }
-        if (shift == 24) continue;  // The screen has no alpha values.
-        for (std::size_t i = 0; i < pixels.size(); ++i) pixels[i] |= Pixel{values[i]} << shift;
-    }
-}
-
-/**
  * Turn a picture, because its bottom row is the first one.
  * @param pixels  The picture.
  * @param size    Its size.
@@ -359,7 +280,7 @@ const std::vector<Pixel>& BitmapDecoder::decode(const Bitmap& bitmap, const Pale
     pixels_.resize(static_cast<std::size_t>(bitmap.size.area()));
     if (pixels_.empty()) return pixels_;
     if (bitmap.compressed && bits == 32) {
-        decodePlanar(bitmap, plane_, pixels_);
+        planar_.decode(bitmap.data, bitmap.size, pixels_);
     } else if (bitmap.compressed) {
         raw_.resize(pixels_.size());
         const std::uint32_t white = (1U << bits) - 1;

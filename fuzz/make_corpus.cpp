@@ -21,7 +21,10 @@
 #include "ica_server.h"
 #include "memory_file.h"
 #include "path_finder.h"
+#include "clear_codec.h"
+#include "graphics_server.h"
 #include "rdp_server.h"
+#include "remote_fx.h"
 #include "screens.h"
 #include "solidvnc/print/page_images.h"
 #include "solidvnc/record/recorder.h"
@@ -328,6 +331,64 @@ void saveRdpServers(const std::filesystem::path& directory) {
             server.draw(picture);
         }
         put("colors-" + std::to_string(bits), 0, server.data());
+    }
+    for (const auto& [name, encoding] : kGraphicsEncodings) {
+        RdpServer server(kSize, 32);
+        GraphicsServer(server, kSize).draw(textScreen(kSize), encoding);
+        put(std::string("graphics-") + name, 0, server.data());
+    }
+    for (const auto method : {ClearMethod::Runs, ClearMethod::Plain, ClearMethod::NsCodec,
+                              ClearMethod::Palette}) {
+        RdpServer server(kSize, 32);
+        ClearEncoder encoder;
+        const rdp::Bytes picture = encoder.encode(blockScreen({30, 20}, 4, 1), method, 2);
+        GraphicsServer(server, kSize)
+            .drawData(1, 8, {0, 0, 30, 20}, picture)
+            .drawData(1, 8, {30, 0, 30, 20}, encoder.useGlyph(2))
+            .end();
+        put("graphics-clear-" + std::to_string(static_cast<int>(method)), 0, server.data());
+    }
+    /** Write two pictures for one of the decoders. */
+    const auto putPictures = [&](const std::string& name, std::uint8_t decoder,
+                                 const rdp::Bytes& first, const rdp::Bytes& second) {
+        rdp::PduWriter out;
+        out.u8(decoder).le16(static_cast<std::uint32_t>(first.size())).add(first).add(second);
+        put("pictures-" + name, 6, out.data());
+    };
+    constexpr Size kPicture{90, 66};
+    const Framebuffer text = textScreen(kPicture);
+    const Framebuffer photo = photoScreen(kPicture);
+    for (const auto method : {ClearMethod::Runs, ClearMethod::Columns, ClearMethod::Plain,
+                              ClearMethod::NsCodec, ClearMethod::Palette}) {
+        ClearEncoder encoder;
+        const rdp::Bytes first = encoder.encode(text, method);
+        putPictures("clear-" + std::to_string(static_cast<int>(method)), 0, first,
+                    encoder.encode(text, method));
+    }
+    for (const auto layout : {rdp::BandLayout::Usual, rdp::BandLayout::Extended}) {
+        ProgressiveEncoder encoder(layout);
+        const rdp::Bytes first = encoder.start(photo, 3);
+        putPictures("progressive-" + std::to_string(static_cast<int>(layout)), 1, first,
+                    encoder.upgrade(0));
+    }
+    putPictures("remotefx", 2, encodeRemoteFx(photo, rdp::RunLengthMode::One),
+                encodeRemoteFx(text, rdp::RunLengthMode::Three));
+    putPictures("planar", 3, encodePlanar(photo, 2, true),
+                encodeBitmap(text, {0, 0, kPicture.width, kPicture.height}, 32));
+    {
+        RdpServer server(kSize, 32);
+        ProgressiveEncoder encoder(rdp::BandLayout::Extended);
+        GraphicsServer graphics(server, kSize);
+        graphics.drawProgressive(1, encoder.start(photoScreen(kSize), 4));
+        graphics.drawProgressive(1, encoder.upgrade(2)).drawProgressive(1, encoder.upgrade(0)).end();
+        graphics.send(GraphicsCommand::DeleteProgressive, {1, 0, 0});
+        graphics.send(GraphicsCommand::CreateSurface, {2, 20, 20}, rdp::Bytes{0x20});
+        graphics.send(GraphicsCommand::Fill, {2, 0x00FF, 0, 1, 0, 0, 20, 20});
+        graphics.send(GraphicsCommand::CopySurface, {2, 1, 0, 0, 20, 20, 1, 10, 10});
+        graphics.send(GraphicsCommand::Store, {2, 0, 0, 0, 0, 7, 4, 4, 11, 11});
+        graphics.send(GraphicsCommand::Restore, {7, 1, 1, 50, 10});
+        graphics.send(GraphicsCommand::RemoveStored, {7}).end();
+        put("graphics-surfaces", 0, server.data());
     }
     RdpServer pointers(kSize, 32);
     rdp::PduWriter shape;

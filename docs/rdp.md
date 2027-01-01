@@ -26,12 +26,13 @@ the same `rdp::ClientOptions`.
 | Screen size that the client changes | Yes | Yes |
 | Clipboard, for text | Yes | Yes |
 | Sound | Without compression | Yes |
-| RemoteFX, NSCodec, ClearCodec and the graphics pipeline | No | Yes |
+| Graphics pipeline: RemoteFX, ClearCodec, NSCodec and planar | Yes, with 32 bits | Yes |
+| H.264 in the graphics pipeline | No | No |
 | Printers, local disks, gateway | No | No |
 
-A server without the new encodings sends bitmaps. `NativeSession` tells the
-server that it has only these. All versions of Windows send them, but they use
-more data than the new encodings.
+With 32 bits, `NativeSession` tells the server that it has the graphics
+pipeline. Windows 8 and Windows Server 2012 and later use it. All other servers
+send bitmaps, and a screen with less than 32 bits always gets bitmaps.
 
 The client tells the server that it has no drawing commands and no compression
 of the data stream. It refuses a server that uses them anyway.
@@ -80,6 +81,32 @@ The files are in `src/rdp/native`.
 `input`, `pointer`, `windows_text` and `samples` in `src/rdp` change the keys,
 the mouse events, the shapes, the clipboard text and the sound. The two clients share them.
 
+## The graphics pipeline
+
+The files are in `src/rdp/native/graphics`. MS-RDPEGFX is the specification.
+
+| File | Function |
+| --- | --- |
+| `graphics_channel` | The messages: surfaces, copies, the cache and the frames |
+| `bulk` | The compression of the messages. They can repeat the last 2.5 MB of data. |
+| `surface_decoder` | The base class of the encodings |
+| `clear_codec` | ClearCodec, for text and windows. It is exact. |
+| `nscodec` | NSCodec, which ClearCodec uses for photos (MS-RDPNSC) |
+| `progressive` | Progressive RemoteFX, for photos. The quality increases in steps. |
+| `remote_fx` | RemoteFX with one quality (MS-RDPRFX) |
+| `wavelet`, `tiles` | The parts that the two types of RemoteFX share |
+| `planar`, `simple_decoders` | The planar method, and pixels without compression |
+
+The server draws on surfaces that are not visible. The client copies the
+changes to the screen at the end of each frame. Then it tells the server the
+number of the frame. A server that gets no answer sends fewer frames.
+
+The client offers only version 8 of the pipeline. The later versions add
+H.264, which the client does not have here.
+
+Microsoft servers exchange red and blue in planar pictures with color
+differences. The client must do the same. Refer to MS-RDPEGDI 3.1.9.1.2.
+
 ## Security
 
 - **The client always uses TLS with a certificate.** It refuses a server that
@@ -100,7 +127,8 @@ the mouse events, the shapes, the clipboard text and the sound. The two clients 
 A server can be hostile. `PduReader` examines each length, and an update that
 is not correct stops the session. `ClientOptions::maxPixels` limits the
 screen. The client ignores a clipboard text that is longer than
-`ClientOptions::maxClipboard`. `fuzz_rdp` examines these rules.
+`ClientOptions::maxClipboard`. The surfaces together can have 4 times the pixels
+of `maxPixels`, and the cache has a maximum of 100 MB. `fuzz_rdp` examines these rules.
 
 ## Licenses
 
