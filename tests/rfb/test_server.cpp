@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-SolidVNC-Commercial
 #include <doctest/doctest.h>
 
+#include <atomic>
 #include <condition_variable>
 #include <functional>
 #include <future>
@@ -724,43 +725,54 @@ TEST_CASE("A client without encryption cannot use the SolidVNC channel") {
 
 namespace {
 
-/** A screen with text and a window that plays video. */
+/**
+ * A screen with text and a window that plays video. It has its own clock, thus
+ * the speed of the computer has no effect.
+ */
 class VideoScreen {
 public:
     static constexpr Size kScreen{320, 240};
     static constexpr Rect kWindow{60, 50, 200, 140};
 
-    VideoScreen() : screen(kScreen, "test"), picture(textScreen(kScreen)) { show(screen, picture); }
+    VideoScreen()
+        : screen(kScreen, "test", {},
+                 [this] { return std::chrono::steady_clock::time_point(std::chrono::milliseconds(time_)); }),
+          picture(textScreen(kScreen)) {
+        show(screen, picture);
+    }
 
     /**
-     * Play video until a condition is true.
+     * Play video, with 30 frames in each second, until a condition is true.
      * @param condition  The condition.
      * @return False if this uses too much time.
      */
     bool playUntil(const std::function<bool()>& condition) {
-        auto last = std::chrono::steady_clock::now();
-        const auto end = last + std::chrono::seconds(20);
+        const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(60);
         while (!condition()) {
             if (std::chrono::steady_clock::now() > end) return false;
-            const Framebuffer photo = photoScreen({kWindow.width, kWindow.height}, ++frame_);
+            const Framebuffer photo = photoScreen({kWindow.width, kWindow.height}, ++frames);
             for (int y = 0; y < kWindow.height; ++y) {
                 std::copy_n(photo.row(y), kWindow.width, picture.row(kWindow.y + y) + kWindow.x);
             }
+            wait(std::chrono::milliseconds(33));
             screen.update(picture, std::span(&kWindow, 1));
-            const auto now = std::chrono::steady_clock::now();
-            longestPause = std::max(longestPause, now - last);
-            last = now;
             std::this_thread::sleep_for(std::chrono::milliseconds(15));
         }
         return true;
     }
 
+    /**
+     * Move the clock of the screen.
+     * @param time  The time.
+     */
+    void wait(std::chrono::milliseconds time) { time_ += static_cast<int>(time.count()); }
+
     rfb::ServerScreen screen;
     Framebuffer picture;
-    std::chrono::steady_clock::duration longestPause{};  ///< The longest time between two frames.
+    std::uint32_t frames = 0;
 
 private:
-    std::uint32_t frame_ = 0;
+    std::atomic<int> time_ = 1'000'000;  ///< In milliseconds.
 };
 
 }  // namespace
@@ -779,10 +791,9 @@ TEST_CASE("A video goes as H.264, and the exact picture follows") {
         // Text that changes near the video is exact.
         video.picture.fill({0, 0, 320, 40}, 0x123456);
         video.screen.update(video.picture, std::vector<Rect>{{0, 0, 320, 40}});
+        video.wait(std::chrono::seconds(1));
         CHECK(link.shows(video.picture));
-        // In a slow simulator, the video stops and starts again.
-        const bool isSmooth = video.longestPause < std::chrono::milliseconds(200);
-        CHECK((isSmooth ? codec.encoders == round : codec.encoders >= round));
+        CHECK(codec.encoders == round);
     }
     // The size changes while the video plays.
     const int before = codec.decoded;
@@ -803,8 +814,8 @@ TEST_CASE("A session continues if the video functions stop") {
     SUBCASE("The client has no functions") { client.video = nullptr; }
     SUBCASE("The server has no functions") { server.video = nullptr; }
     Link link(video.screen, server, client);
-    const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(1500);
-    CHECK(video.playUntil([&] { return std::chrono::steady_clock::now() > end; }));
+    CHECK(video.playUntil([&] { return video.frames == 50; }));
+    video.wait(std::chrono::seconds(1));
     CHECK(link.shows(video.picture));
     CHECK(codec.decoded <= 3);
 }

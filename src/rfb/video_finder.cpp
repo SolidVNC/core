@@ -13,6 +13,7 @@ constexpr auto kLongestPause = 250ms;  ///< A longer time without a change ends 
 constexpr auto kShortestRun = 500ms;   ///< A cell moves after this time.
 constexpr auto kSelectTime = 100ms;    ///< The time between two selections.
 constexpr auto kEnd = 300ms;           ///< The video ends after this time without a change.
+constexpr auto kLargerTime = 1100ms;   ///< A video becomes larger only after this time.
 constexpr auto kSmallerTime = 2000ms;  ///< A video becomes smaller only after this time.
 constexpr Size kSmallest{160, 120};
 
@@ -111,7 +112,12 @@ void VideoFinder::select(Clock::time_point now, const PhotoTest& isPhoto) {
     Rect found = align(group.bounds);
     if (area_) {
         if (group.cells == 0) return;
-        if (contains(*area_, found)) {
+        if (!contains(*area_, found)) {
+            // One change beside the video, for example of text, stays in the bounds of its cell for a second.
+            if (!larger_) larger_ = now;
+            if (now - *larger_ < kLargerTime) return;
+        } else {
+            larger_.reset();
             // A new area starts a new video, thus it must be much better than the old one.
             used_ = join(used_, found);
             if (now - usedSince_ < kSmallerTime) return;
@@ -126,6 +132,7 @@ void VideoFinder::select(Clock::time_point now, const PhotoTest& isPhoto) {
                        static_cast<std::uint64_t>(group.cells) * 2 >= cellsInArea;
     if (!video) return area_.reset();
     area_ = found;
+    larger_.reset();
     changed_ = usedSince_ = now;
     used_ = {};
 }

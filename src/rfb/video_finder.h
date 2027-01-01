@@ -99,6 +99,7 @@ private:
     Clock::time_point selected_;      ///< The time of the last selection.
     Clock::time_point changed_;       ///< The time of the last change in the area.
     std::optional<Rect> area_;
+    std::optional<Clock::time_point> larger_;  ///< The time when more than the area started to move.
     Rect used_;                       ///< The part of the area that changed since usedSince_.
     Clock::time_point usedSince_;
 };
