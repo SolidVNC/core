@@ -16,6 +16,7 @@ namespace solidvnc::rfb {
 
 class Connection;
 class Decoder;
+class PeerChannel;
 class SecurityMethod;
 
 /** The settings of a VNC client session. */
@@ -48,6 +49,13 @@ struct ClientOptions {
      */
     std::uint64_t compressionMemory = kDefaultCompressionMemory;
 
+    /**
+     * The functions between two SolidVNC computers that the viewer has, for
+     * example Feature::Chat. They need encryption. Session::features() tells
+     * if the server also has them and permits them.
+     */
+    Feature features = Feature::None;
+
     /** The maximum number of pixels of the remote picture. */
     std::uint64_t maxPixels = 64ULL * 1024 * 1024;
 
@@ -79,6 +87,7 @@ protected:
     void doSendPointer(Point position, std::uint8_t buttons) override;
     void doSendClipboard(std::string_view text) override;
     void doRequestDesktopSize(Size size) override;
+    bool doSendChat(std::string_view text) override;
 
 private:
     /** The protocol versions with different handshakes. */
@@ -148,6 +157,9 @@ private:
      */
     void send(const ByteWriter& message);
 
+    /** Send the messages of the channel to the other SolidVNC computer. */
+    void sendPeerMessages();
+
     std::unique_ptr<Connection> connection_;
     ByteReader& reader_;
     ClientOptions options_;
@@ -163,6 +175,10 @@ private:
     mutable std::mutex layoutMutex_;
     std::vector<Monitor> monitors_;
     std::atomic<bool> canResize_{false};
+
+    std::unique_ptr<PeerChannel> peer_;
+    std::mutex peerMutex_;      ///< Keeps the sequence of the messages of the channel.
+    bool peerOffered_ = false;  ///< The server knows that this client has the channel.
 };
 
 }  // namespace solidvnc::rfb

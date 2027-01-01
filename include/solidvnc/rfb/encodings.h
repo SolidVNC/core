@@ -31,6 +31,9 @@ inline constexpr std::int32_t kCursor = -239;
 inline constexpr std::int32_t kDesktopName = -307;
 inline constexpr std::int32_t kExtendedDesktopSize = -308;
 
+/** The client has the channel between two SolidVNC computers. */
+inline constexpr std::int32_t kPeerChannel = 0x535A0002;
+
 /** Add the largest zstd window of the client, as a power of 2. */
 inline constexpr std::int32_t kFirstZstdWindow = 0x535A0100;
 inline constexpr std::int32_t kLastZstdWindow = kFirstZstdWindow + 31;

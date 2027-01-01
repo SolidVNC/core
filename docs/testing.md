@@ -132,7 +132,8 @@ session with private data.
 
 `fuzz_session` sends random server data to the VNC client, and `fuzz_ica` does
 the same for the Citrix client. `fuzz_server` sends random client data to the
-VNC server. They need clang.
+VNC server, and `fuzz_peer` sends random messages to the
+[channel](peer-channel.md) between two SolidVNC computers. They need clang.
 
 ```sh
 cmake -B build-fuzz -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER=clang \
@@ -143,6 +144,7 @@ build-fuzz/fuzz/make_corpus corpus
 cp fuzz/seeds/* corpus/fuzz_session
 build-fuzz/fuzz/fuzz_session -max_total_time=60 corpus/fuzz_session
 build-fuzz/fuzz/fuzz_server -max_total_time=60 corpus/fuzz_server
+build-fuzz/fuzz/fuzz_peer -max_total_time=60 corpus/fuzz_peer
 build-fuzz/fuzz/fuzz_ica -max_total_time=60 corpus/fuzz_ica
 ```
 

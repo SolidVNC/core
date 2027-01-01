@@ -10,6 +10,7 @@
 #include "encoder.h"
 #include "messages.h"
 #include "monitors.h"
+#include "peer_channel.h"
 #include "pixel_format.h"
 #include "server_sign_in.h"
 #include "solidvnc/base/error.h"
@@ -81,6 +82,7 @@ ServerSession::ServerSession(std::unique_ptr<Stream> stream, ServerScreen& scree
       listener_(listener),
       options_(options),
       connection_(std::make_unique<Connection>(std::move(stream))),
+      peer_(std::make_unique<PeerChannel>(PeerSide::Server, options.features, listener)),
       format_(std::make_shared<const PixelFormat>()),
       compression_(std::make_unique<Compression>()),
       damage_(std::make_unique<DamageMap>()) {
@@ -167,7 +169,9 @@ void ServerSession::initialize() {
 
 void ServerSession::step() {
     guard([this] {
-        switch (connection_->reader().u8()) {
+        const std::uint8_t type = connection_->reader().u8();
+        if (type == kPeerMessage && peerOffered_) return peer_->read(connection_->reader());
+        switch (type) {
             case kSetPixelFormat: return readPixelFormat();
             case kSetEncodings: return readEncodings();
             case kUpdateRequest: return readUpdateRequest();
@@ -210,6 +214,7 @@ void ServerSession::readEncodings() {
             case encoding::kDesktopName: name = true; break;
             case encoding::kDesktopSize: size = true; break;
             case encoding::kExtendedDesktopSize: screens = true; break;
+            case encoding::kPeerChannel: peerOffered_ = connection_->encrypted(); break;
             default:
                 if (number >= encoding::kFirstCompressLevel &&
                     number < encoding::kFirstCompressLevel + 10) {
@@ -237,6 +242,7 @@ void ServerSession::readEncodings() {
         knowsName_ = name;
         knowsSize_ = size;
         knowsScreens_ = screens;
+        if (peerOffered_) peer_->start();
         checkLayout();
     }
     wake_.notify_all();
@@ -321,6 +327,26 @@ bool ServerSession::sendClipboard(std::string_view text) {
     return true;
 }
 
+Feature ServerSession::features() const noexcept { return peer_->features(); }
+
+void ServerSession::permit(Feature features) {
+    {
+        const std::scoped_lock lock(mutex_);
+        peer_->permit(features);
+    }
+    wake_.notify_all();
+}
+
+bool ServerSession::sendChat(std::string_view text, std::string_view sender) {
+    if (state() != SessionState::Connected || stopping()) return false;
+    {
+        const std::scoped_lock lock(mutex_);
+        if (!peer_->sendChat(text, sender)) return false;
+    }
+    wake_.notify_all();
+    return true;
+}
+
 bool ServerSession::sendBell() {
     if (state() != SessionState::Connected || stopping()) return false;
     {
@@ -360,7 +386,10 @@ void ServerSession::checkLayout() {
 }
 
 bool ServerSession::canSend() const {
-    if (bell_ || clipboard_ || colorMapChanged_) return true;
+    return bell_ || clipboard_ || colorMapChanged_ || canUpdate() || peer_->hasOutput();
+}
+
+bool ServerSession::canUpdate() const {
     return updateRequested_ && (!damage_->empty() || layoutChanged_ || resizeRefused_ ||
                                 (cursorChanged_ && knowsCursor_) || (nameChanged_ && knowsName_));
 }
@@ -371,7 +400,7 @@ ServerSession::Update ServerSession::takeUpdate() {
     update.colorMap = std::exchange(colorMapChanged_, false);
     update.bell = std::exchange(bell_, false);
     update.clipboard = std::exchange(clipboard_, std::nullopt);
-    if (!canSend()) return update;
+    if (!canUpdate()) return update;
 
     update.picture = true;
     updateRequested_ = false;
@@ -405,6 +434,8 @@ void ServerSession::sendChanges() {
             Update update = takeUpdate();
             lock.unlock();
             send(update);
+            // Only one message, so that the next update of the picture does not wait.
+            if (ByteWriter message; peer_->take(message)) connection_->send(message);
             lock.lock();
         }
     } catch (const NetworkError&) {
@@ -435,7 +466,7 @@ void ServerSession::send(Update& update) {
             return sendPixels(update, out);
         }
     }
-    connection_->send(out);
+    if (out.size() != 0) connection_->send(out);
 }
 
 void ServerSession::putLayout(const Update& update, ByteWriter& out) {

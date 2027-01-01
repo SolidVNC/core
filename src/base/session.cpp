@@ -38,15 +38,26 @@ void SessionBase::setState(SessionState state) {
 }
 
 template <class Action>
-bool Session::sendInput(Action action) {
-    if (state() != SessionState::Connected || stopping() || viewOnly_) return false;
+bool Session::sendNow(Action action) {
+    if (state() != SessionState::Connected || stopping()) return false;
     try {
-        action();
-        return true;
+        return action();
     } catch (const NetworkError&) {
         // The thread of run() finds the same failure and reports it.
         return false;
     }
+}
+
+template <class Action>
+bool Session::sendInput(Action action) {
+    return !viewOnly_ && sendNow([&] {
+        action();
+        return true;
+    });
+}
+
+bool Session::sendChat(std::string_view text) {
+    return has(features(), Feature::Chat) && sendNow([&] { return doSendChat(text); });
 }
 
 bool Session::sendKey(std::uint32_t keysym, bool down) {

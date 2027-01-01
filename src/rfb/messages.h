@@ -47,6 +47,9 @@ enum ServerMessage : std::uint8_t {
     kServerCutText = 3,
 };
 
+/** The message of the channel between two SolidVNC computers, in the two directions. */
+inline constexpr std::uint8_t kPeerMessage = 0x53;
+
 /**
  * Limit a position or a length to the values that the protocol can send.
  * @param value  The position or the length.

@@ -85,6 +85,12 @@ public:
     void onClipboard(const std::string& text) override {
         change([&] { clipboard = text; });
     }
+    void onFeaturesChanged() override {
+        change([&] { ++featureChanges; });
+    }
+    void onChat(const std::string& text, const std::string& sender) override {
+        change([&] { chat.push_back(sender + ": " + text); });
+    }
     bool onResizeRequest(const rfb::ScreenLayout& layout) override {
         if (!screen) return false;
         screen->resize(layout.size, layout.monitors);
@@ -104,6 +110,8 @@ public:
     Point pointer;
     int pointerButtons = 0;
     std::string clipboard;
+    int featureChanges = 0;
+    std::vector<std::string> chat;  ///< The sender, ": " and the text.
 };
 
 /** An event log that a test can use while the session operates. */
@@ -126,6 +134,12 @@ public:
     }
     void onClipboard(const std::string& text) override {
         change([&] { EventLog::onClipboard(text); });
+    }
+    void onFeaturesChanged() override {
+        change([&] { EventLog::onFeaturesChanged(); });
+    }
+    void onChat(const std::string& text, const std::string& sender) override {
+        change([&] { EventLog::onChat(text, sender); });
     }
     void onBell() override {
         change([&] { EventLog::onBell(); });
@@ -483,4 +497,65 @@ TEST_CASE("Old clients and clients with errors get a safe answer") {
         CHECK(!events.shared);
         CHECK(events.keys.size() == 1);
     }
+}
+
+TEST_CASE("Two SolidVNC computers can chat if the server permits it") {
+    rfb::ServerScreen screen(kSize, "test");
+    rfb::ServerOptions server = openServer();
+    rfb::ClientOptions client;
+    server.features = client.features = Feature::Chat;
+
+    SUBCASE("Chat in the two directions, and a change of the permission") {
+        Link link(screen, server, client);
+        const auto waitForChanges = [&](int count) {
+            return link.clientLog.waitFor([&] { return link.clientLog.featureChanges == count; }) &&
+                   link.serverLog.waitFor([&] { return link.serverLog.connected; });
+        };
+        REQUIRE(waitForChanges(1));
+        REQUIRE(link.serverLog.waitFor([&] { return link.serverLog.featureChanges == 1; }));
+        CHECK(has(link.clientSession->features(), Feature::Chat));
+        link.clientSession->setViewOnly(true);
+        CHECK(link.clientSession->sendChat("Hello \xC3\xBC\n\xFF"));
+        CHECK(link.serverSession->sendChat("Hi"));
+        CHECK(link.serverSession->sendChat(std::string(kMaxChat, 'x'), "Kim"));
+        CHECK_FALSE(link.clientSession->sendChat(std::string(kMaxChat + 1, 'x')));
+        CHECK_FALSE(link.clientSession->sendChat(""));
+        CHECK(link.serverLog.waitFor([&] { return link.serverLog.chat.size() == 1; }));
+        CHECK(link.serverLog.chat[0] == ": Hello \xC3\xBC\n\xEF\xBF\xBD");
+        CHECK(link.clientLog.waitFor([&] { return link.clientLog.chat.size() == 2; }));
+        CHECK(link.clientLog.chat[0] == ": Hi");
+        CHECK(link.clientLog.chat[1] == "Kim: " + std::string(kMaxChat, 'x'));
+
+        link.serverSession->permit(Feature::None);
+        CHECK_FALSE(link.serverSession->sendChat("Hi"));
+        REQUIRE(waitForChanges(2));
+        CHECK_FALSE(link.clientSession->sendChat("Hi"));
+        link.serverSession->permit(Feature::Chat);
+        REQUIRE(waitForChanges(3));
+        CHECK(link.clientSession->sendChat("again"));
+        CHECK(link.serverLog.waitFor([&] { return link.serverLog.chat.size() == 2; }));
+    }
+    SUBCASE("One of the two sides does not have it") {
+        SUBCASE("The server") { server.features = Feature::None; }
+        SUBCASE("The client") { client.features = Feature::None; }
+        Link link(screen, server, client);
+        show(screen, photoScreen(kSize));
+        REQUIRE(link.shows(photoScreen(kSize)));
+        REQUIRE(link.serverLog.waitFor([&] { return link.serverLog.connected; }));
+        CHECK(link.clientLog.featureChanges == 0);
+        CHECK_FALSE(link.clientSession->sendChat("Hello"));
+        CHECK_FALSE(link.serverSession->sendChat("Hello"));
+    }
+}
+
+TEST_CASE("A client without encryption cannot use the SolidVNC channel") {
+    ServerLog log;
+    rfb::ServerOptions options = openServer();
+    options.features = Feature::Chat;
+    ByteWriter data;
+    data.text("RFB 003.008\n").u8(1).u8(1);
+    data.u8(2).pad(1).u16(1).s32(enc::kPeerChannel);
+    data.u8(0x53).u8(0).u16(5).u8(1).u32(1);
+    CHECK(playClient(data, options, log).reason == EndReason::ProtocolError);
+    CHECK(log.featureChanges == 0);
 }

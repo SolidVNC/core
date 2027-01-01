@@ -148,6 +148,11 @@ the screen, does the input, and decides who can connect.
 To add an encoding, derive a class from `Encoder` and put it in
 `makeEncoder()`.
 
+Two SolidVNC computers can also chat. `ClientOptions::features`,
+`ServerOptions::features` and `ServerSession::permit()` select these functions,
+and the two sides must permit them. `PeerChannel` has the messages for the two
+sides. Refer to [the channel between two SolidVNC computers](peer-channel.md).
+
 ### The path of a picture
 
 1. The capture thread calls `ServerScreen::update()` with the areas that
@@ -168,8 +173,9 @@ stop the capture or the other clients.
   come from that thread.
 - Each session starts one more thread, which sends the picture. It is the
   only thread that sends after the sign-in.
-- All threads can call `stop()`, `sendClipboard()`, `sendBell()` and the
-  functions of `ServerScreen`. These functions do not wait for a client.
+- All threads can call `stop()`, `sendClipboard()`, `sendBell()`,
+  `sendChat()`, `permit()` and the functions of `ServerScreen`. These functions
+  do not wait for a client.
 - The calls of `update()` and `resize()` must come one after the other.
 - `onSignIn()` and `onApprove()` can use much time, for example to ask a
   person.

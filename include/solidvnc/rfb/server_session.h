@@ -29,6 +29,7 @@ class Connection;
 class DamageMap;
 class Encoder;
 class HandshakeTimer;
+class PeerChannel;
 class PixelFormat;
 
 /** The settings of a VNC server session. */
@@ -59,6 +60,13 @@ struct ServerOptions {
      * use zstd.
      */
     std::uint64_t compressionMemory = kDefaultCompressionMemory;
+
+    /**
+     * The functions between two SolidVNC computers that the server permits at
+     * the start, for example Feature::Chat. They need encryption.
+     * ServerSession::permit() changes them for one client.
+     */
+    Feature features = Feature::None;
 };
 
 /** The method that a client selected for the sign-in. */
@@ -112,10 +120,8 @@ struct Decision {
  *
  * All calls come from the thread that operates ServerSession::run().
  */
-class ServerListener {
+class ServerListener : public PeerListener {
 public:
-    virtual ~ServerListener() = default;
-
     /**
      * The session went to a new step.
      * @param state  The new step.
@@ -212,6 +218,25 @@ public:
      */
     bool sendClipboard(std::string_view text);
 
+    /** Get the functions between two SolidVNC computers that are in use now. */
+    Feature features() const noexcept;
+
+    /**
+     * Change the functions that this client can use. All threads can call this
+     * function, and also the listener, for example in onSignIn().
+     * @param features  The functions.
+     */
+    void permit(Feature features);
+
+    /**
+     * Send a chat message. The function does not wait.
+     * @param text    The UTF-8 text, with up to kMaxChat bytes.
+     * @param sender  The UTF-8 name of a different client that wrote the text,
+     *                with up to 255 bytes. It is empty for the person at the server.
+     * @return False if the client cannot get the text now.
+     */
+    bool sendChat(std::string_view text, std::string_view sender = {});
+
     /**
      * Make a sound signal at the client. The function does not wait.
      * @return False if there is no connection now.
@@ -251,6 +276,9 @@ private:
 
     /** Send the changes until the session ends. This function has its own thread. */
     void sendChanges();
+
+    /** Tell if there is an update of the picture to send now. The caller has the lock. */
+    bool canUpdate() const;
 
     /** Tell if there is something to send now. The caller has the lock. */
     bool canSend() const;
@@ -296,6 +324,9 @@ private:
     std::unique_ptr<HandshakeTimer> timer_;
     bool subscribed_ = false;
     bool shared_ = true;
+
+    std::unique_ptr<PeerChannel> peer_;
+    bool peerOffered_ = false;  ///< The client has the channel. For the thread of run() only.
 
     // Only the thread that sends uses these objects.
     std::map<std::int32_t, std::unique_ptr<Encoder>> encoders_;

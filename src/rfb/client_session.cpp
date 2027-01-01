@@ -8,6 +8,7 @@
 #include "decoder.h"
 #include "messages.h"
 #include "monitors.h"
+#include "peer_channel.h"
 #include "pixels.h"
 #include "security.h"
 #include "solidvnc/base/text.h"
@@ -54,12 +55,14 @@ ClientSession::ClientSession(std::unique_ptr<Stream> stream, SessionListener& li
       reader_(connection_->reader()),
       options_(std::move(options)),
       security_(makeSecurityMethods()),
-      decoders_(selectDecoders(options_)) {}
+      decoders_(selectDecoders(options_)),
+      peer_(std::make_unique<PeerChannel>(PeerSide::Client, options_.features, listener)) {}
 
 ClientSession::~ClientSession() = default;
 
 Feature ClientSession::features() const noexcept {
-    return Feature::Clipboard | (canResize_ ? Feature::DesktopResize : Feature::None);
+    return Feature::Clipboard | (canResize_ ? Feature::DesktopResize : Feature::None) |
+           peer_->features();
 }
 
 void ClientSession::send(const ByteWriter& message) {
@@ -172,6 +175,8 @@ void ClientSession::initialize() {
         functions.push_back(encoding::kFirstZstdWindow +
                             windowLogFor(options_.compressionMemory));
     }
+    peerOffered_ = connection_->encrypted() && peer_->useful();
+    if (peerOffered_) functions.push_back(encoding::kPeerChannel);
     ByteWriter encodings;
     encodings.u8(kSetEncodings).pad(1).u16(
         static_cast<std::uint16_t>(decoders_.size() + functions.size()));
@@ -184,7 +189,12 @@ void ClientSession::initialize() {
 // --- Messages from the server ---
 
 void ClientSession::step() {
-    switch (reader_.u8()) {
+    const std::uint8_t type = reader_.u8();
+    if (type == kPeerMessage && peerOffered_) {
+        peer_->read(reader_);
+        return sendPeerMessages();
+    }
+    switch (type) {
         case kUpdate:
             return readUpdate();
         case kColorMap:
@@ -326,6 +336,17 @@ void ClientSession::readClipboard() {
 }
 
 // --- Messages to the server ---
+
+void ClientSession::sendPeerMessages() {
+    const std::scoped_lock lock(peerMutex_);
+    for (ByteWriter message; peer_->take(message);) send(message);
+}
+
+bool ClientSession::doSendChat(std::string_view text) {
+    if (!peer_->sendChat(text, {})) return false;
+    sendPeerMessages();
+    return true;
+}
 
 void ClientSession::doSendKey(std::uint32_t keysym, bool down) {
     send(ByteWriter().u8(kKeyEvent).u8(down ? 1 : 0).pad(2).u32(keysym));

@@ -14,6 +14,8 @@ endfunction()
 
 solidvnc_fuzz(fuzz_session rfb)
 solidvnc_fuzz(fuzz_server rfb)
+solidvnc_fuzz(fuzz_peer rfb)
+target_include_directories(fuzz_peer PRIVATE ${PROJECT_SOURCE_DIR}/src/rfb)
 solidvnc_fuzz(fuzz_ica ica)
 
 # Makes the first inputs for the fuzz tests.

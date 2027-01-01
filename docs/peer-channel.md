@@ -81,10 +81,15 @@ applies them.
 | Size | Chat message |
 | --- | --- |
 | 1 byte | 1 |
+| 1 byte | The length of the name |
+| That length | The UTF-8 name of the person who wrote the text |
 | The remaining bytes | The UTF-8 text, 1 to 16384 bytes |
 
-The receiver replaces incorrect UTF-8 sequences. The sender adds no name,
-because each side knows the user of the other side from the sign-in.
+The receiver replaces incorrect UTF-8 sequences. The name is usually empty,
+because each side knows the user of the other side from the sign-in. A server
+with more than one client can send the text of one client to the others, and it
+then gives the name. The server ignores a name from a client, because a client
+could give an incorrect name.
 
 ## Files
 
@@ -103,15 +108,21 @@ different numbers.
 | 3, data | The sender | Up to 32768 bytes of the file |
 | 4, received | The receiver | The position after the bytes that are on the disk (8 bytes) |
 | 5, end | The sender | None. The file is complete. |
-| 6, stop | The two sides | The reason (1 byte): 0 cancelled, 1 refused, 2 no access to the file, 3 no space on the disk, 4 other |
+| 6, stop | The two sides | The reason (1 byte): 0 cancelled, 1 refused, 2 no access to the file, 3 no space on the disk, 4 interrupted, 5 other |
 
 - The sender stops when the data after the last position is equal to the
   limit. The usual limit is 1 MB. A slow disk thus does not fill the memory.
 - The first position is not 0 if the receiver has a part of the file from an
   earlier connection. The size and the time must be the same as before.
+- An offer can stay without an answer, and a last position can stay the same,
+  for example while the screen of the server is locked. This is a pause. No
+  side stops a transfer because of the time.
+- After the reason "interrupted", the sender can offer the same file again, and
+  the receiver can continue from its last position.
 - The name can have directories with `/` between them, for a folder. The
   receiver does not trust it. It refuses a name that is empty, has `..`, `\`,
-  `:` or a control character, starts with `/`, or is a device of Windows.
+  `:` or a control character, starts with `/`, or is a device of Windows. It
+  also refuses a part that ends with a dot or a space.
 - The receiver writes to a temporary name, and gives the file its name at the
   end message. It also compares the size.
 - A side stops all transfers in a direction when that permission ends.
@@ -129,6 +140,9 @@ different numbers.
 | --- | --- |
 | 0 | Signed 16-bit samples, little-endian, left and then right |
 | 1 | One Opus packet |
+
+A new format message can come at each time, for example when a person selects a
+different sound device.
 
 The server removes sound that is older than 200 ms, because late sound does
 not help. The client can play the sound with the same function that it uses for

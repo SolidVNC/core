@@ -50,6 +50,9 @@ public:
         active_ = secure_.get();
     }
 
+    /** Tell if the data has encryption. Call this function after the sign-in. */
+    bool encrypted() const noexcept { return secure_ != nullptr; }
+
     /** Stop the connection. Any thread can call this function. */
     void shutdown() noexcept { network_->shutdown(); }
 
