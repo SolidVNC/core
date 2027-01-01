@@ -10,6 +10,7 @@
 #include "path_finder.h"
 #include "solidvnc/base/error.h"
 #include "transport.h"
+#include "turn_tunnel.h"
 
 using namespace solidvnc;
 using namespace solidvnc::p2p;
@@ -74,6 +75,26 @@ void testGateway(ByteView data) {
 }
 
 /**
+ * Use the data as the bytes of a TCP connection with a TURN server.
+ * @param data  The bytes. The first one is the size of the parts.
+ */
+void testFrames(ByteView data) {
+    const std::size_t part = data[0] + 1U;
+    data = data.subspan(1);
+    TurnFrames frames;
+    try {
+        while (!data.empty()) {
+            const std::size_t size = std::min(part, data.size());
+            frames.add(data.first(size));
+            data = data.subspan(size);
+            while (frames.next()) {}
+        }
+    } catch (const ProtocolError&) {
+        // The bytes are not packets.
+    }
+}
+
+/**
  * Give packets to a connection that also sends data.
  * @param data  The packets without their secret. Each one starts with its size.
  */
@@ -126,12 +147,13 @@ void testPaths(ByteView data) {
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
     if (size < 2) return 0;
     const ByteView input(data + 1, size - 1);
-    switch (data[0] % 5) {
+    switch (data[0] % 6) {
         case 0: testStun(input); break;
         case 1: testOffer(input); break;
         case 2: testTransport(input); break;
         case 3: testPaths(input); break;
         case 4: testGateway(input); break;
+        case 5: testFrames(input); break;
     }
     return 0;
 }

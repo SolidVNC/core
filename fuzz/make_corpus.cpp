@@ -320,6 +320,10 @@ void savePackets(const std::filesystem::path& directory) {
     write("offer", 1, viewOf(offer.toText()));
     write("gateway", 4, viewOf("SERVERS STUN,a,1 TURN,b,2,dXNlcg,cGFzcw NEW,1\nCODE 123456789\nCALL 1 ONCE AQ\n"));
 
+    Bytes frames{6, 0x40, 0, 0, 5, 1, 2, 3, 4, 5, 0, 0, 0};
+    frames.insert(frames.end(), stun.begin(), stun.end());
+    write("frames", 5, frames);
+
     // The packets of two sides, without their secrets. The test supplies them.
     Transport first({}, {}), second({}, {});
     Bytes packets, packet;

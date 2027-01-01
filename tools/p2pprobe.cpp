@@ -19,7 +19,7 @@ using namespace solidvnc;
 
 namespace {
 
-constexpr std::uint16_t kStunPort = 3478;
+constexpr std::uint16_t kStunPort = 3478, kTurnTlsPort = 5349;
 
 /** Tell the user how to use the program, then stop. */
 [[noreturn]] void usage() {
@@ -32,6 +32,8 @@ constexpr std::uint16_t kStunPort = 3478;
         "  -c CODE                        the code of the server, for the client with a gateway\n"
         "  -s HOST[::PORT]                a STUN server\n"
         "  -t USER:PASSWORD@HOST[::PORT]  a TURN server\n"
+        "  -T USER:PASSWORD@HOST[::PORT]  a TURN server that the program reaches with TCP\n"
+        "  -L USER:PASSWORD@HOST[::PORT]  a TURN server that the program reaches with TLS\n"
         "  -r yes                         use only the TURN server\n"
         "  -m MEGABYTES                   the data that the server sends (default 10)\n",
         stderr);
@@ -40,12 +42,14 @@ constexpr std::uint16_t kStunPort = 3478;
 
 /**
  * Read a server with its user.
- * @param text  The text in the form of the option -t.
+ * @param text       The text in the form of the option -t.
+ * @param transport  How to reach the server.
  */
-p2p::TurnServer parseTurnServer(const std::string& text) {
+p2p::TurnServer parseTurnServer(const std::string& text, p2p::TurnTransport transport) {
     const std::size_t at = text.rfind('@'), colon = text.find(':');
     if (at == std::string::npos || colon > at) usage();
-    return {parseEndpoint(text.substr(at + 1), kStunPort), text.substr(0, colon), text.substr(colon + 1, at - colon - 1)};
+    const std::uint16_t port = transport == p2p::TurnTransport::Tls ? kTurnTlsPort : kStunPort;
+    return {parseEndpoint(text.substr(at + 1), port), text.substr(0, colon), text.substr(colon + 1, at - colon - 1), transport};
 }
 
 /**
@@ -142,7 +146,9 @@ int main(int count, char** values) {
             if (option == "-g") gateway.gateway = parseEndpoint(value, p2p::kGatewayPort);
             else if (option == "-c") code = value;
             else if (option == "-s") options.stunServers.push_back(parseEndpoint(value, kStunPort));
-            else if (option == "-t") options.turnServers.push_back(parseTurnServer(value));
+            else if (option == "-t") options.turnServers.push_back(parseTurnServer(value, p2p::TurnTransport::Udp));
+            else if (option == "-T") options.turnServers.push_back(parseTurnServer(value, p2p::TurnTransport::Tcp));
+            else if (option == "-L") options.turnServers.push_back(parseTurnServer(value, p2p::TurnTransport::Tls));
             else if (option == "-r") options.relayOnly = value == "yes";
             else if (option == "-m") size = static_cast<std::size_t>(std::stoul(value)) * 1'000'000;
             else usage();

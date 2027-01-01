@@ -28,10 +28,15 @@ public:
         change(settings);
         sides_[0].emplace(Side{clientRouter_, kClientAddress, makeFinder(settings, kClientAddress)});
         sides_[1].emplace(Side{serverRouter_ ? *serverRouter_ : clientRouter_, kServerAddress, makeFinder(settings, kServerAddress)});
+        for (std::size_t i = 0; i < 2; ++i) {
+            // The router of a TCP connection is not important for the packets in it.
+            internet_.attach(tunnelAddress(i), [this, i](const Address&, const Address&, const Bytes& data) {
+                receive(*sides_[i], kTunnel, data);
+            });
+        }
         for (auto& side : sides_) {
             side->router.attach(side->address, [this, &side](const Address& from, const Bytes& data) {
-                if (cut) return;
-                if (auto inner = side->finder->receive(from, data, now)) side->received.push_back(std::move(*inner));
+                receive(*side, from, data);
             });
         }
     }
@@ -82,7 +87,18 @@ public:
     PathFinder& client() { return *sides_[0]->finder; }
     PathFinder& server() { return *sides_[1]->finder; }
 
+    /** Get the public address of the TCP connection of a computer. */
+    static Address tunnelAddress(std::size_t side) { return ipv4(203, 0, 113, 10 + static_cast<int>(side), 443); }
+
+    /** The address of the TURN server at the end of a TCP connection. */
+    static inline const Address kTunnel = [] {
+        Address address;
+        address.tunnel = 1;
+        return address;
+    }();
+
     Time now{1h};
+    int tunneled = 0;  ///< The packets to the server in TCP connections.
     bool cut = false;  ///< No packet arrives.
 
 private:
@@ -99,7 +115,19 @@ private:
     }
 
     void send(Side& side, const std::deque<Datagram>& out) {
-        for (const Datagram& item : out) side.router.send(side.address, item.to, item.data);
+        for (const Datagram& item : out) {
+            if (item.to == kTunnel) {
+                ++tunneled;
+                internet_.send(tunnelAddress(&side == &*sides_[0] ? 0 : 1), kServer, item.data);
+            } else {
+                side.router.send(side.address, item.to, item.data);
+            }
+        }
+    }
+
+    void receive(Side& side, const Address& from, const Bytes& data) {
+        if (cut) return;
+        if (auto inner = side.finder->receive(from, data, now)) side.received.push_back(std::move(*inner));
     }
 
     static inline const Address kServer = ipv4(198, 51, 100, 1, 3478);
@@ -156,6 +184,28 @@ TEST_CASE("The relay-only mode does not tell the addresses of the computer") {
     CHECK(world.exchange());
     CHECK(world.client().kind() == CandidateKind::Relay);
     for (const Candidate& item : world.client().offer().candidates) CHECK(item.kind == CandidateKind::Relay);
+}
+
+TEST_CASE("A computer that cannot use UDP reaches the relay server with TCP") {
+    const auto addTunnel = [](PathSettings& settings) { settings.relays.push_back({World::kTunnel, "user", "secret"}); };
+    for (const RouterKind server : {RouterKind::SamePort, RouterKind::TcpOnly}) {
+        World world(RouterKind::TcpOnly, server, addTunnel);
+        world.run(4s);  // The requests with UDP get no answer.
+        world.connect();
+        CHECK(world.exchange());
+        CHECK(world.client().kind() == CandidateKind::Relay);
+        world.run(15min);
+        CHECK(world.exchange());
+    }
+    // UDP is better if it is possible.
+    World world(RouterKind::Blocked, RouterKind::Blocked, addTunnel);
+    world.connect();
+    world.tunneled = 0;
+    CHECK(world.exchange());
+    CHECK(world.tunneled == 0);
+    for (const Candidate& item : world.client().offer().candidates) {
+        CHECK(item.address.ip != World::tunnelAddress(0).ip);
+    }
 }
 
 TEST_CASE("A computer with no relay server finds no path through strict routers") {

@@ -23,7 +23,10 @@ The client uses `GatewayClient`. Call `connect()` with the code, and start the
 usual session in the result.
 
 `GatewayOptions::trust` examines the certificate of the gateway. Use
-`KnownServers` for it, as for a VNC server.
+`KnownServers` for it, as for a VNC server. Do not wait for a person in
+`trust`, because the gateway closes a connection that has no first message
+after 10 seconds. If the gateway is new, give `false`, ask the person, and
+connect again.
 
 | Code | Form | Life |
 | --- | --- | --- |
@@ -88,6 +91,8 @@ that a new version can add more of them:
 
 - `STUN,HOST,PORT`
 - `TURN,HOST,PORT,USER,PASSWORD`, with the user and the password in Base64
+- `TURNTCP,HOST,PORT,USER,PASSWORD`, to reach the server with TCP
+- `TURNTLS,HOST,PORT,USER,PASSWORD`, to reach the server with TLS
 
 The host `-` is the address of the gateway itself.
 

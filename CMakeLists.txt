@@ -110,7 +110,8 @@ solidvnc_library(p2p
   src/p2p/offer.cpp
   src/p2p/path_finder.cpp
   src/p2p/stun.cpp
-  src/p2p/transport.cpp)
+  src/p2p/transport.cpp
+  src/p2p/turn_tunnel.cpp)
 target_include_directories(solidvnc_p2p PRIVATE ${PROJECT_SOURCE_DIR}/src/base ${PROJECT_SOURCE_DIR}/src/tls)
 target_link_libraries(solidvnc_p2p PUBLIC solidvnc::base PRIVATE solidvnc::tls solidvnc_mbedtls)
 
