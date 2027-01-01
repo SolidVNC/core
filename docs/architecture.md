@@ -188,7 +188,7 @@ stop the capture or the other clients.
   do not wait for a client.
 - The calls of `update()` and `resize()` must come one after the other.
 - `onSignIn()` and `onApprove()` can use much time, for example to ask a
-  person.
+  person. They can also call `setScreen()`, if each user has a desktop.
 
 ### Safety of the server
 

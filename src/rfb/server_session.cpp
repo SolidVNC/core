@@ -50,7 +50,7 @@ struct ServerSession::Update {
 ServerSession::ServerSession(std::unique_ptr<Stream> stream, ServerScreen& screen,
                              const tls::Credentials& credentials, ServerListener& listener,
                              ServerOptions options)
-    : screen_(screen),
+    : screen_(&screen),
       credentials_(credentials),
       listener_(listener),
       options_(options),
@@ -71,11 +71,16 @@ ServerSession::ServerSession(std::unique_ptr<Stream> stream, ServerScreen& scree
 
 ServerSession::~ServerSession() = default;
 
+void ServerSession::setScreen(ServerScreen& screen) {
+    if (subscribed_) throw std::logic_error("The client already has a picture.");
+    screen_ = &screen;
+}
+
 void ServerSession::interrupt() noexcept { connection_->shutdown(); }
 
 void ServerSession::finish() noexcept {
     timer_.reset();
-    if (subscribed_) screen_.unsubscribe(*this);
+    if (subscribed_) screen_->unsubscribe(*this);
     if (sender_.joinable()) {
         {
             const std::scoped_lock lock(mutex_);
@@ -131,13 +136,13 @@ void ServerSession::initialize() {
         shared_ = connection_->reader().u8() != 0;
     }
     // Subscribe first, so that no change is lost after the layout.
-    screen_.subscribe(*this);
+    screen_->subscribe(*this);
     subscribed_ = true;
     ByteWriter message;
     {
-        const std::string name = screen_.name().substr(0, kMaxText);
+        const std::string name = screen_->name().substr(0, kMaxText);
         const std::scoped_lock lock(mutex_);
-        clientSize_ = screen_.layout().size;
+        clientSize_ = screen_->layout().size;
         damage_->resize(clientSize_);
         nameChanged_ = false;
         message.u16(clampToU16(clientSize_.width)).u16(clampToU16(clientSize_.height));
@@ -262,7 +267,7 @@ void ServerSession::readPointer() {
     const int x = reader.u16();
     const int y = reader.u16();
     // The client can have an old size of the picture.
-    const Size size = screen_.layout().size;
+    const Size size = screen_->layout().size;
     listener_.onPointer({std::min(x, size.width - 1), std::min(y, size.height - 1)}, buttons);
 }
 
@@ -368,7 +373,7 @@ void ServerSession::onScreenChanged(ServerScreen::Change change, std::span<const
 }
 
 void ServerSession::checkLayout() {
-    const Size size = screen_.layout().size;
+    const Size size = screen_->layout().size;
     if (size != clientSize_) {
         // The old picture is not correct now, also if the client keeps its size.
         damage_->add({0, 0, clientSize_.width, clientSize_.height});
@@ -402,15 +407,15 @@ ServerSession::Update ServerSession::takeUpdate() {
         update.refused = std::exchange(resizeRefused_, false);
         update.answer = update.newLayout && std::exchange(resizeRequested_, false);
         update.knowsScreens = knowsScreens_;
-        update.layout = screen_.layout();
+        update.layout = screen_->layout();
         if (update.newLayout) {
             clientSize_ = update.layout.size;
             damage_->resize(clientSize_);
         }
         return update;
     }
-    if (knowsCursor_ && std::exchange(cursorChanged_, false)) update.cursor = screen_.cursor();
-    if (knowsName_ && std::exchange(nameChanged_, false)) update.name = screen_.name();
+    if (knowsCursor_ && std::exchange(cursorChanged_, false)) update.cursor = screen_->cursor();
+    if (knowsName_ && std::exchange(nameChanged_, false)) update.name = screen_->name();
     update.encoding = encoding_;
     update.compression = *compression_;
     update.areas = damage_->take();
@@ -526,7 +531,7 @@ void ServerSession::sendPixels(const Update& update, ByteWriter& out) {
     for (const Rect& block : blocks) {
         // Copy the pixels first. Then the work of the encoder does not stop the capture.
         pixels_.resize(static_cast<std::size_t>(Size{block.width, block.height}.area()));
-        screen_.copy(block, pixels_);
+        screen_->copy(block, pixels_);
         update.format->convert(pixels_);
         putHeader(out, block, update.encoding);
         encoder->encode({pixels_, block.width, block.height}, *update.format,
