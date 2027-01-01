@@ -68,6 +68,7 @@ try {
     Set-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' Shell 'cmd.exe'
     Start-Service TermService
 
+    $env:TRY_TLS12 = '1'
     # Each number of color bits has its own compression. The first sign-in is
     # slow, because Windows makes the files of the user.
     $quiet = 20000
@@ -88,14 +89,20 @@ try {
     $log = Connect-Probe '-t', '20'
     Show-Result 'wrong-password' ("$log" -match 'did not accept the user name') $log
     $env:PROBE_PASSWORD = $plain
-    $env:TRY_TLS12 = '1'
-    Connect-Probe '-t', '20' | Out-Host
     $env:TRY_TLS12 = $null
+    Write-Host 'VARIANT wait'
+    $env:TRY_WAIT = '1'
+    Connect-Probe '-t', '10' | Out-Host
+    $env:TRY_WAIT = $null
+    Write-Host 'VARIANT delay'
+    $env:TRY_DELAY = '1'
+    Connect-Probe '-t', '20' | Out-Host
+    $env:TRY_DELAY = $null
     if ($script:failed) {
         # The server tells only its own event log why it refused a connection.
-        $logs = 'System', 'Security', 'Microsoft-Windows-TerminalServices-*', 'Microsoft-Windows-RemoteDesktopServices-*'
+        $logs = 'Microsoft-Windows-TerminalServices-*', 'Microsoft-Windows-RemoteDesktopServices-*'
         Get-WinEvent -ListLog $logs -ErrorAction Ignore | Where-Object RecordCount | ForEach-Object {
-            Get-WinEvent -MaxEvents 12 -FilterHashtable @{ LogName = $_.LogName; StartTime = $start } `
+            Get-WinEvent -MaxEvents 40 -FilterHashtable @{ LogName = $_.LogName; StartTime = $start } `
                 -ErrorAction Ignore | Format-List LogName, TimeCreated, Id, Message | Out-Host
         }
     }
