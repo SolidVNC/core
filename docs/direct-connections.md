@@ -9,7 +9,7 @@ connection.
 
 | Service | Function | Who supplies it |
 | --- | --- | --- |
-| [Meeting service](meeting-service.md) | Carries one short text in each direction before the connection | A SolidVNC program that you host. It does not exist yet. |
+| [Gateway](gateway.md) | Carries one short text in each direction before the connection | A SolidVNC program that you host. It does not exist yet. |
 | STUN server | Tells a computer its public address | You, or a public server |
 | TURN server | Forwards the data when there is no direct path | You, for example with [coturn](https://github.com/coturn/coturn) |
 
@@ -19,23 +19,23 @@ servers.
 
 ## Use the library
 
-`MeetingHost` and `MeetingClient` do all of these steps with the
-[meeting service](meeting-service.md), apart from the last one. Without them:
+`GatewayHost` and `GatewayClient` do all of these steps with the
+[gateway](gateway.md), apart from the last one. Without them:
 
 1. Make a `DirectConnection` on each computer. One has the role `Client`, and
    the other one has the role `Server`.
 2. Call `offer()`. The result is a text with up to approximately 900 letters.
-3. Send the text to the other computer through the meeting service.
+3. Send the text to the other computer through the gateway.
 4. Call `connect()` with the text of the other computer.
 5. Start TLS in the stream, and examine the identity of the server.
 
 An offer contains the addresses of the computer and the secrets of the
-connection. Use an encrypted connection to the meeting service. Do not write
+connection. Use an encrypted connection to the gateway. Do not write
 an offer in a log.
 
 **The stream is not encrypted.** The secrets only keep strangers out. Always
-use TLS, and do not accept a server with an unknown identity. Then the meeting
-service and the TURN server cannot read the screen.
+use TLS, and do not accept a server with an unknown identity. Then the gateway
+and the TURN server cannot read the screen.
 
 `relayOnly` hides the addresses of this computer from the other one. All data
 then goes through the TURN server.
@@ -138,10 +138,10 @@ would get almost nothing.
 | `PathFinder` | The search for the best path |
 | `Relay` | An address on a TURN server |
 | `StunMessage` | Reads and writes the messages of STUN and TURN |
-| `MeetingHost`, `MeetingClient` | The two sides at the meeting service |
+| `GatewayHost`, `GatewayClient` | The two sides at the gateway |
 | `DirectConnection` | Joins the parts, and operates the sockets in a thread |
 
-Only `DirectConnection` and the classes for the meeting service have threads,
+Only `DirectConnection` and the classes for the gateway have threads,
 sockets and a clock. The tests use the
 other classes in a simulated network, where one hour needs less than one
 second.

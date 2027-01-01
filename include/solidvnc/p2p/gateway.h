@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-SolidVNC-Commercial
 //
-// Two computers find each other through a meeting service, and then make a
-// direct connection. docs/meeting-service.md tells how the service operates.
+// Two computers find each other through a gateway, and then make a
+// direct connection. docs/gateway.md tells how the gateway operates.
 #pragma once
 
 #include <chrono>
@@ -17,20 +17,20 @@
 
 namespace solidvnc::p2p {
 
-inline constexpr std::uint16_t kMeetingPort = 5990;
+inline constexpr std::uint16_t kGatewayPort = 5990;
 
-/** The settings of the connection to a meeting service. */
-struct MeetingOptions {
-    Endpoint service;  ///< The usual port is kMeetingPort.
-    std::string accessKey;  ///< The UTF-8 key that the service asks for. Empty for a service without a key.
+/** The settings of the connection to a gateway. */
+struct GatewayOptions {
+    Endpoint gateway;  ///< The usual port is kGatewayPort.
+    std::string accessKey;  ///< The UTF-8 key that the gateway asks for. Empty for a gateway without a key.
 
     /**
-     * Tells if the service is the correct one. The connection fails if the
+     * Tells if the gateway is the correct one. The connection fails if the
      * function gives false or is empty. It runs in the thread of the connection.
      */
     std::function<bool(const ServerIdentity&)> trust;
 
-    DirectOptions direct;  ///< The service can add more STUN and TURN servers.
+    DirectOptions direct;  ///< The gateway can add more STUN and TURN servers.
     std::chrono::milliseconds timeout = std::chrono::seconds(15);    ///< The time for each answer.
     std::chrono::milliseconds keepAlive = std::chrono::seconds(60);  ///< The time between two signs of life.
 };
@@ -40,53 +40,53 @@ struct MeetingOptions {
  * @param text  A one-time code with 9 digits, or a permanent code with 16 letters and digits.
  * @throws std::invalid_argument  The text is not a code.
  */
-std::string parseMeetingCode(std::string_view text);
+std::string parseGatewayCode(std::string_view text);
 
 /**
  * Put hyphens in a code, so that a person can read it aloud.
  * @param code  The code in its usual form.
  */
-std::string formatMeetingCode(std::string_view code);
+std::string formatGatewayCode(std::string_view code);
 
 /**
- * Make the secret of a new computer. The service calculates the permanent code
+ * Make the secret of a new computer. The gateway calculates the permanent code
  * from it, thus keep it secret and do not change it.
  */
-std::string createMeetingSecret();
+std::string createGatewaySecret();
 
-/** The state of a MeetingHost, for the user. */
-struct MeetingState {
-    bool connected = false;     ///< The service has the codes now.
+/** The state of a GatewayHost, for the user. */
+struct GatewayState {
+    bool connected = false;     ///< The gateway has the codes now.
     std::string permanentCode;  ///< In the usual form, or empty.
     std::string oneTimeCode;    ///< In the usual form, or empty.
     std::string problem;        ///< The cause if there is no connection.
 
-    bool operator==(const MeetingState&) const = default;
+    bool operator==(const GatewayState&) const = default;
 };
 
-/** A connection from a client that used the meeting service. */
-struct MeetingVisitor {
+/** A connection from a client that used the gateway. */
+struct GatewayVisitor {
     std::unique_ptr<DirectConnection> connection;  ///< Null after stop().
     bool byOneTimeCode = false;
 };
 
 /**
- * The side of the server computer. It waits at the meeting service for clients.
- * If the connection to the service fails, it tries again until stop().
+ * The side of the server computer. It waits at the gateway for clients.
+ * If the connection to the gateway fails, it tries again until stop().
  */
-class MeetingHost {
+class GatewayHost {
 public:
     /**
      * Start to wait.
      * @param options    The settings.
-     * @param secret     From createMeetingSecret(), or empty for no permanent code.
+     * @param secret     From createGatewaySecret(), or empty for no permanent code.
      * @param onChanged  Gets each new state. It runs in a thread of this object, and it must
      *                   not wait and not delete this object. It can be empty.
      */
-    MeetingHost(MeetingOptions options, std::string secret, std::function<void(const MeetingState&)> onChanged);
-    ~MeetingHost();
-    MeetingHost(const MeetingHost&) = delete;
-    MeetingHost& operator=(const MeetingHost&) = delete;
+    GatewayHost(GatewayOptions options, std::string secret, std::function<void(const GatewayState&)> onChanged);
+    ~GatewayHost();
+    GatewayHost(const GatewayHost&) = delete;
+    GatewayHost& operator=(const GatewayHost&) = delete;
 
     /**
      * Ask for a new one-time code, or remove the current one. Each code is
@@ -96,9 +96,9 @@ public:
     void useOneTimeCode(bool on);
 
     /** Wait for a client. Only one thread at a time can call this function. */
-    MeetingVisitor accept();
+    GatewayVisitor accept();
 
-    /** Stop accept() and the connection to the service. Any thread can call this function. */
+    /** Stop accept() and the connection to the gateway. Any thread can call this function. */
     void stop() noexcept;
 
 private:
@@ -107,16 +107,16 @@ private:
 };
 
 /** The side of the client. An object makes one connection. */
-class MeetingClient {
+class GatewayClient {
 public:
     /**
      * Prepare a connection.
      * @param options  The settings.
      */
-    explicit MeetingClient(MeetingOptions options);
-    ~MeetingClient();
-    MeetingClient(const MeetingClient&) = delete;
-    MeetingClient& operator=(const MeetingClient&) = delete;
+    explicit GatewayClient(GatewayOptions options);
+    ~GatewayClient();
+    GatewayClient(const GatewayClient&) = delete;
+    GatewayClient& operator=(const GatewayClient&) = delete;
 
     /**
      * Connect to the computer with a code. The result does not encrypt the

@@ -20,7 +20,7 @@ encryption, the compression and all of the older drawing commands.
 `tests/support/router_simulator.h` has routers, a STUN server and a TURN server.
 The tests of the [direct connections](direct-connections.md) use them, and
 they do not wait for real time.
-`tests/support/meeting_service.h` is a small meeting service on this computer.
+`tests/support/gateway.h` is a small gateway on this computer.
 
 ## Tests on DOS
 
@@ -158,7 +158,7 @@ the same for their [sign-in](sign-in.md), and `fuzz_open_id` examines random ID
 tokens and keys.
 `fuzz_p2p` examines the packets and the offers of
 [direct connections](direct-connections.md), and the messages of the
-[meeting service](meeting-service.md).
+[gateway](gateway.md).
 `fuzz_record` opens random session recordings, and `fuzz_print` opens random
 print jobs. They need clang.
 

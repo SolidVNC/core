@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-SolidVNC-Commercial
 //
-// A small meeting service for the tests. It has no limits and no protection.
+// A small gateway for the tests. It has no limits and no protection.
 #pragma once
 
 #include <list>
@@ -10,16 +10,16 @@
 #include <string>
 #include <thread>
 
-#include "meeting_messages.h"
+#include "gateway_messages.h"
 #include "solidvnc/base/error.h"
 #include "solidvnc/base/tcp_listener.h"
-#include "solidvnc/p2p/meeting.h"
+#include "solidvnc/p2p/gateway.h"
 #include "solidvnc/tls/tls_stream.h"
 
 namespace solidvnc::test {
 
-/** A meeting service on this computer. */
-class MeetingService {
+/** A gateway on this computer. */
+class Gateway {
 public:
     static constexpr const char* kPermanentCode = "abcdefgh234567ab";
 
@@ -27,7 +27,7 @@ public:
     std::string servers = "NEW,1";         ///< The word of the SERVERS message.
     bool silent = false;               ///< Give no answer to PING and CALL.
 
-    ~MeetingService() {
+    ~Gateway() {
         listener_.stop();
         acceptor_.join();
         disconnect();
@@ -35,9 +35,9 @@ public:
     }
 
     /** Get the settings for a computer. */
-    p2p::MeetingOptions options() const {
-        p2p::MeetingOptions result;
-        result.service = {"127.0.0.1", listener_.port()};
+    p2p::GatewayOptions options() const {
+        p2p::GatewayOptions result;
+        result.gateway = {"127.0.0.1", listener_.port()};
         result.trust = [fingerprint = credentials_.identity().fingerprint](const ServerIdentity& identity) {
             return identity.fingerprint == fingerprint;
         };
@@ -82,46 +82,46 @@ private:
      * @param stream  The connection.
      */
     void serve(Stream& stream) {
-        p2p::MeetingReader reader(stream);
+        p2p::GatewayReader reader(stream);
         while (const auto message = reader.next()) {
             const std::scoped_lock lock(mutex_);
-            const p2p::MeetingMessage& words = *message;
+            const p2p::GatewayMessage& words = *message;
             if (words[0] == "HELLO") {
-                if (words.at(2) != accessKey) return p2p::writeMeetingMessage(stream, {"ERROR", "ACCESS"});
-                p2p::writeMeetingMessage(stream, {"SERVERS", servers});
-                p2p::writeMeetingMessage(stream, {"WELCOME"});
+                if (words.at(2) != accessKey) return p2p::writeGatewayMessage(stream, {"ERROR", "ACCESS"});
+                p2p::writeGatewayMessage(stream, {"SERVERS", servers});
+                p2p::writeGatewayMessage(stream, {"WELCOME"});
             } else if (words[0] == "WAIT") {
                 codes_[kPermanentCode] = &stream;
-                p2p::writeMeetingMessage(stream, {"WAITING", kPermanentCode});
+                p2p::writeGatewayMessage(stream, {"WAITING", kPermanentCode});
             } else if (words[0] == "CODE") {
                 std::erase_if(codes_, [](const auto& item) { return item.first != kPermanentCode; });
                 const std::string code = words.at(1) == "NEW" ? std::to_string(++lastCode_) : "-";
                 if (code != "-") codes_[code] = &stream;
-                p2p::writeMeetingMessage(stream, {"CODE", code});
+                p2p::writeGatewayMessage(stream, {"CODE", code});
             } else if (silent) {
                 continue;
             } else if (words[0] == "PING") {
-                p2p::writeMeetingMessage(stream, {"PONG"});
+                p2p::writeGatewayMessage(stream, {"PONG"});
             } else if (words[0] == "CALL") {
                 const auto host = codes_.find(words.at(1));
-                if (host == codes_.end()) return p2p::writeMeetingMessage(stream, {"ERROR", "UNKNOWN"});
+                if (host == codes_.end()) return p2p::writeGatewayMessage(stream, {"ERROR", "UNKNOWN"});
                 Stream& out = *host->second;
                 const bool once = host->first != kPermanentCode;
                 callers_[std::to_string(++lastCall_)] = &stream;
-                p2p::writeMeetingMessage(out, {"CALL", std::to_string(lastCall_), once ? "ONCE" : "ALWAYS", words.at(2)});
+                p2p::writeGatewayMessage(out, {"CALL", std::to_string(lastCall_), once ? "ONCE" : "ALWAYS", words.at(2)});
                 if (once) {
                     codes_.erase(host);
-                    p2p::writeMeetingMessage(out, {"CODE", "-"});
+                    p2p::writeGatewayMessage(out, {"CODE", "-"});
                 }
             } else if (words[0] == "ANSWER") {
-                p2p::writeMeetingMessage(*callers_.at(words.at(1)), {"ANSWER", words.at(2)});
+                p2p::writeGatewayMessage(*callers_.at(words.at(1)), {"ANSWER", words.at(2)});
             } else if (words[0] == "REFUSE") {
-                p2p::writeMeetingMessage(*callers_.at(words.at(1)), {"ERROR", "REFUSED"});
+                p2p::writeGatewayMessage(*callers_.at(words.at(1)), {"ERROR", "REFUSED"});
             }
         }
     }
 
-    const tls::Credentials credentials_ = tls::Credentials::generate("meeting");
+    const tls::Credentials credentials_ = tls::Credentials::generate("gateway");
     TcpListener listener_{{"127.0.0.1", 0}};
     std::mutex mutex_;
     std::list<Link> links_;

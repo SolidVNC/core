@@ -296,7 +296,7 @@ void saveIcaServers(const std::filesystem::path& directory) {
 }
 
 /**
- * Write the packets, the offers and the meeting messages of direct connections. The first byte selects the part of the test.
+ * Write the packets, the offers and the gateway messages of direct connections. The first byte selects the part of the test.
  * @param directory  The directory for the files.
  */
 void savePackets(const std::filesystem::path& directory) {
@@ -318,7 +318,7 @@ void savePackets(const std::filesystem::path& directory) {
     Offer offer = Offer::create();
     offer.candidates = {{CandidateKind::Local, address}, {CandidateKind::Relay, address}};
     write("offer", 1, viewOf(offer.toText()));
-    write("meeting", 4, viewOf("SERVERS STUN,a,1 TURN,b,2,dXNlcg,cGFzcw NEW,1\nCODE 123456789\nCALL 1 ONCE AQ\n"));
+    write("gateway", 4, viewOf("SERVERS STUN,a,1 TURN,b,2,dXNlcg,cGFzcw NEW,1\nCODE 123456789\nCALL 1 ONCE AQ\n"));
 
     // The packets of two sides, without their secrets. The test supplies them.
     Transport first({}, {}), second({}, {});

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-SolidVNC-Commercial
-#include "meeting_messages.h"
+#include "gateway_messages.h"
 
 #include <algorithm>
 #include <array>
@@ -31,7 +31,7 @@ std::vector<std::string> split(std::string_view text, char separator) {
 }
 
 /** Stop because of an incorrect message. */
-[[noreturn]] void throwIncorrect() { throw ProtocolError("The meeting service sent an incorrect message."); }
+[[noreturn]] void throwIncorrect() { throw ProtocolError("The gateway sent an incorrect message."); }
 
 /**
  * Read the text in a base64url word.
@@ -57,7 +57,7 @@ Endpoint readAddress(const std::vector<std::string>& parts) {
 
 }  // namespace
 
-std::optional<MeetingMessage> MeetingReader::next() {
+std::optional<GatewayMessage> GatewayReader::next() {
     std::size_t end;
     while ((end = buffer_.find('\n')) == std::string::npos) {
         if (buffer_.size() > kMaxLine) throwIncorrect();
@@ -69,20 +69,20 @@ std::optional<MeetingMessage> MeetingReader::next() {
     const std::string line = buffer_.substr(0, end);
     buffer_.erase(0, end + 1);
     const bool printable = std::ranges::all_of(line, [](char letter) { return letter >= ' ' && letter <= '~'; });
-    MeetingMessage words = split(line, ' ');
+    GatewayMessage words = split(line, ' ');
     const bool empty = std::ranges::any_of(words, [](const std::string& word) { return word.empty(); });
     if (line.size() > kMaxLine || !printable || empty) throwIncorrect();
     return words;
 }
 
-void writeMeetingMessage(OutputStream& out, const MeetingMessage& message) {
+void writeGatewayMessage(OutputStream& out, const GatewayMessage& message) {
     std::string line;
     for (const std::string& word : message) line += (line.empty() ? "" : " ") + word;
     line += '\n';
     out.write({reinterpret_cast<const std::uint8_t*>(line.data()), line.size()});
 }
 
-void addServers(const MeetingMessage& message, DirectOptions& options) {
+void addServers(const GatewayMessage& message, DirectOptions& options) {
     if (message.size() > kMaxServers + 1) throwIncorrect();
     for (const std::string& word : std::span(message).subspan(1)) {
         const std::vector<std::string> parts = split(word, ',');
@@ -94,14 +94,14 @@ void addServers(const MeetingMessage& message, DirectOptions& options) {
     }
 }
 
-void throwMeetingError(const MeetingMessage& message) {
+void throwGatewayError(const GatewayMessage& message) {
     const std::string cause = message.size() > 1 ? message[1] : "";
-    if (cause == "VERSION") throw UnsupportedError("The meeting service needs a different version of SolidVNC.");
-    if (cause == "ACCESS") throw AuthenticationError("The access key of the meeting service is not correct.");
-    if (cause == "UNKNOWN") throw RefusedError("No computer with this code is connected to the meeting service.");
+    if (cause == "VERSION") throw UnsupportedError("The gateway needs a different version of SolidVNC.");
+    if (cause == "ACCESS") throw AuthenticationError("The access key of the gateway is not correct.");
+    if (cause == "UNKNOWN") throw RefusedError("No computer with this code is connected to the gateway.");
     if (cause == "REFUSED") throw RefusedError("The other computer did not accept the connection.");
-    if (cause == "BUSY") throw LimitError("The meeting service has too many connections. Try again later.");
-    throw NetworkError("The meeting service could not do the request.");
+    if (cause == "BUSY") throw LimitError("The gateway has too many connections. Try again later.");
+    throw NetworkError("The gateway could not do the request.");
 }
 
 }  // namespace solidvnc::p2p

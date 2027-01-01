@@ -31,7 +31,7 @@ solidvnc_test(print print/test_page_images.cpp)
 target_include_directories(test_print PRIVATE ${PROJECT_SOURCE_DIR}/src/rfb)
 target_link_libraries(test_print PRIVATE solidvnc::print)
 
-solidvnc_test(p2p p2p/test_direct_connection.cpp p2p/test_meeting.cpp p2p/test_path_finder.cpp p2p/test_stun.cpp
+solidvnc_test(p2p p2p/test_direct_connection.cpp p2p/test_gateway.cpp p2p/test_path_finder.cpp p2p/test_stun.cpp
   p2p/test_transport.cpp)
 target_include_directories(test_p2p PRIVATE ${PROJECT_SOURCE_DIR}/src/p2p)
 target_link_libraries(test_p2p PRIVATE solidvnc::p2p)

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-SolidVNC-Commercial
-#include "meeting_link.h"
+#include "gateway_link.h"
 
 #include <algorithm>
 #include <span>
@@ -9,15 +9,15 @@
 
 namespace solidvnc::p2p {
 
-MeetingLink::MeetingLink(const MeetingOptions& options) : options_(options), direct_(options.direct) {}
+GatewayLink::GatewayLink(const GatewayOptions& options) : options_(options), direct_(options.direct) {}
 
-MeetingLink::~MeetingLink() {
+GatewayLink::~GatewayLink() {
     shutdown();
     if (keeper_.joinable()) keeper_.join();
 }
 
-void MeetingLink::open() {
-    auto tcp = TcpStream::connect(options_.service, options_.timeout, &stopped_);
+void GatewayLink::open() {
+    auto tcp = TcpStream::connect(options_.gateway, options_.timeout, &stopped_);
     {
         const std::scoped_lock lock(mutex_);
         tcp_ = std::move(tcp);
@@ -30,37 +30,37 @@ void MeetingLink::open() {
     } catch (const Error&) {
         const std::scoped_lock lock(mutex_);
         if (stopped_) throw CancelledError("The user stopped the connection.");
-        if (timedOut_) throw TimeoutError("The meeting service did not answer in time.");
+        if (timedOut_) throw TimeoutError("The gateway did not answer in time.");
         throw;
     }
     // The access key and the codes are secret, thus this check must be first.
     if (!options_.trust || !options_.trust(*tls_->identity())) {
-        throw EncryptionError("The identity of the meeting service is not known.");
+        throw EncryptionError("The identity of the gateway is not known.");
     }
     reader_.emplace(*tls_);
     const std::string& key = options_.accessKey;
     const std::span bytes(reinterpret_cast<const std::uint8_t*>(key.data()), key.size());
-    send({"HELLO", std::string(kMeetingVersion), key.empty() ? std::string(kNoWord) : toBase64Url(bytes)});
+    send({"HELLO", std::string(kGatewayVersion), key.empty() ? std::string(kNoWord) : toBase64Url(bytes)});
     if (receive(options_.timeout).front() != "WELCOME") {
-        throw ProtocolError("The meeting service sent an incorrect message.");
+        throw ProtocolError("The gateway sent an incorrect message.");
     }
     const std::scoped_lock lock(mutex_);
     opened_ = true;
     changed_.notify_all();
 }
 
-MeetingMessage MeetingLink::receive(std::chrono::milliseconds timeout) { return receive(timeout, false); }
+GatewayMessage GatewayLink::receive(std::chrono::milliseconds timeout) { return receive(timeout, false); }
 
-MeetingMessage MeetingLink::receive() {
+GatewayMessage GatewayLink::receive() {
     // One sign of life can be late or lost.
     return receive(options_.keepAlive * 5 / 2, true);
 }
 
-MeetingMessage MeetingLink::receive(std::chrono::milliseconds timeout, bool renew) {
+GatewayMessage GatewayLink::receive(std::chrono::milliseconds timeout, bool renew) {
     setLimit(timeout);
     for (;;) {
-        std::optional<MeetingMessage> message;
-        std::string problem = "The meeting service closed the connection.";
+        std::optional<GatewayMessage> message;
+        std::string problem = "The gateway closed the connection.";
         try {
             message = reader_->next();
         } catch (const NetworkError& error) {
@@ -69,10 +69,10 @@ MeetingMessage MeetingLink::receive(std::chrono::milliseconds timeout, bool rene
         if (!message) {
             const std::scoped_lock lock(mutex_);
             if (stopped_) throw CancelledError("The user stopped the connection.");
-            if (timedOut_) throw TimeoutError("The meeting service did not answer in time.");
+            if (timedOut_) throw TimeoutError("The gateway did not answer in time.");
             throw NetworkError(problem);
         }
-        if (message->front() == "ERROR") throwMeetingError(*message);
+        if (message->front() == "ERROR") throwGatewayError(*message);
         if (message->front() == "SERVERS") {
             direct_ = options_.direct;
             addServers(*message, direct_);
@@ -84,22 +84,22 @@ MeetingMessage MeetingLink::receive(std::chrono::milliseconds timeout, bool rene
     }
 }
 
-void MeetingLink::send(const MeetingMessage& message) { writeMeetingMessage(*tls_, message); }
+void GatewayLink::send(const GatewayMessage& message) { writeGatewayMessage(*tls_, message); }
 
-void MeetingLink::shutdown() noexcept {
+void GatewayLink::shutdown() noexcept {
     stopped_ = true;
     const std::scoped_lock lock(mutex_);
     if (tcp_) tcp_->shutdown();
     changed_.notify_all();
 }
 
-void MeetingLink::setLimit(std::optional<std::chrono::milliseconds> timeout) {
+void GatewayLink::setLimit(std::optional<std::chrono::milliseconds> timeout) {
     const std::scoped_lock lock(mutex_);
     limit_ = timeout ? Clock::now() + *timeout : Clock::time_point::max();
     changed_.notify_all();
 }
 
-void MeetingLink::keep() {
+void GatewayLink::keep() {
     auto ping = Clock::now() + options_.keepAlive;
     std::unique_lock lock(mutex_);
     while (!stopped_) {

@@ -9,32 +9,32 @@
 #include <optional>
 #include <thread>
 
-#include "meeting_messages.h"
+#include "gateway_messages.h"
 #include "solidvnc/base/tcp_stream.h"
-#include "solidvnc/p2p/meeting.h"
+#include "solidvnc/p2p/gateway.h"
 #include "solidvnc/tls/tls_stream.h"
 
 namespace solidvnc::p2p {
 
 /**
- * An encrypted connection to the meeting service.
+ * An encrypted connection to the gateway.
  *
  * One thread calls open() and receive(). All threads can call send() after
  * open(), and shutdown() at any time.
  */
-class MeetingLink {
+class GatewayLink {
 public:
     /**
      * Prepare a connection.
      * @param options  The settings. They must exist longer than the link.
      */
-    explicit MeetingLink(const MeetingOptions& options);
-    ~MeetingLink();
-    MeetingLink(const MeetingLink&) = delete;
-    MeetingLink& operator=(const MeetingLink&) = delete;
+    explicit GatewayLink(const GatewayOptions& options);
+    ~GatewayLink();
+    GatewayLink(const GatewayLink&) = delete;
+    GatewayLink& operator=(const GatewayLink&) = delete;
 
     /**
-     * Connect, and examine the service.
+     * Connect, and examine the gateway.
      * @throws Error  The connection failed.
      */
     void open();
@@ -42,26 +42,26 @@ public:
     /**
      * Wait for a message that is not about the link itself.
      * @param timeout  The maximum time. The link ends after it.
-     * @throws Error  The connection ended, or the service sent an ERROR message.
+     * @throws Error  The connection ended, or the gateway sent an ERROR message.
      */
-    MeetingMessage receive(std::chrono::milliseconds timeout);
+    GatewayMessage receive(std::chrono::milliseconds timeout);
 
     /**
-     * Wait for a message without a limit. The link ends if the service gives no sign of life.
-     * @throws Error  The connection ended, or the service sent an ERROR message.
+     * Wait for a message without a limit. The link ends if the gateway gives no sign of life.
+     * @throws Error  The connection ended, or the gateway sent an ERROR message.
      */
-    MeetingMessage receive();
+    GatewayMessage receive();
 
     /**
      * Send a message.
      * @param message  The words.
      */
-    void send(const MeetingMessage& message);
+    void send(const GatewayMessage& message);
 
     /** End the connection. */
     void shutdown() noexcept;
 
-    /** Get the settings for a direct connection, with the servers of the service. */
+    /** Get the settings for a direct connection, with the servers of the gateway. */
     const DirectOptions& direct() const { return direct_; }
 
 private:
@@ -81,9 +81,9 @@ private:
      * @param timeout  The time limit after each sign of life.
      * @param renew    True if a sign of life starts the time again.
      */
-    MeetingMessage receive(std::chrono::milliseconds timeout, bool renew);
+    GatewayMessage receive(std::chrono::milliseconds timeout, bool renew);
 
-    const MeetingOptions& options_;
+    const GatewayOptions& options_;
     DirectOptions direct_;
     std::atomic<bool> stopped_{false};
 
@@ -95,7 +95,7 @@ private:
     Clock::time_point limit_;
 
     std::unique_ptr<tls::TlsStream> tls_;
-    std::optional<MeetingReader> reader_;
+    std::optional<GatewayReader> reader_;
     std::thread keeper_;
 };
 

@@ -104,9 +104,9 @@ solidvnc_library(p2p
   src/p2p/congestion.cpp
   src/p2p/datagram_sockets.cpp
   src/p2p/direct_connection.cpp
-  src/p2p/meeting.cpp
-  src/p2p/meeting_link.cpp
-  src/p2p/meeting_messages.cpp
+  src/p2p/gateway.cpp
+  src/p2p/gateway_link.cpp
+  src/p2p/gateway_messages.cpp
   src/p2p/offer.cpp
   src/p2p/path_finder.cpp
   src/p2p/stun.cpp

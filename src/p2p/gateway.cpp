@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-SolidVNC-Commercial
-#include "solidvnc/p2p/meeting.h"
+#include "solidvnc/p2p/gateway.h"
 
 #include <algorithm>
 #include <array>
@@ -10,7 +10,7 @@
 #include <stdexcept>
 #include <thread>
 
-#include "meeting_link.h"
+#include "gateway_link.h"
 #include "solidvnc/base/error.h"
 #include "solidvnc/base/text.h"
 
@@ -31,15 +31,15 @@ constexpr milliseconds kFirstRetry = seconds(1), kLastRetry = seconds(60);
 std::string readCode(const std::string& word) {
     if (word == kNoWord) return {};
     try {
-        return parseMeetingCode(word);
+        return parseGatewayCode(word);
     } catch (const std::invalid_argument&) {
-        throw ProtocolError("The meeting service sent an incorrect code.");
+        throw ProtocolError("The gateway sent an incorrect code.");
     }
 }
 
 }  // namespace
 
-std::string parseMeetingCode(std::string_view text) {
+std::string parseGatewayCode(std::string_view text) {
     std::string code;
     for (char letter : text) {
         if (letter == ' ' || letter == '-') continue;
@@ -54,7 +54,7 @@ std::string parseMeetingCode(std::string_view text) {
     return code;
 }
 
-std::string formatMeetingCode(std::string_view code) {
+std::string formatGatewayCode(std::string_view code) {
     const std::size_t group = code.size() == kOneTimeSize ? 3 : 4;
     std::string result;
     for (std::size_t i = 0; i < code.size(); ++i) {
@@ -64,14 +64,14 @@ std::string formatMeetingCode(std::string_view code) {
     return result;
 }
 
-std::string createMeetingSecret() {
+std::string createGatewaySecret() {
     std::array<std::uint8_t, 32> secret;
     tls::randomBytes(secret);
     return toBase64Url(secret);
 }
 
-/** Keeps the connection to the service, and connects to the clients. */
-class MeetingHost::Worker {
+/** Keeps the connection to the gateway, and connects to the clients. */
+class GatewayHost::Worker {
 public:
     /**
      * Start the thread.
@@ -79,7 +79,7 @@ public:
      * @param secret     The secret of this computer, or empty.
      * @param onChanged  The listener, or empty.
      */
-    Worker(MeetingOptions options, std::string secret, std::function<void(const MeetingState&)> onChanged)
+    Worker(GatewayOptions options, std::string secret, std::function<void(const GatewayState&)> onChanged)
         : options_(std::move(options)), secret_(std::move(secret)), onChanged_(std::move(onChanged)),
           thread_([this] { run(); }) {}
 
@@ -90,11 +90,11 @@ public:
     }
 
     /**
-     * Refer to MeetingHost::useOneTimeCode().
+     * Refer to GatewayHost::useOneTimeCode().
      * @param on  True for a new code.
      */
     void useOneTimeCode(bool on) {
-        std::shared_ptr<MeetingLink> link;
+        std::shared_ptr<GatewayLink> link;
         {
             const std::scoped_lock lock(mutex_);
             oneTime_ = on;
@@ -103,17 +103,17 @@ public:
         if (link) trySend(*link, {"CODE", on ? "NEW" : std::string(kNoWord)});
     }
 
-    /** Refer to MeetingHost::accept(). */
-    MeetingVisitor accept() {
+    /** Refer to GatewayHost::accept(). */
+    GatewayVisitor accept() {
         std::unique_lock lock(mutex_);
         changed_.wait(lock, [&] { return stopped_ || !ready_.empty(); });
         if (stopped_) return {};
-        MeetingVisitor visitor = std::move(ready_.front());
+        GatewayVisitor visitor = std::move(ready_.front());
         ready_.pop_front();
         return visitor;
     }
 
-    /** Refer to MeetingHost::stop(). */
+    /** Refer to GatewayHost::stop(). */
     void stop() noexcept {
         const std::scoped_lock lock(mutex_);
         stopped_ = true;
@@ -137,13 +137,13 @@ private:
     void run() {
         milliseconds retry = kFirstRetry;
         for (;;) {
-            std::shared_ptr<MeetingLink> link;
+            std::shared_ptr<GatewayLink> link;
             {
                 const std::scoped_lock lock(mutex_);
                 if (stopped_) return;
-                link = link_ = std::make_shared<MeetingLink>(options_);
+                link = link_ = std::make_shared<GatewayLink>(options_);
             }
-            MeetingState state;
+            GatewayState state;
             try {
                 link->open();
                 start(*link);
@@ -162,14 +162,14 @@ private:
     }
 
     /**
-     * Register this computer at the service.
+     * Register this computer at the gateway.
      * @param link  The connection.
      */
-    void start(MeetingLink& link) {
-        MeetingState state;
+    void start(GatewayLink& link) {
+        GatewayState state;
         if (!secret_.empty()) {
             link.send({"WAIT", secret_});
-            const MeetingMessage answer = link.receive(options_.timeout);
+            const GatewayMessage answer = link.receive(options_.timeout);
             if (answer.size() != 2 || answer[0] != "WAITING") throwIncorrect();
             state.permanentCode = readCode(answer[1]);
         }
@@ -188,12 +188,12 @@ private:
      * @param link     The connection.
      * @param message  The message.
      */
-    void handle(const std::shared_ptr<MeetingLink>& link, const MeetingMessage& message) {
+    void handle(const std::shared_ptr<GatewayLink>& link, const GatewayMessage& message) {
         if (message[0] == "CODE" && message.size() == 2) {
             std::unique_lock lock(mutex_);
-            MeetingState state = state_;
+            GatewayState state = state_;
             state.oneTimeCode = readCode(message[1]);
-            // The service removes a code after its first client. Do not ask for a new one after a failure.
+            // The gateway removes a code after its first client. Do not ask for a new one after a failure.
             oneTime_ = !state.oneTimeCode.empty();
             change(lock, std::move(state));
         } else if (message[0] == "CALL" && message.size() == 4) {
@@ -205,10 +205,10 @@ private:
 
     /**
      * Connect to a client in a thread of its own.
-     * @param link     The connection to the service.
+     * @param link     The connection to the gateway.
      * @param message  The CALL message: the number of the call, the kind of the code, and the offer.
      */
-    void meet(const std::shared_ptr<MeetingLink>& link, const MeetingMessage& message) {
+    void meet(const std::shared_ptr<GatewayLink>& link, const GatewayMessage& message) {
         removeEnded();
         const std::scoped_lock lock(mutex_);
         if (stopped_) return;
@@ -258,7 +258,7 @@ private:
      * @param link     The connection.
      * @param message  The message.
      */
-    static void trySend(MeetingLink& link, const MeetingMessage& message) noexcept {
+    static void trySend(GatewayLink& link, const GatewayMessage& message) noexcept {
         try {
             link.send(message);
         } catch (const std::exception&) {
@@ -271,7 +271,7 @@ private:
      * @param lock   The lock. The function opens it while the listener runs.
      * @param state  The new state.
      */
-    void change(std::unique_lock<std::mutex>& lock, MeetingState state) {
+    void change(std::unique_lock<std::mutex>& lock, GatewayState state) {
         if (state == state_) return;
         state_ = state;
         lock.unlock();
@@ -281,50 +281,50 @@ private:
 
     /** Stop because of an incorrect message. */
     [[noreturn]] static void throwIncorrect() {
-        throw ProtocolError("The meeting service sent an incorrect message.");
+        throw ProtocolError("The gateway sent an incorrect message.");
     }
 
-    const MeetingOptions options_;
+    const GatewayOptions options_;
     const std::string secret_;
-    const std::function<void(const MeetingState&)> onChanged_;
+    const std::function<void(const GatewayState&)> onChanged_;
 
     std::mutex mutex_;  ///< Protects the members below.
     std::condition_variable changed_;
-    std::shared_ptr<MeetingLink> link_;
-    MeetingState state_;
+    std::shared_ptr<GatewayLink> link_;
+    GatewayState state_;
     std::list<Visit> visits_;
-    std::deque<MeetingVisitor> ready_;
+    std::deque<GatewayVisitor> ready_;
     bool oneTime_ = false;
     bool stopped_ = false;
     std::thread thread_;  ///< The last member, because the thread uses the others.
 };
 
-MeetingHost::MeetingHost(MeetingOptions options, std::string secret, std::function<void(const MeetingState&)> onChanged)
+GatewayHost::GatewayHost(GatewayOptions options, std::string secret, std::function<void(const GatewayState&)> onChanged)
     : worker_(std::make_unique<Worker>(std::move(options), std::move(secret), std::move(onChanged))) {}
 
-MeetingHost::~MeetingHost() = default;
+GatewayHost::~GatewayHost() = default;
 
-void MeetingHost::useOneTimeCode(bool on) { worker_->useOneTimeCode(on); }
+void GatewayHost::useOneTimeCode(bool on) { worker_->useOneTimeCode(on); }
 
-MeetingVisitor MeetingHost::accept() { return worker_->accept(); }
+GatewayVisitor GatewayHost::accept() { return worker_->accept(); }
 
-void MeetingHost::stop() noexcept { worker_->stop(); }
+void GatewayHost::stop() noexcept { worker_->stop(); }
 
 /** Makes one connection. */
-class MeetingClient::Worker {
+class GatewayClient::Worker {
 public:
     /**
      * Prepare a connection.
      * @param options  The settings.
      */
-    explicit Worker(MeetingOptions options) : options_(std::move(options)), link_(options_) {}
+    explicit Worker(GatewayOptions options) : options_(std::move(options)), link_(options_) {}
 
     /**
-     * Refer to MeetingClient::connect().
+     * Refer to GatewayClient::connect().
      * @param text  The code, as the user wrote it.
      */
     std::unique_ptr<DirectConnection> connect(std::string_view text) {
-        const std::string code = parseMeetingCode(text);
+        const std::string code = parseGatewayCode(text);
         try {
             link_.open();
             {
@@ -333,9 +333,9 @@ public:
                 connection_ = std::make_unique<DirectConnection>(DirectRole::Client, link_.direct());
             }
             link_.send({"CALL", code, connection_->offer()});
-            const MeetingMessage answer = link_.receive(options_.timeout);
+            const GatewayMessage answer = link_.receive(options_.timeout);
             if (answer.size() != 2 || answer[0] != "ANSWER") {
-                throw ProtocolError("The meeting service sent an incorrect message.");
+                throw ProtocolError("The gateway sent an incorrect message.");
             }
             connection_->connect(answer[1]);
         } catch (const Error&) {
@@ -349,7 +349,7 @@ public:
         return std::move(connection_);
     }
 
-    /** Refer to MeetingClient::shutdown(). */
+    /** Refer to GatewayClient::shutdown(). */
     void shutdown() noexcept {
         const std::scoped_lock lock(mutex_);
         stopped_ = true;
@@ -363,19 +363,19 @@ private:
         if (stopped_) throw CancelledError("The user stopped the connection.");
     }
 
-    const MeetingOptions options_;
-    MeetingLink link_;
+    const GatewayOptions options_;
+    GatewayLink link_;
     std::mutex mutex_;  ///< Protects the members below.
     std::unique_ptr<DirectConnection> connection_;
     bool stopped_ = false;
 };
 
-MeetingClient::MeetingClient(MeetingOptions options) : worker_(std::make_unique<Worker>(std::move(options))) {}
+GatewayClient::GatewayClient(GatewayOptions options) : worker_(std::make_unique<Worker>(std::move(options))) {}
 
-MeetingClient::~MeetingClient() = default;
+GatewayClient::~GatewayClient() = default;
 
-std::unique_ptr<DirectConnection> MeetingClient::connect(std::string_view code) { return worker_->connect(code); }
+std::unique_ptr<DirectConnection> GatewayClient::connect(std::string_view code) { return worker_->connect(code); }
 
-void MeetingClient::shutdown() noexcept { worker_->shutdown(); }
+void GatewayClient::shutdown() noexcept { worker_->shutdown(); }
 
 }  // namespace solidvnc::p2p

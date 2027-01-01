@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-SolidVNC-Commercial
 //
-// A fuzz test for the packets, the offers and the meeting messages of direct connections.
+// A fuzz test for the packets, the offers and the gateway messages of direct connections.
 #include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 #include <span>
 
-#include "meeting_messages.h"
+#include "gateway_messages.h"
 #include "path_finder.h"
 #include "solidvnc/base/error.h"
 #include "transport.h"
@@ -47,10 +47,10 @@ void testOffer(ByteView data) {
 }
 
 /**
- * Use the data as messages of a meeting service.
+ * Use the data as messages of a gateway.
  * @param data  The text.
  */
-void testMeeting(ByteView data) {
+void testGateway(ByteView data) {
     /** A source for the reader. */
     struct Source final : InputStream {
         ByteView data;
@@ -62,7 +62,7 @@ void testMeeting(ByteView data) {
         }
     } source;
     source.data = data;
-    MeetingReader reader(source);
+    GatewayReader reader(source);
     try {
         while (const auto message = reader.next()) {
             DirectOptions options;
@@ -131,7 +131,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         case 1: testOffer(input); break;
         case 2: testTransport(input); break;
         case 3: testPaths(input); break;
-        case 4: testMeeting(input); break;
+        case 4: testGateway(input); break;
     }
     return 0;
 }
