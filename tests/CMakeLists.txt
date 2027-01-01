@@ -27,6 +27,10 @@ target_link_libraries(test_sso PRIVATE solidvnc::sso solidvnc::tls solidvnc_mbed
 solidvnc_test(record record/test_record.cpp)
 target_link_libraries(test_record PRIVATE solidvnc::record)
 
+solidvnc_test(print print/test_page_images.cpp)
+target_include_directories(test_print PRIVATE ${PROJECT_SOURCE_DIR}/src/rfb)
+target_link_libraries(test_print PRIVATE solidvnc::print)
+
 solidvnc_test(ica ica/test_browser.cpp ica/test_color_bitmap.cpp
   ica/test_color_thinwire.cpp ica/test_formats.cpp ica/test_framing.cpp
   ica/test_input.cpp

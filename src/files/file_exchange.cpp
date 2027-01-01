@@ -34,7 +34,8 @@ struct Peer {
     PeerFiles* files;
     std::string source;
     bool automatic;
-    bool refusesOffers = false;  ///< The last offer failed. Wait for a change of the features.
+    /** The last offer of a file, or of a print job, failed. Wait for a change of the features. */
+    bool refusesOffers[2] = {};
 };
 
 /** The disk, and if somebody uses it now. */
@@ -185,10 +186,10 @@ public:
         }
         state_.size = info.size;
         modified_ = info.modified;
-        id_ = peer_.files->offer({state_.name, info.size, info.modified});
+        id_ = peer_.files->offer({state_.name, info.size, info.modified, state_.print});
         if (id_ != 0) return;
         // Try again when the other computer permits files.
-        peer_.refusesOffers = true;
+        peer_.refusesOffers[state_.print.has_value()] = true;
         desk_.files->close(std::exchange(number_, 0), false);
         ready_ = false;
     }
@@ -427,8 +428,10 @@ public:
             FileTransfer state = newState(peer, file.name);
             state.outgoing = true;
             state.path = file.path;
+            state.print = file.print;
+            if (file.print) state.name = file.print->title;
             auto transfer = std::make_unique<Outgoing>(state, *target, desk_);
-            if (!isSafeFileName(file.name)) transfer->stop(FileStop::Refused);
+            if (!file.print && !isSafeFileName(file.name)) transfer->stop(FileStop::Refused);
             transfers_.emplace(state.number, std::move(transfer));
             offerNext(peer);
         });
@@ -439,11 +442,12 @@ public:
         post([this, peer, id, info] {
             Peer* const source = findPeer(peer);
             if (source == nullptr) return;
-            FileTransfer state = newState(peer, info.name);
+            FileTransfer state = newState(peer, info.print ? info.print->title : info.name);
+            state.print = info.print;
             state.size = info.size;
             state.step = TransferStep::Question;
             auto transfer = std::make_unique<Incoming>(state, *source, desk_, id, info);
-            if (source->automatic) transfer->accept();
+            if (source->automatic || info.print) transfer->accept();
             transfers_.emplace(state.number, std::move(transfer));
         });
     }
@@ -453,7 +457,7 @@ public:
         post([this, peer] {
             Peer* const target = findPeer(peer);
             if (target == nullptr) return;
-            target->refusesOffers = false;
+            std::ranges::fill(target->refusesOffers, false);
             offerNext(peer);
         });
     }
@@ -539,6 +543,8 @@ private:
         if (hasEnded(transfer.state().step)) return;
         action(transfer);
         if (hasEnded(transfer.state().step)) {
+            const FileTransfer& state = transfer.state();
+            if (state.print && !state.outgoing && state.step == TransferStep::Done) listener_.onPrintJob(state);
             offerNext(transfer.state().peer);
             removeEnded(kMaxEnded);
         }
@@ -572,18 +578,28 @@ private:
      * @param peer  The connection.
      */
     void offerNext(PeerNumber peer) {
+        offerNext(peer, true);
+        offerNext(peer, false);
+    }
+
+    /**
+     * Open the next waiting files or print jobs for a connection, if there are places.
+     * @param peer   The connection.
+     * @param print  True for print jobs.
+     */
+    void offerNext(PeerNumber peer, bool print) {
         const Peer* const target = findPeer(peer);
-        if (target == nullptr || target->refusesOffers || desk_.owner.empty()) return;
+        if (target == nullptr || target->refusesOffers[print] || desk_.owner.empty()) return;
+        const auto isNext = [&](const FileTransfer& state) {
+            return state.outgoing && state.peer == peer && state.print.has_value() == print && !hasEnded(state.step);
+        };
         int places = kMaxFileTransfers;
         for (const auto& [number, transfer] : transfers_) {
-            const FileTransfer& state = transfer->state();
-            const bool outgoing = state.outgoing && state.peer == peer && !hasEnded(state.step);
-            if (outgoing && transfer->usesPlace()) --places;
+            if (isNext(transfer->state()) && transfer->usesPlace()) --places;
         }
         for (const auto& [number, transfer] : transfers_) {
             if (places <= 0) return;
-            const FileTransfer& state = transfer->state();
-            if (!state.outgoing || state.peer != peer || hasEnded(state.step) || transfer->usesPlace()) continue;
+            if (!isNext(transfer->state()) || transfer->usesPlace()) continue;
             transfer->open();
             --places;
         }

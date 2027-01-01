@@ -258,6 +258,14 @@ public:
     }
 
     /**
+     * Set the printer for the print jobs of the server. The server gets it only
+     * while the two sides permit Feature::Printing. Each call replaces the
+     * printer of the call before, and the first one can come before run().
+     * @param printer  The printer. Without a name, there is none.
+     */
+    virtual void setPrinter(Printer printer) { static_cast<void>(printer); }
+
+    /**
      * Ask the server for a new size of the remote screen.
      * @param size  The new size.
      * @return False if the session cannot change the size now.

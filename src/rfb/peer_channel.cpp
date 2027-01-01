@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-SolidVNC-Commercial
 #include "peer_channel.h"
 
+#include <algorithm>
 #include <string>
 #include <utility>
 
 #include "messages.h"
+#include "peer_text.h"
 #include "solidvnc/base/error.h"
-#include "solidvnc/base/unicode.h"
 
 namespace solidvnc::rfb {
 namespace {
@@ -14,19 +15,14 @@ namespace {
 constexpr std::uint8_t kFeatures = 1;     ///< The type of the Features message.
 constexpr std::uint8_t kRecording = 2;    ///< The type of the Recording message.
 constexpr std::uint8_t kChatMessage = 1;  ///< The type of a chat message.
+constexpr std::uint8_t kPrinter = 1;      ///< The type of a Printer message.
 
 /** The position of Feature::Chat, which is the first bit in the Features message. */
 constexpr int kFeatureShift = 2;
 static_assert(static_cast<std::uint32_t>(Feature::Chat) == 1U << kFeatureShift);
 
-/**
- * Make text that is always correct UTF-8.
- * @param data  The bytes from the other computer.
- */
-std::string readText(std::span<const std::uint8_t> data) {
-    // The change to wide text and back replaces the incorrect sequences.
-    return wideToUtf8(utf8ToWide(std::string(data.begin(), data.end())));
-}
+/** The bits of a Printer message. */
+enum PrinterFlag : std::uint8_t { kPdf = 1, kXps = 2, kColor = 4, kTwoSides = 8 };
 
 /** Stop because a message does not have all of its values. */
 [[noreturn]] void failTooShort() {
@@ -47,8 +43,9 @@ void PeerChannel::permit(Feature permitted) {
     {
         const std::scoped_lock lock(mutex_);
         if (std::exchange(permitted_, permitted) == permitted) return;
-        updateFeatures();
+        // The other side must know the permissions before it gets a printer.
         if (started_) putFeatures();
+        updateFeatures();
     }
     files_.close();
     send_();
@@ -95,6 +92,27 @@ RecordingNotice PeerChannel::announceRecording(bool on) {
     return RecordingNotice::Told;
 }
 
+void PeerChannel::setPrinter(Printer printer) {
+    // The message has 16 bits for each of these values.
+    const auto limit = [](int value) { return std::clamp(value, 0, 0xFFFF); };
+    printer.dpi = limit(printer.dpi);
+    printer.paperWidth = limit(printer.paperWidth);
+    printer.paperHeight = limit(printer.paperHeight);
+    {
+        const std::scoped_lock lock(mutex_);
+        if (printer_ == printer) return;
+        printer_ = std::move(printer);
+        if (!has(inUse_, Feature::Printing)) return;
+        putPrinter();
+    }
+    send_();
+}
+
+bool PeerChannel::canPrint(PrintFormat format) const {
+    const std::scoped_lock lock(mutex_);
+    return printer_.accepts(format);
+}
+
 bool PeerChannel::sendSound(const SoundFormat& format, std::span<const std::int16_t> samples) {
     {
         const std::scoped_lock lock(mutex_);
@@ -110,6 +128,9 @@ bool PeerChannel::updateFeatures() {
     const Feature before = inUse_.exchange(now);
     // The client does not keep a format that came while the sound was not in use.
     if (has(now, Feature::Sound) != has(before, Feature::Sound)) sound_.restart();
+    if (side_ == PeerSide::Client && has(now, Feature::Printing) && !has(before, Feature::Printing)) {
+        putPrinter();
+    }
     return now != before;
 }
 
@@ -173,6 +194,17 @@ void PeerChannel::putRecording() {
     put(Part::Control, ByteWriter().u8(kRecording).u8(recording_ ? 1 : 0));
 }
 
+void PeerChannel::putPrinter() {
+    const auto flags = (printer_.pdf ? kPdf : 0) | (printer_.xps ? kXps : 0) | (printer_.color ? kColor : 0) |
+                       (printer_.twoSides ? kTwoSides : 0);
+    ByteWriter data;
+    data.u8(kPrinter).u8(static_cast<std::uint8_t>(flags));
+    for (const int value : {printer_.dpi, printer_.paperWidth, printer_.paperHeight}) {
+        data.u16(static_cast<std::uint16_t>(value));
+    }
+    put(Part::Print, data.text(std::string_view(printer_.name).substr(0, kMaxPrinterName)));
+}
+
 void PeerChannel::read(ByteReader& reader) {
     const std::uint8_t part = reader.u8();
     const std::uint16_t size = reader.u16();
@@ -198,6 +230,11 @@ void PeerChannel::read(ByteReader& reader) {
                 soundReader_.read(type, data, listener_);
             }
             break;
+        case Part::Print:
+            if (type == kPrinter && side_ == PeerSide::Server && has(features(), Feature::Printing)) {
+                readPrinter(data);
+            }
+            break;
     }
 }
 
@@ -219,6 +256,28 @@ void PeerChannel::readRecording(std::span<const std::uint8_t> data) {
     if (data.empty()) failTooShort();
     const bool on = data[0] != 0;
     if (std::exchange(otherRecording_, on) != on) listener_.onRecordingChanged(on);
+}
+
+void PeerChannel::readPrinter(std::span<const std::uint8_t> data) {
+    if (data.size() < 7) failTooShort();
+    const auto number = [&](std::size_t position) {
+        return static_cast<int>(readNumber(data.subspan(position, 2)));
+    };
+    Printer printer;
+    printer.name = readText(data.subspan(7, std::min(data.size() - 7, kMaxPrinterName)));
+    printer.pdf = (data[0] & kPdf) != 0;
+    printer.xps = (data[0] & kXps) != 0;
+    printer.color = (data[0] & kColor) != 0;
+    printer.twoSides = (data[0] & kTwoSides) != 0;
+    printer.dpi = number(1);
+    printer.paperWidth = number(3);
+    printer.paperHeight = number(5);
+    {
+        const std::scoped_lock lock(mutex_);
+        if (printer_ == printer) return;
+        printer_ = printer;
+    }
+    listener_.onPrinterChanged(printer);
 }
 
 void PeerChannel::readChat(std::span<const std::uint8_t> data) {

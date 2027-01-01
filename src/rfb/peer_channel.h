@@ -15,6 +15,7 @@
 #include "solidvnc/base/byte_writer.h"
 #include "solidvnc/base/feature.h"
 #include "solidvnc/base/peer_listener.h"
+#include "solidvnc/base/printing.h"
 #include "sound_messages.h"
 
 namespace solidvnc::rfb {
@@ -22,7 +23,7 @@ namespace solidvnc::rfb {
 /** The features that use the channel. */
 inline constexpr Feature kPeerFeatures =
     Feature::Chat | Feature::FilesToServer | Feature::FilesToClient | Feature::Sound |
-    Feature::Recording;
+    Feature::Printing | Feature::Recording;
 
 /**
  * One side of the channel between two SolidVNC computers. The two sides use
@@ -81,6 +82,12 @@ public:
     RecordingNotice announceRecording(bool on);
 
     /**
+     * Set the printer of the client. The server gets it while printing is in use.
+     * @param printer  The printer.
+     */
+    void setPrinter(Printer printer);
+
+    /**
      * Send sound from the server to the client.
      * @param format   The format.
      * @param samples  The samples.
@@ -113,7 +120,7 @@ public:
 
 private:
     /** The parts of the channel. */
-    enum class Part : std::uint8_t { Control = 0, Chat = 1, Files = 2, Sound = 3 };
+    enum class Part : std::uint8_t { Control = 0, Chat = 1, Files = 2, Sound = 3, Print = 4 };
 
     /** A part of a file that waits. */
     struct FilePart {
@@ -121,6 +128,7 @@ private:
         ByteWriter message;
     };
 
+    bool canPrint(PrintFormat format) const override;
     void sendFileMessage(const ByteWriter& message) override;
     void sendFilePart(FileId id, const ByteWriter& message) override;
     void removeFileParts(FileId id) override;
@@ -152,6 +160,9 @@ private:
     /** Add the Recording message to the list. The caller has the lock. */
     void putRecording();
 
+    /** Add the Printer message to the list. The caller has the lock. */
+    void putPrinter();
+
     /**
      * Use a Features message.
      * @param data  The data after the type.
@@ -163,6 +174,12 @@ private:
      * @param data  The data after the type.
      */
     void readRecording(std::span<const std::uint8_t> data);
+
+    /**
+     * Use a Printer message.
+     * @param data  The data after the type.
+     */
+    void readPrinter(std::span<const std::uint8_t> data);
 
     /**
      * Use a chat message.
@@ -180,6 +197,7 @@ private:
     Feature other_ = Feature::None;  ///< The features that the other side permits.
     bool started_ = false;    ///< The other side has the channel.
     bool recording_ = false;  ///< This side records.
+    Printer printer_;         ///< The printer of the client, on the two sides.
     std::deque<ByteWriter> output_;
     SoundSender sound_;
     std::deque<FilePart> parts_;

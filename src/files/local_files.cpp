@@ -179,9 +179,12 @@ class LocalFiles::Disk {
 public:
     /**
      * Keep the directory.
-     * @param directory  The directory for the received files.
+     * @param directory       The directory for the received files.
+     * @param printDirectory  The directory for the received print jobs.
      */
-    explicit Disk(std::string directory) : directory_(std::move(directory)) {}
+    Disk(std::string directory, std::string printDirectory)
+        : directory_(std::move(directory)),
+          printDirectory_(printDirectory.empty() ? directory_ : std::move(printDirectory)) {}
 
     /** Close all files. */
     ~Disk() {
@@ -206,7 +209,7 @@ public:
 
     /** Refer to FileDesk::receive(). */
     void receive(DeskNumber number, const FileInfo& info, const std::string& source) {
-        std::string directory = directory_;
+        std::string directory = info.print ? printDirectory_ : directory_;
         std::string_view name = info.name;
         for (std::size_t end; (end = name.find('/')) != std::string_view::npos; name.remove_prefix(end + 1)) {
             directory = joinPath(directory, localName(std::string(name.substr(0, end))));
@@ -221,10 +224,12 @@ public:
         open->directory = directory;
         open->name = localName(std::string(name));
         open->receives = true;
+        // Other users of this computer must not read a printed document.
+        const FileAccess access = info.print ? FileAccess::Owner : FileAccess::Default;
         bool good = false;
         for (int copy = 0; copy < kMaxParts && !good && !open->file.failedForSpace(); ++copy) {
             open->path = joinPath(directory, partName(open->name, partNumber(info, source, copy)));
-            good = !isInUse(open->path) && open->file.open(open->path, DiskFile::Mode::Append);
+            good = !isInUse(open->path) && open->file.open(open->path, DiskFile::Mode::Append, access);
         }
         if (!good) {
             return listener_->onFailed(number, open->file.failedForSpace() ? FileStop::DiskFull : FileStop::NoAccess);
@@ -340,12 +345,14 @@ private:
     }
 
     std::string directory_;
+    std::string printDirectory_;
     FileDeskListener* listener_ = nullptr;
     std::map<DeskNumber, std::unique_ptr<OpenFile>> files_;
     TaskThread thread_;
 };
 
-LocalFiles::LocalFiles(std::string directory) : disk_(std::make_unique<Disk>(std::move(directory))) {}
+LocalFiles::LocalFiles(std::string directory, std::string printDirectory)
+    : disk_(std::make_unique<Disk>(std::move(directory), std::move(printDirectory))) {}
 LocalFiles::~LocalFiles() = default;
 
 void LocalFiles::start(FileDeskListener& listener) {

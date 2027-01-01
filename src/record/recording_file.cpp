@@ -4,41 +4,10 @@
 #include <stdexcept>
 
 #include "solidvnc/base/disk_file.h"
+#include "solidvnc/base/disk_stream.h"
 
 namespace solidvnc::record {
 namespace {
-
-/** A recording that the recorder writes. */
-class RecordingWriter final : public OutputStream {
-public:
-    /**
-     * Make the file.
-     * @param path  The path.
-     */
-    explicit RecordingWriter(const std::string& path) {
-        if (diskEntry(path, false).type != DiskEntryType::None) {
-            throw std::runtime_error("There is a file with this name.");
-        }
-        if (!file_.open(path, DiskFile::Mode::Append, FileAccess::Owner)) fail("The program cannot make the file.");
-        // A different program could make the file after the check.
-        if (file_.size() != 0) throw std::runtime_error("There is a file with this name.");
-    }
-
-    void write(std::span<const std::uint8_t> data) override {
-        if (!file_.append(data)) fail("The program cannot write to the file.");
-    }
-
-private:
-    /**
-     * Tell about a failure of the file.
-     * @param message  The message, if the disk is not full.
-     */
-    [[noreturn]] void fail(const char* message) const {
-        throw std::runtime_error(file_.failedForSpace() ? "The disk is full." : message);
-    }
-
-    DiskFile file_;
-};
 
 /** A recording that the player reads. */
 class RecordingReader final : public Source {
@@ -69,7 +38,7 @@ private:
 }  // namespace
 
 std::unique_ptr<OutputStream> createRecording(const std::string& path) {
-    return std::make_unique<RecordingWriter>(path);
+    return createDiskStream(path);
 }
 
 std::unique_ptr<Source> openRecording(const std::string& path) { return std::make_unique<RecordingReader>(path); }
