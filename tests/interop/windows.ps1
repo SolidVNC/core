@@ -82,6 +82,12 @@ try {
     }
     $log = Connect-Probe '-g', '1000x700', '-q', '5000', '-s', '900x600'
     Show-Result 'new-size' ("$log" -match 'size: 900x600') $log
+    foreach ($early in 32, 64, 96, 608) {
+        $env:PROBE_EARLY = $early
+        $log = Connect-Probe '-g', '1000x700', '-q', '5000', '-s', '900x600'
+        Show-Result "new-size-$early" ("$log" -match 'size: 900x600') $log
+    }
+    $env:PROBE_EARLY = $null
 
     # Windows does not always make the command window active after a new
     # connection, thus click on its title.
@@ -100,6 +106,10 @@ try {
 
     # Play two seconds of sound, with a constant value for each channel.
     Start-Service Audiosrv
+    $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services'
+    Get-Service Audiosrv, AudioEndpointBuilder | Out-Host
+    Get-ItemProperty "$server\WinStations\RDP-Tcp" | Format-List fDisable* | Out-Host
+    Get-ItemProperty $policy -ErrorAction Ignore | Format-List | Out-Host
     $tone = [IO.MemoryStream]::new()
     $out = [IO.BinaryWriter]::new($tone)
     $bytes = 2 * 44100 * 4
@@ -113,7 +123,8 @@ try {
     [IO.File]::WriteAllBytes($wave, $tone.ToArray())
     $sound = Join-Path $work 'sound.raw'
     $log = Connect-Probe '-g', '1000x700', '-q', '6000', '-l', '200,68', '-a', $sound, '-k',
-        "powershell -c `"(New-Object Media.SoundPlayer '$wave').PlaySync()`"`n"
+        "powershell -c `"(New-Object Media.SoundPlayer '$wave').PlaySync()`" >$typed 2>&1`n"
+    Get-Content $typed -ErrorAction Ignore | Out-Host
     $data = if (Test-Path $sound) { [IO.File]::ReadAllBytes($sound) } else { [byte[]]::new(0) }
     # Windows mixes the sound, thus the values can change a little.
     $correct = 0
@@ -121,6 +132,16 @@ try {
         if ([Math]::Abs([BitConverter]::ToInt16($data, $i) - 1000) -lt 20 -and
             [Math]::Abs([BitConverter]::ToInt16($data, $i + 2) + 2000) -lt 20) { $correct++ }
     }
+    $log | Where-Object { $_ -match 'TRACE' } | Out-Host
+    New-Item $policy -Force | Out-Null
+    Set-ItemProperty $policy fDisableCam 0 -Type DWord
+    Set-ItemProperty "$server\WinStations\RDP-Tcp" fDisableCam 0 -Type DWord
+    Write-Host 'With the policy:'
+    $second = Join-Path $work 'sound2.raw'
+    Connect-Probe '-g', '1000x700', '-q', '6000', '-l', '200,68', '-a', $second, '-k',
+        "powershell -c `"(New-Object Media.SoundPlayer '$wave').PlaySync()`" >$typed 2>&1`n" | Out-Host
+    Get-Content $typed -ErrorAction Ignore | Out-Host
+    Write-Host "Size: $((Get-Item $second -ErrorAction Ignore).Length)"
     Show-Result "sound ($correct of $($data.Length / 4) samples)" ($correct -gt 44100) $log
 
     $env:PROBE_PASSWORD = 'wrong'

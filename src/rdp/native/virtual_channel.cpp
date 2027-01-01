@@ -4,8 +4,24 @@
 #include "mcs.h"
 #include "transport.h"
 
+#include <cstdio>
+#include <string>
+
 namespace solidvnc::rdp {
 namespace {
+
+// TEMPORARY: shows the data of the channels in the log of CI.
+void trace(const char* way, std::string_view name, ByteView data) {
+    if (name == "cliprdr") return;
+    std::string text;
+    for (const std::uint8_t byte : data.first(std::min<std::size_t>(data.size(), 60))) {
+        char hex[8];
+        std::snprintf(hex, sizeof hex, " %02x", byte);
+        text += hex;
+    }
+    std::fprintf(stderr, "TRACE %s %.*s %d:%s\n", way, static_cast<int>(name.size()), name.data(),
+                 static_cast<int>(data.size()), text.c_str());
+}
 
 // The flags of a part (MS-RDPBCGR 2.2.6.1.1).
 constexpr std::uint32_t kFirst = 1;
@@ -20,10 +36,12 @@ constexpr std::size_t kPartSize = 1600;
 
 void VirtualChannel::open(std::uint16_t user, std::uint16_t id) noexcept {
     user_ = user;
+    std::fprintf(stderr, "TRACE channel %.*s is %d\n", static_cast<int>(name_.size()), name_.data(), id);
     id_ = id;
 }
 
 void VirtualChannel::receive(PduReader in) {
+    trace("in", name_, in.rest());
     const std::size_t total = in.u32();
     const std::uint32_t flags = in.u32();
     if (flags & kCompressed) throw ProtocolError("The RDP server used a refused compression.");
@@ -45,6 +63,7 @@ void VirtualChannel::receive(PduReader in) {
 
 void VirtualChannel::send(ByteView message) {
     const std::scoped_lock lock(sendMutex_);
+    trace("out", name_, message);
     std::uint32_t flags = kFirst | kShowProtocol;
     for (ByteView rest = message; !rest.empty(); flags &= ~kFirst) {
         const ByteView part = rest.first(std::min(rest.size(), kPartSize));
