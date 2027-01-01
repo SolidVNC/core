@@ -17,9 +17,11 @@ export PROBE_USER=solidvnc-test PROBE_PASSWORD=test1234
 home=$work/home
 
 # Stop the session and remove the user, then do the usual work at the end.
+# A stopped session can leave its directory for drives, which is a mount.
 clean() {
   for _ in $(seq 50); do
     pkill -KILL -u "$PROBE_USER" || true
+    umount -l "$home/thinclient_drives" 2>/dev/null || true
     userdel "$PROBE_USER" 2>/dev/null && return
     sleep 0.1
   done
