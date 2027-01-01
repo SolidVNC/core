@@ -168,4 +168,4 @@ The client shows the path, the time of the first answer and the speed.
   sockets open.
 - Another transfer with the method of TCP can get much more of the speed than
   this connection, if the router has a large buffer.
-- Windows 95 to 2000 have no IPv6.
+- Windows 95 to 2000 and DOS have no IPv6. DOS uses only one network.

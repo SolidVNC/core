@@ -168,13 +168,15 @@ std::vector<Address> DatagramSockets::localAddresses() const {
         const auto address = internetAddress(isV6);
         if (address && !isLoopback(*address)) add(*address);
     }
-    // A computer can have more networks, for example a VPN.
+#ifndef __MSDOS__
+    // A computer can have more networks, for example a VPN. DOS has only one, and no computer name.
     char name[256] = "";
     if (gethostname(name, sizeof name - 1) == 0 && name[0] != '\0') {
         for (const Address& address : findAddresses({name, 9})) {
             if (!isLoopback(address)) add(address);
         }
     }
+#endif
     if (result.empty()) {
         Address address;
         address.ip = {127, 0, 0, 1};
