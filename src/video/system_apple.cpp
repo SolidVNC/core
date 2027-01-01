@@ -2,6 +2,7 @@
 //
 // The H.264 functions of macOS and iOS, with VideoToolbox.
 #include <VideoToolbox/VideoToolbox.h>
+#include <dlfcn.h>
 
 #include <algorithm>
 #include <utility>
@@ -14,6 +15,58 @@ namespace {
 
 constexpr std::uint8_t kStartCode[] = {0, 0, 0, 1};
 constexpr int kLengthBytes = 4;  ///< VideoToolbox puts the length before each unit.
+
+/**
+ * The functions and the values that the system has from macOS 10.9. The headers
+ * of clang-retro are older, thus the program looks for the names.
+ */
+struct Library {
+    /** Get the library. */
+    static const Library& get() {
+        static const Library library;
+        return library;
+    }
+
+    OSStatus (*getSet)(CMFormatDescriptionRef, std::size_t, const std::uint8_t**, std::size_t*, std::size_t*,
+                       int*) = nullptr;
+    OSStatus (*makeFormat)(CFAllocatorRef, std::size_t, const std::uint8_t* const*, const std::size_t*, int,
+                           CMFormatDescriptionRef*) = nullptr;
+    CFStringRef realTime = nullptr;
+    CFStringRef baseline = nullptr;
+    bool complete = false;
+
+private:
+    Library() {
+        complete = load(getSet, "CMVideoFormatDescriptionGetH264ParameterSetAtIndex") &&
+                   load(makeFormat, "CMVideoFormatDescriptionCreateFromH264ParameterSets") &&
+                   load(realTime, "kVTCompressionPropertyKey_RealTime") &&
+                   load(baseline, "kVTProfileLevel_H264_Baseline_AutoLevel");
+    }
+
+    /**
+     * Find a function.
+     * @param function  Receives the address.
+     * @param name      The name.
+     * @return False if the system does not have it.
+     */
+    template <class Result, class... Parameters>
+    static bool load(Result (*&function)(Parameters...), const char* name) {
+        function = reinterpret_cast<Result (*)(Parameters...)>(dlsym(RTLD_DEFAULT, name));
+        return function != nullptr;
+    }
+
+    /**
+     * Find a constant text.
+     * @param value  Receives the text.
+     * @param name   The name.
+     * @return False if the system does not have it.
+     */
+    static bool load(CFStringRef& value, const char* name) {
+        const void* const address = dlsym(RTLD_DEFAULT, name);
+        if (address != nullptr) value = *static_cast<const CFStringRef*>(address);
+        return address != nullptr;
+    }
+};
 
 /**
  * Keeps one object of Core Foundation.
@@ -75,26 +128,38 @@ public:
     /**
      * Lock a picture.
      * @param picture  The picture.
-     * @param flags    kCVPixelBufferLock_ReadOnly, or 0 to write.
+     * @param flags    kReadOnly, or 0 to write.
      */
-    Locked(CVPixelBufferRef picture, CVPixelBufferLockFlags flags) : picture_(picture), flags_(flags) {
-        if (CVPixelBufferLockBaseAddress(picture, flags) != kCVReturnSuccess) return;
+    Locked(CVPixelBufferRef picture, unsigned flags) : picture_(picture), flags_(flags) {
+        if (call(&CVPixelBufferLockBaseAddress) != kCVReturnSuccess) return;
         data = static_cast<std::uint8_t*>(CVPixelBufferGetBaseAddress(picture));
         stride = static_cast<std::ptrdiff_t>(CVPixelBufferGetBytesPerRow(picture));
         locked_ = true;
     }
     ~Locked() {
-        if (locked_) CVPixelBufferUnlockBaseAddress(picture_, flags_);
+        if (locked_) call(&CVPixelBufferUnlockBaseAddress);
     }
     Locked(const Locked&) = delete;
     Locked& operator=(const Locked&) = delete;
+
+    static constexpr unsigned kReadOnly = 1;
 
     std::uint8_t* data = nullptr;
     std::ptrdiff_t stride = 0;  ///< The number of bytes from one row to the next.
 
 private:
+    /**
+     * Lock or unlock the picture.
+     * @tparam Flags    The type of the flags. It is different in old headers.
+     * @param function  The function of the system.
+     */
+    template <class Flags>
+    CVReturn call(CVReturn (*function)(CVPixelBufferRef, Flags)) const {
+        return function(picture_, static_cast<Flags>(flags_));
+    }
+
     CVPixelBufferRef picture_;
-    CVPixelBufferLockFlags flags_;
+    unsigned flags_;
     bool locked_ = false;
 };
 
@@ -111,9 +176,9 @@ public:
             session_ = nullptr;
             return;
         }
-        set(kVTCompressionPropertyKey_RealTime, kCFBooleanTrue);
+        set(Library::get().realTime, kCFBooleanTrue);
         set(kVTCompressionPropertyKey_AllowFrameReordering, kCFBooleanFalse);
-        set(kVTCompressionPropertyKey_ProfileLevel, kVTProfileLevel_H264_Baseline_AutoLevel);
+        set(kVTCompressionPropertyKey_ProfileLevel, Library::get().baseline);
         set(kVTCompressionPropertyKey_YCbCrMatrix, usualColors(size_).matrix == ColorMatrix::Bt709
                                                        ? kCVImageBufferYCbCrMatrix_ITU_R_709_2
                                                        : kCVImageBufferYCbCrMatrix_ITU_R_601_4);
@@ -211,9 +276,7 @@ private:
         for (std::size_t i = 0; i < count; ++i) {
             const std::uint8_t* unit = nullptr;
             std::size_t length = 0;
-            if (CMVideoFormatDescriptionGetH264ParameterSetAtIndex(format, i, &unit, &length, &count, nullptr) != noErr) {
-                return;
-            }
+            if (Library::get().getSet(format, i, &unit, &length, &count, nullptr) != noErr) return;
             appendUnit({unit, length});
         }
     }
@@ -258,8 +321,8 @@ public:
         const std::size_t length = data.size();
         if (CMBlockBufferCreateWithMemoryBlock(nullptr, data.data(), length, kCFAllocatorNull, nullptr, 0, length, 0,
                                                block.out()) != noErr ||
-            CMSampleBufferCreateReady(nullptr, block.get(), format_.get(), 1, 0, nullptr, 1, &length, sample.out()) !=
-                noErr) {
+            CMSampleBufferCreate(nullptr, block.get(), true, nullptr, nullptr, format_.get(), 1, 0, nullptr, 1, &length,
+                                 sample.out()) != noErr) {
             return false;
         }
         target_ = &target;
@@ -281,10 +344,7 @@ private:
         const std::uint8_t* const sets[] = {sequence.data(), picture.data()};
         const std::size_t sizes[] = {sequence.size(), picture.size()};
         Owned<CMFormatDescriptionRef> format;
-        if (CMVideoFormatDescriptionCreateFromH264ParameterSets(nullptr, 2, sets, sizes, kLengthBytes, format.out()) !=
-            noErr) {
-            return false;
-        }
+        if (Library::get().makeFormat(nullptr, 2, sets, sizes, kLengthBytes, format.out()) != noErr) return false;
         if (session_ != nullptr && CMFormatDescriptionEqual(format.get(), format_.get())) return true;
         close();
         *format_.out() = format.release();
@@ -326,7 +386,7 @@ private:
             CVPixelBufferGetHeight(picture) < static_cast<std::size_t>(target->size.height)) {
             return;
         }
-        const Locked source(picture, kCVPixelBufferLock_ReadOnly);
+        const Locked source(picture, Locked::kReadOnly);
         if (source.data == nullptr) return;
         for (int y = 0; y < target->size.height; ++y) {
             const auto* const from = reinterpret_cast<const Pixel*>(source.data + y * source.stride);
@@ -361,7 +421,7 @@ public:
 
 const VideoCodec* systemCodec() {
     static const AppleCodec codec;
-    return &codec;
+    return Library::get().complete ? &codec : nullptr;
 }
 
 }  // namespace solidvnc::video
