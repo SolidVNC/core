@@ -1,10 +1,15 @@
 # SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-SolidVNC-Commercial
 #
-# Add the cipher suite TLS_ECDH_anon_WITH_AES_256_CBC_SHA to the source of
-# Mbed TLS, for the client only. TigerVNC servers use a method without a
-# certificate as their default, and Mbed TLS does not have one.
-# FetchContent runs this script one time, in the source directory.
+# Two changes to the source of Mbed TLS. FetchContent runs this script one time,
+# in the source directory.
+#
+# 1. Add the cipher suite TLS_ECDH_anon_WITH_AES_256_CBC_SHA, for the client
+# only. TigerVNC servers use a method without a certificate as their default, and
+# Mbed TLS does not have one.
 # docs/encryption.md tells when SolidVNC offers this suite.
+#
+# 2. Accept a certificate without a name for its issuer. FreeRDP servers make
+# such certificates. SolidVNC examines only the fingerprint.
 
 # Replace one piece of text in a file. Stop if the file does not have it.
 #
@@ -40,3 +45,7 @@ foreach(function cert_req_allowed uses_srv_cert uses_server_signature)
   replace_text(library/ssl_ciphersuites_internal.h "${start}"
     "${start}    if (info->MBEDTLS_PRIVATE(id) == 0xC019) {\n        return 0;\n    }\n")
 endforeach()
+
+replace_text(library/x509_crt.c
+  "    if ((ret = mbedtls_x509_get_name(&p, p + len, &crt->issuer)) != 0) {"
+  "    if (len && (ret = mbedtls_x509_get_name(&p, p + len, &crt->issuer)) != 0) {")

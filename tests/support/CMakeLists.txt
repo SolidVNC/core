@@ -11,3 +11,9 @@ target_include_directories(solidvnc_ica_test_support PUBLIC ${CMAKE_CURRENT_SOUR
   ${PROJECT_SOURCE_DIR}/src/ica)
 target_link_libraries(solidvnc_ica_test_support PUBLIC solidvnc::ica)
 solidvnc_options(solidvnc_ica_test_support)
+
+add_library(solidvnc_rdp_test_support STATIC rdp_server.cpp)
+target_include_directories(solidvnc_rdp_test_support PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
+  ${PROJECT_SOURCE_DIR}/src/rdp ${PROJECT_SOURCE_DIR}/src/rdp/native)
+target_link_libraries(solidvnc_rdp_test_support PUBLIC solidvnc::rdp_native)
+solidvnc_options(solidvnc_rdp_test_support)

@@ -155,6 +155,28 @@ solidvnc_library(ica
   src/ica/wire_reader.cpp)
 target_link_libraries(solidvnc_ica PUBLIC solidvnc::base)
 
+# Our own RDP client. It will replace solidvnc_rdp, which uses FreeRDP.
+solidvnc_library(rdp_native
+  src/rdp/input.cpp
+  src/rdp/pointer.cpp
+  src/rdp/native/bitmap.cpp
+  src/rdp/native/credssp.cpp
+  src/rdp/native/der.cpp
+  src/rdp/native/desktop.cpp
+  src/rdp/native/license.cpp
+  src/rdp/native/mcs.cpp
+  src/rdp/native/native_session.cpp
+  src/rdp/native/ntlm.cpp
+  src/rdp/native/old_crypto.cpp
+  src/rdp/native/pdu.cpp
+  src/rdp/native/pointers.cpp
+  src/rdp/native/share.cpp
+  src/rdp/native/transport.cpp)
+target_include_directories(solidvnc_rdp_native PRIVATE ${PROJECT_SOURCE_DIR}/src/rdp
+  ${PROJECT_SOURCE_DIR}/src/tls)
+target_link_libraries(solidvnc_rdp_native PUBLIC solidvnc::base solidvnc::tls
+  PRIVATE solidvnc_mbedtls)
+
 if(SOLIDVNC_RDP)
   include(cmake/freerdp.cmake)
   solidvnc_library(rdp
@@ -162,10 +184,10 @@ if(SOLIDVNC_RDP)
     src/rdp/clipboard.cpp
     src/rdp/engine.cpp
     src/rdp/errors.cpp
-    src/rdp/input.cpp
-    src/rdp/pointer.cpp
     src/rdp/sound.cpp)
-  target_link_libraries(solidvnc_rdp PUBLIC solidvnc::base PRIVATE solidvnc::tls solidvnc_freerdp)
+  # The two clients share the keys, the mouse and the usual pointer.
+  target_link_libraries(solidvnc_rdp PUBLIC solidvnc::base
+    PRIVATE solidvnc::rdp_native solidvnc::tls solidvnc_freerdp)
 endif()
 
 if(SOLIDVNC_TOOLS)

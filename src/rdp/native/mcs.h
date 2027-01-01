@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-SolidVNC-Commercial
+//
+// The Multipoint Communication Service (T.125). It gives each message a channel.
+// RDP uses only a small and fixed part of it.
+#pragma once
+
+#include <cstdint>
+#include <string>
+
+#include "pdu.h"
+#include "solidvnc/rdp/options.h"
+
+namespace solidvnc::rdp {
+
+/** The values that the client tells the server at the start. */
+struct ClientDescription {
+    Size desktopSize;
+    int colorBits = 32;
+    std::uint32_t protocol = 0;  ///< The security method that the server selected.
+    std::string name;            ///< The name of this computer.
+};
+
+/**
+ * Make the first message of the session.
+ * @param client  The values of this client.
+ */
+Bytes makeConnectInitial(const ClientDescription& client);
+
+/**
+ * Read the answer to the first message.
+ * @param data  The message of the server.
+ * @return The number of the channel for the session.
+ */
+std::uint16_t readConnectResponse(ByteView data);
+
+/** Make the message that selects the domain. It has no answer. */
+Bytes makeErectDomain();
+
+/** Make the message that asks for a user number. */
+Bytes makeAttachUser();
+
+/**
+ * Read the answer to makeAttachUser().
+ * @param data  The message of the server.
+ * @return The user number.
+ */
+std::uint16_t readAttachUser(ByteView data);
+
+/**
+ * Make the message to join a channel.
+ * @param user     The user number.
+ * @param channel  The channel.
+ */
+Bytes makeJoin(std::uint16_t user, std::uint16_t channel);
+
+/**
+ * Examine the answer to makeJoin().
+ * @param data     The message of the server.
+ * @param channel  The channel.
+ */
+void checkJoin(ByteView data, std::uint16_t channel);
+
+/**
+ * Put data in a message for a channel.
+ * @param user     The user number.
+ * @param channel  The channel.
+ * @param data     The data, with less than 16 KB.
+ */
+Bytes makeChannelData(std::uint16_t user, std::uint16_t channel, ByteView data);
+
+/** Data from a channel. */
+struct ChannelData {
+    std::uint16_t channel = 0;  ///< The channel, or 0 if the server ends the session.
+    ByteView data;
+};
+
+/**
+ * Read a message of the session.
+ * @param data  The message of the server.
+ */
+ChannelData readChannelData(ByteView data);
+
+}  // namespace solidvnc::rdp

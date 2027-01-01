@@ -1,0 +1,158 @@
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-SolidVNC-Commercial
+#pragma once
+
+#include <array>
+#include <chrono>
+#include <cstdint>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "bitmap.h"
+#include "input.h"
+#include "pointers.h"
+#include "share.h"
+#include "solidvnc/base/session.h"
+#include "transport.h"
+
+namespace solidvnc::rdp {
+
+/**
+ * The session after the encryption started: the channels, the settings, the
+ * picture and the input.
+ */
+class Desktop {
+public:
+    /**
+     * Prepare the session.
+     * @param transport  The connection. It must exist longer than this object.
+     * @param listener   Receives the events.
+     * @param options    The settings.
+     * @param name       The name of the server, for the user.
+     */
+    Desktop(Transport& transport, SessionListener& listener, const ClientOptions& options,
+            std::string name);
+
+    /**
+     * Start the session, and wait until the server accepts input.
+     * @param credentials  The credentials of the user.
+     */
+    void open(const Credentials& credentials);
+
+    /** Wait for one packet and use it. */
+    void step();
+
+    /**
+     * Send a key. Any thread can call this function.
+     * @param keysym  The X11 key symbol.
+     * @param down    True if the key goes down.
+     */
+    void sendKey(std::uint32_t keysym, bool down);
+
+    /**
+     * Send the mouse data. Any thread can call this function.
+     * @param position  The position in the remote picture.
+     * @param buttons   The buttons that are down.
+     */
+    void sendPointer(Point position, std::uint8_t buttons);
+
+private:
+    using Clock = std::chrono::steady_clock;
+
+    /** Get the channel of the session. */
+    void joinChannels();
+
+    /**
+     * Exchange the messages about the license.
+     * @param user  The user name.
+     */
+    void getLicense(const std::string& user);
+
+    /**
+     * Send a message on the channel of the session.
+     * @param message  The message.
+     */
+    void send(ByteView message);
+
+    /** Wait for a packet and use it. */
+    void usePacket();
+
+    /**
+     * Use the messages of a long packet.
+     * @param in  The messages.
+     */
+    void useShares(PduReader in);
+
+    /**
+     * Use the settings of the server, and send ours.
+     * @param in  The message.
+     */
+    void activate(PduReader in);
+
+    /**
+     * Use a data message.
+     * @param in  The message.
+     */
+    void useData(PduReader in);
+
+    /**
+     * Use the parts of a short packet.
+     * @param in  The parts.
+     */
+    void useFastUpdates(PduReader in);
+
+    /**
+     * Use one complete update of a short packet.
+     * @param type  The type.
+     * @param in    The update.
+     */
+    void useFastUpdate(int type, PduReader in);
+
+    /**
+     * Use a picture message. The two types of packets have the same one.
+     * @param in  The message.
+     */
+    void useUpdate(PduReader in);
+
+    /**
+     * Draw bitmaps.
+     * @param in  The message.
+     */
+    void drawBitmaps(PduReader& in);
+
+    /**
+     * Use a pointer message of a long packet.
+     * @param in  The message.
+     */
+    void usePointer(PduReader in);
+
+    /** Give the changes of the picture to the listener. */
+    void update();
+
+    /** Throw the cause of the end, if the server told it. */
+    void explainEnd() const;
+
+    Transport& transport_;
+    SessionListener& listener_;
+    ClientOptions options_;
+    std::string name_;
+    std::uint16_t channel_ = 0;
+    ShareSettings share_;
+    bool active_ = false;  ///< The server accepts input.
+    std::uint32_t errorInfo_ = 0;
+
+    Framebuffer picture_;
+    std::vector<Rect> damage_;
+    Clock::time_point lastUpdate_;
+    BitmapDecoder decoder_;
+    Palette palette_{};
+    PointerCache pointers_;
+    Bytes fragments_;  ///< The first parts of an update that is not complete.
+
+    std::mutex inputMutex_;  ///< Protects the members below.
+    KeyTranslator keys_;
+    MouseTranslator mouse_;
+};
+
+}  // namespace solidvnc::rdp

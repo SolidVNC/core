@@ -7,6 +7,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "solidvnc/base/identity.h"
 #include "solidvnc/base/sign_in.h"
@@ -84,6 +85,13 @@ struct ClientSettings {
      * but the client cannot know which computer is at the other end.
      */
     bool anonymous = false;
+
+    /**
+     * True to also offer the CBC ciphers of TLS 1.2, as the last choice. A
+     * Windows computer before Windows 10 has no better ones. The client does
+     * not use this value together with anonymous.
+     */
+    bool oldCiphers = false;
 };
 
 /** The settings of the server side. */
@@ -133,6 +141,12 @@ public:
 
     /** Get the identity of the server. There is none for an anonymous connection. */
     std::optional<ServerIdentity> identity() const;
+
+    /**
+     * Get the public key of the server, as the SubjectPublicKeyInfo (DER) of
+     * its certificate. It is empty for an anonymous connection.
+     */
+    std::vector<std::uint8_t> publicKey() const;
 
 private:
     struct Engine;

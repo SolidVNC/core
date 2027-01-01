@@ -1,16 +1,18 @@
 #!/bin/bash
 # SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-SolidVNC-Commercial
 #
-# Test rdpprobe against xrdp, with a full session of a user.
+# Test rdpprobe or nativeprobe against xrdp, with a full session of a user.
 #
 #   sudo tests/interop/xrdp.sh RDPPROBE
+#   sudo tests/interop/xrdp.sh NATIVEPROBE native
 #
 # The script makes the user "solidvnc-test", and removes it at the end. Thus
 # start it only on a computer for tests. The service xrdp-sesman must not
 # operate, because xrdp always uses its port.
 # Needs xrdp, Xvnc (TigerVNC), xterm, xsetroot, xclip, openssl and ImageMagick.
 set -euo pipefail
-probe=$(realpath "${1:?usage: xrdp.sh RDPPROBE}")
+probe=$(realpath "${1:?usage: xrdp.sh PROBE [native]}")
+client=${2:-freerdp}
 [ "$(id -u)" = 0 ] || { echo "error: start this script with sudo" >&2; exit 2; }
 source "$(dirname "$0")/common.sh"
 export PROBE_USER=solidvnc-test PROBE_PASSWORD=test1234
@@ -103,6 +105,32 @@ connect() {
   cat "$log" >>"$work/all.log"
 }
 
+# Show the logs if a test failed, and stop.
+finish() {
+  if [ $failed != 0 ]; then
+    cat "$home/sound-error" 2>/dev/null || true
+    cat "$work/all.log" "$work/xrdp.log" "$work/sesman.log"
+  fi
+  exit $failed
+}
+
+# Our own client does not have the clipboard, the sound or a new size yet. Each
+# number of color bits has its own compression. Xvnc cannot use 8 or 15 bits.
+if [ "$client" = native ]; then
+  for bits in 16 24 32; do
+    connect "bits$bits" -d "$bits" -g 900x700 -o "$work/$bits.ppm"
+    color=$(convert "$work/$bits.ppm" -format '%[hex:p{800,600}]' info: || true)
+    expected=3060C0
+    [ "$bits" != 16 ] || expected=3161BD  # The nearest color that 16 bits have.
+    echo "bits $bits: color $color" >>"$work/all.log"
+    expect "picture-$bits" [ "$color" = "$expected" ]
+  done
+  connect keys -g 900x700 -q 2000 -m 100,100 -k 'echo "typed ~#{}" >typed
+'
+  expect keyboard grep -qxF 'typed ~#{}' "$home/typed"
+  finish
+fi
+
 connect resize -s 900x700 -o "$work/client.ppm"
 fingerprint=$(openssl x509 -in "$work/cert.pem" -noout -fingerprint -sha256 | cut -d= -f2)
 expect certificate grep -qF "fingerprint: $fingerprint" "$work/resize.log"
@@ -144,8 +172,4 @@ sound = open(sys.argv[1], "rb").read()
 correct = sound.count(bytes([0xE8, 3, 0x30, 0xF8]))
 sys.exit(0 if correct * 4 > max(len(sound) * 0.95, 8192) else f"{correct} of {len(sound) // 4}")
 EOF
-if [ $failed != 0 ]; then
-  cat "$home/sound-error" || true
-  cat "$work/all.log" "$work/xrdp.log" "$work/sesman.log"
-fi
-exit $failed
+finish

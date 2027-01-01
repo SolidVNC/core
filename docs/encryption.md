@@ -171,7 +171,7 @@ make a regular pattern that looks random, for example in an emulator.
 `cmake/mbedtls.cmake` gets the release and compiles only the necessary files.
 The configuration is in `src/tls/mbedtls`.
 
-`cmake/mbedtls-anonymous.cmake` adds the cipher suite
+`cmake/mbedtls-changes.cmake` adds the cipher suite
 `TLS_ECDH_anon_WITH_AES_256_CBC_SHA` for the client. Mbed TLS has no suite
 without a certificate, and TigerVNC servers use one as their default. The
 client offers this suite only for method 2, and never with a certificate
@@ -180,7 +180,7 @@ suite. The server side never accepts it.
 When you install a new version of Mbed TLS, do these steps:
 
 1. Change the version and the hash in `cmake/mbedtls.cmake`.
-2. If CMake stops in `mbedtls-anonymous.cmake`, compare the text in the
+2. If CMake stops in `mbedtls-changes.cmake`, compare the text in the
    script with the new source.
 3. Do the tests with [real servers](testing.md#tests-with-real-servers).
 

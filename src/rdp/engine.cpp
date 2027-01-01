@@ -121,6 +121,9 @@ void ClientSession::Engine::configure(const Endpoint& server) {
     check(freerdp_settings_set_string(settings, FreeRDP_ServerHostname, host.c_str()));
     setNumber(FreeRDP_ServerPort, server.port != 0 ? server.port : kDefaultPort);
 
+    check(freerdp_settings_set_string(settings, FreeRDP_ClientHostname,
+                                      options_.clientName.c_str()));
+
     // The old RDP encryption is not safe, and the server has no certificate for it.
     setBool(FreeRDP_NlaSecurity, true);
     setBool(FreeRDP_TlsSecurity, true);
@@ -140,7 +143,7 @@ void ClientSession::Engine::configure(const Endpoint& server) {
 
     setNumber(FreeRDP_DesktopWidth, static_cast<UINT32>(options_.desktopSize.width));
     setNumber(FreeRDP_DesktopHeight, static_cast<UINT32>(options_.desktopSize.height));
-    setNumber(FreeRDP_ColorDepth, 32);
+    setNumber(FreeRDP_ColorDepth, static_cast<UINT32>(options_.colorBits));
     setBool(FreeRDP_RemoteFxCodec, true);
     setBool(FreeRDP_NSCodec, true);
     setBool(FreeRDP_SupportGraphicsPipeline, true);

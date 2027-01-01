@@ -74,6 +74,11 @@ TEST_CASE("Two SolidVNC computers use TLS 1.3 with a 256-bit key") {
     CHECK(seen->catchphrase == credentials.identity().catchphrase);
     CHECK(std::count(seen->catchphrase.begin(), seen->catchphrase.end(), ' ') == 4);
     CHECK_FALSE(pair.serverStream->identity());
+    // The key is a DER sequence. The server does not know a key of the client.
+    const std::vector<std::uint8_t> key = pair.clientStream->publicKey();
+    REQUIRE(key.size() > 50);
+    CHECK(key[0] == 0x30);
+    CHECK(pair.serverStream->publicKey().empty());
 }
 
 TEST_CASE("The encrypted stream keeps the data in the two directions at the same time") {
