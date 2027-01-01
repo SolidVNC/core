@@ -24,7 +24,8 @@ the same `rdp::ClientOptions`.
 | License from a server | Yes | Yes |
 | Screen size that the server changes | Yes | Yes |
 | Screen size that the client changes | No | Yes |
-| Clipboard and sound | No | Yes |
+| Clipboard, for text | Yes | Yes |
+| Sound | No | Yes |
 | RemoteFX, NSCodec, ClearCodec and the graphics pipeline | No | Yes |
 | Printers, local disks, gateway | No | No |
 
@@ -32,8 +33,8 @@ A server without the new encodings sends bitmaps. `NativeSession` tells the
 server that it has only these. All versions of Windows send them, but they use
 more data than the new encodings.
 
-The client tells the server that it has no drawing commands, no compression of
-the data stream and no virtual channels. It refuses a server that uses them
+The client tells the server that it has no drawing commands and no compression
+of the data stream. It refuses a server that uses them
 anyway.
 
 ## Use it
@@ -66,10 +67,12 @@ The files are in `src/rdp/native`.
 | `share` | The messages of the client: the account, its functions, and the input | MS-RDPBCGR |
 | `desktop` | The sequence of a session, and the updates of the screen | MS-RDPBCGR |
 | `bitmap` | The compression of the bitmaps | MS-RDPBCGR, MS-RDPEGDI |
+| `virtual_channel` | The base class of the virtual channels. It divides and joins their messages. | MS-RDPBCGR 2.2.6 |
+| `clipboard_channel` | The clipboard, for text | MS-RDPECLIP |
 | `pointers` | The shapes of the mouse pointer | MS-RDPBCGR |
 
-`input` and `pointer` in `src/rdp` change the keys, the mouse events and the
-shapes. The two clients share them.
+`input`, `pointer` and `windows_text` in `src/rdp` change the keys, the mouse
+events, the shapes and the clipboard text. The two clients share them.
 
 ## Security
 
@@ -90,7 +93,8 @@ shapes. The two clients share them.
 
 A server can be hostile. `PduReader` examines each length, and an update that
 is not correct stops the session. `ClientOptions::maxPixels` limits the
-screen. `fuzz_rdp` examines these rules.
+screen. The client ignores a clipboard text that is longer than
+`ClientOptions::maxClipboard`. `fuzz_rdp` examines these rules.
 
 ## Licenses
 

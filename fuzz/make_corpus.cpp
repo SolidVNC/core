@@ -324,6 +324,14 @@ void saveRdpServers(const std::filesystem::path& directory) {
     pointers.send(rdp::PduWriter().le16(6).le16(0x16).le16(kRdpChannel)).activate({30, 30});
     put("pointers", 0, pointers.data());
 
+    // The functions, the start, a list with "Text", and the text "a".
+    RdpServer clipboard(kSize, 16);
+    clipboard.sendClipboard(7, 0, rdp::Bytes{1, 0, 0, 0, 1, 0, 12, 0, 2, 0, 0, 0, 2, 0, 0, 0});
+    clipboard.sendClipboard(1, 0, {}).sendClipboard(2, 0, rdp::Bytes{13, 0, 0, 0, 'T', 0, 0, 0});
+    clipboard.sendClipboard(5, 1, rdp::Bytes{'a', 0, 0, 0}).sendClipboard(4, 0, rdp::Bytes{13, 0, 0, 0});
+    clipboard.sendVirtual(kRdpClipboard, rdp::Bytes(40, 0), 10);
+    put("clipboard", 0, clipboard.data());
+
     rdp::PduWriter challenge;
     challenge.text("NTLMSSP").u8(0);
     challenge.le32(2).le32(0).le32(0).le32(0xE28A8233).zeros(16).le16(4).le16(4).le32(48).zeros(4);

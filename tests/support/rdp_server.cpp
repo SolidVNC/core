@@ -320,7 +320,7 @@ Bytes encodeBitmap(const Framebuffer& picture, const Rect& area, int colorBits, 
 RdpServer::RdpServer(Size size, int colorBits) : colorBits_(colorBits) {
     PduWriter blocks;
     blocks.le16(0x0C01).le16(12).le32(0x00080004).le32(1);
-    blocks.le16(0x0C03).le16(8).le16(kRdpChannel).le16(0);
+    blocks.le16(0x0C03).le16(12).le16(kRdpChannel).le16(1).le16(kRdpClipboard).le16(0);
     blocks.le16(0x0C02).le16(12).le32(0).le32(0);
     PduWriter conference;
     conference.add({0, 5, 0, 0x14, 0x7C, 0, 1}).u8(0x2A);
@@ -333,7 +333,7 @@ RdpServer::RdpServer(Size size, int colorBits) : colorBits_(colorBits) {
                       rdp::derItem(DerTag::Sequence, {rdp::derInteger(34)}),
                       rdp::derItem(DerTag::OctetString, {conference.data()})}));
     add(Bytes{0x2E, 0, 0, kUser - 1001});
-    for (const std::uint16_t channel : {kUser, kRdpChannel}) {
+    for (const std::uint16_t channel : {kUser, kRdpChannel, kRdpClipboard}) {
         PduWriter join;
         join.add({0x3E, 0, 0, kUser - 1001}).u16(channel).u16(channel);
         add(join.data());
@@ -376,12 +376,34 @@ void RdpServer::add(ByteView message) {
     data_.insert(data_.end(), packet.data().begin(), packet.data().end());
 }
 
-RdpServer& RdpServer::send(const PduWriter& message) {
+void RdpServer::addData(std::uint16_t channel, ByteView data) {
     PduWriter out;
-    out.add({0x68, 0, 1}).u16(kRdpChannel).u8(0x70);
-    out.u16(static_cast<std::uint16_t>(0x8000 | message.size())).bytes(message.data());
+    out.add({0x68, 0, 1}).u16(channel).u8(0x70);
+    out.u16(static_cast<std::uint16_t>(0x8000 | data.size())).bytes(data);
     add(out.data());
+}
+
+RdpServer& RdpServer::send(const PduWriter& message) {
+    addData(kRdpChannel, message.data());
     return *this;
+}
+
+RdpServer& RdpServer::sendVirtual(std::uint16_t channel, ByteView message, std::size_t part) {
+    const std::size_t total = message.size();
+    for (std::size_t start = 0; start < total; start += part) {
+        const ByteView data = message.subspan(start, std::min(part, total - start));
+        PduWriter out;
+        out.le32(static_cast<std::uint32_t>(total));
+        out.le32((start == 0 ? 1U : 0U) | (start + part >= total ? 2U : 0U)).add(data);
+        addData(channel, out.data());
+    }
+    return *this;
+}
+
+RdpServer& RdpServer::sendClipboard(std::uint16_t type, std::uint16_t flags, ByteView contents) {
+    PduWriter out;
+    out.le16(type).le16(flags).le32(static_cast<std::uint32_t>(contents.size())).add(contents);
+    return sendVirtual(kRdpClipboard, out.data());
 }
 
 RdpServer& RdpServer::sendData(rdp::ShareDataType type, const PduWriter& contents) {

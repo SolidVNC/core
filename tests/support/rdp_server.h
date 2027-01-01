@@ -18,6 +18,9 @@ inline constexpr int kRdpColorBits[] = {8, 15, 16, 24, 32};
 /** The channel of the session of RdpServer. */
 inline constexpr std::uint16_t kRdpChannel = 1003;
 
+/** The first virtual channel of RdpServer, for the clipboard. */
+inline constexpr std::uint16_t kRdpClipboard = 1004;
+
 /**
  * Get a palette with 3 bits for red and green, and 2 bits for blue.
  */
@@ -61,6 +64,22 @@ public:
     RdpServer& send(const rdp::PduWriter& message);
 
     /**
+     * Send a message on a virtual channel.
+     * @param channel  The channel.
+     * @param message  The message.
+     * @param part     The maximum size of a part.
+     */
+    RdpServer& sendVirtual(std::uint16_t channel, rdp::ByteView message, std::size_t part = 1600);
+
+    /**
+     * Send a message of the clipboard.
+     * @param type      The type.
+     * @param flags     The flags.
+     * @param contents  The contents.
+     */
+    RdpServer& sendClipboard(std::uint16_t type, std::uint16_t flags, rdp::ByteView contents);
+
+    /**
      * Send a data message.
      * @param type      The type.
      * @param contents  The contents.
@@ -87,6 +106,13 @@ public:
 
 private:
     /**
+     * Add data of a channel.
+     * @param channel  The channel.
+     * @param data     The data.
+     */
+    void addData(std::uint16_t channel, rdp::ByteView data);
+
+    /**
      * Add a message in the long format.
      * @param message  The MCS message.
      */
@@ -111,7 +137,7 @@ public:
           transport_(std::move(stream)),
           desktop_(transport_, listener, options, "server") {}
 
-    Feature features() const noexcept override { return Feature::None; }
+    Feature features() const noexcept override { return desktop_.features(); }
 
 protected:
     void open() override { desktop_.open({"DOMAIN\\user", "password"}); }
@@ -121,6 +147,7 @@ protected:
     void doSendPointer(Point position, std::uint8_t buttons) override {
         desktop_.sendPointer(position, buttons);
     }
+    void doSendClipboard(std::string_view text) override { desktop_.sendClipboard(text); }
 
 private:
     rdp::Transport transport_;

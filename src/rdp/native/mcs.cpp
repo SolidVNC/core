@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-SolidVNC-Commercial
 #include "mcs.h"
 
+#include <algorithm>
 #include <initializer_list>
 
 #include "der.h"
@@ -9,6 +10,7 @@ namespace solidvnc::rdp {
 namespace {
 
 constexpr std::uint16_t kFirstUser = 1001;  ///< The protocol sends user numbers minus this value.
+constexpr std::size_t kChannelName = 8;     ///< The size of the name of a virtual channel.
 constexpr std::uint8_t kJoinAnswerHasChannel = 2;
 
 /** The types of the messages. The low 2 bits tell which optional parts are there. */
@@ -27,6 +29,7 @@ enum class McsType : std::uint8_t {
 enum class Block : std::uint16_t {
     ClientCore = 0xC001,
     ClientSecurity = 0xC002,
+    ClientNetwork = 0xC003,
     ClientCluster = 0xC004,
     ServerSecurity = 0x0C02,
     ServerNetwork = 0x0C03,
@@ -125,11 +128,19 @@ PduWriter describeClient(const ClientDescription& client) {
     cluster.le32(0x0D).le32(0);  // The server can tell the client to use a different computer.
     PduWriter security;
     security.zeros(8);  // TLS does the encryption.
+    PduWriter network;
+    network.le32(static_cast<std::uint32_t>(client.channels.size()));
+    for (const std::string_view name : client.channels) {
+        // The channel is ready at the start, and each part shows its flags.
+        network.text(name).pad(kChannelName - name.size());
+        network.le32(0xC0200000);
+    }
 
     PduWriter blocks;
     addBlock(blocks, Block::ClientCore, core);
     addBlock(blocks, Block::ClientCluster, cluster);
     addBlock(blocks, Block::ClientSecurity, security);
+    addBlock(blocks, Block::ClientNetwork, network);
     return blocks;
 }
 
@@ -161,7 +172,7 @@ Bytes makeConnectInitial(const ClientDescription& client) {
                     derItem(DerTag::OctetString, {conference.data()})});
 }
 
-std::uint16_t readConnectResponse(ByteView data) {
+Channels readConnectResponse(ByteView data, std::size_t count) {
     PduReader in(data);
     PduReader items = readDer(in, DerTag::ConnectResponse);
     if (readDerNumber(items, DerTag::Enumerated) != 0) {
@@ -179,19 +190,24 @@ std::uint16_t readConnectResponse(ByteView data) {
     conference.skip(1 + 4);
     PduReader blocks = conference.part(readLength(conference));
 
-    std::uint16_t channel = 0;
+    Channels channels;
+    channels.others.resize(count);
     while (blocks.left() >= 4) {
         const auto type = static_cast<Block>(blocks.u16());
         const std::size_t size = blocks.u16();
         if (size < 4) throw ProtocolError("The description of the RDP server is not correct.");
         PduReader block = blocks.part(size - 4);
-        if (type == Block::ServerNetwork) channel = block.u16();
+        if (type == Block::ServerNetwork) {
+            channels.session = block.u16();
+            const std::size_t given = block.u16();
+            for (std::size_t i = 0; i < std::min(count, given); ++i) channels.others[i] = block.u16();
+        }
         if (type == Block::ServerSecurity && block.u32() != 0) {
             throw ProtocolError("The RDP server wants a second encryption.");
         }
     }
-    if (channel == 0) throw ProtocolError("The RDP server gave no channel.");
-    return channel;
+    if (channels.session == 0) throw ProtocolError("The RDP server gave no channel.");
+    return channels;
 }
 
 Bytes makeErectDomain() { return {firstByte(McsType::ErectDomain), 1, 0, 1, 0}; }

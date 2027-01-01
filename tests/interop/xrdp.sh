@@ -114,8 +114,8 @@ finish() {
   exit $failed
 }
 
-# Our own client does not have the clipboard, the sound or a new size yet. Each
-# number of color bits has its own compression. Xvnc cannot use 8 or 15 bits.
+# Our own client does not have the sound or a new size yet. Each number of
+# color bits has its own compression. Xvnc cannot use 8 or 15 bits.
 if [ "$client" = native ]; then
   for bits in 16 24 32; do
     connect "bits$bits" -d "$bits" -g 900x700 -o "$work/$bits.ppm"
@@ -125,28 +125,28 @@ if [ "$client" = native ]; then
     echo "bits $bits: color $color" >>"$work/all.log"
     expect "picture-$bits" [ "$color" = "$expected" ]
   done
-  connect keys -g 900x700 -q 2000 -m 100,100 -k 'echo "typed ~#{}" >typed
-'
-  expect keyboard grep -qxF 'typed ~#{}' "$home/typed"
-  finish
+  size='-g 900x700'
+else
+  size=
+  connect resize -s 900x700 -o "$work/client.ppm"
+  fingerprint=$(openssl x509 -in "$work/cert.pem" -noout -fingerprint -sha256 | cut -d= -f2)
+  expect certificate grep -qF "fingerprint: $fingerprint" "$work/resize.log"
+  expect new-size grep -qF 'size: 900x700' "$work/resize.log"
+  color=$(convert "$work/client.ppm" -format '%[hex:p{800,600}]' info: || true)
+  expect picture [ "$color" = 3060C0 ]
 fi
-
-connect resize -s 900x700 -o "$work/client.ppm"
-fingerprint=$(openssl x509 -in "$work/cert.pem" -noout -fingerprint -sha256 | cut -d= -f2)
-expect certificate grep -qF "fingerprint: $fingerprint" "$work/resize.log"
-expect new-size grep -qF 'size: 900x700' "$work/resize.log"
-color=$(convert "$work/client.ppm" -format '%[hex:p{800,600}]' info: || true)
-expect picture [ "$color" = 3060C0 ]
 
 # The commands go to the terminal in the session. They copy the clipboard to
 # a file, and then put a new text in it.
-connect text -q 3000 -m 100,100 -c 'from the client' -k \
+connect text $size -q 3000 -m 100,100 -c 'from the client' -k \
   'echo "typed ~#{}" >typed; sleep 1; xclip -o -selection clipboard >clip
 printf "from the server" | xclip -selection clipboard
 '
 expect keyboard grep -qxF 'typed ~#{}' "$home/typed"
 expect clipboard-to-server grep -qF 'from the client' "$home/clip"
 expect clipboard-from-server grep -qF 'clipboard: from the server' "$work/text.log"
+
+[ "$client" != native ] || finish
 
 # A program in the session plays one second of sound. It writes to the socket of
 # xrdp, as the sound module of xrdp for PulseAudio does.

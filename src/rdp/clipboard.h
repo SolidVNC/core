@@ -13,20 +13,6 @@
 namespace solidvnc::rdp {
 
 /**
- * Change UTF-8 text to the clipboard text of Windows: UTF-16, with CR LF at
- * the end of a line and a 0 at the end.
- * @param text  The UTF-8 text.
- */
-std::vector<std::uint8_t> toWindowsText(std::string_view text);
-
-/**
- * Change the clipboard text of Windows to UTF-8, with LF at the end of a line.
- * @param data  The bytes of the UTF-16 text. The text stops at a 0.
- * @param size  The number of bytes.
- */
-std::string fromWindowsText(const std::uint8_t* data, std::size_t size);
-
-/**
  * The clipboard channel of a session, for text only.
  *
  * The two computers first tell that they have text. The other computer then

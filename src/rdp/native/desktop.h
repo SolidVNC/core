@@ -11,6 +11,7 @@
 
 #include "bitmap.h"
 #include "../input.h"
+#include "clipboard_channel.h"
 #include "pointers.h"
 #include "share.h"
 #include "solidvnc/base/session.h"
@@ -57,10 +58,21 @@ public:
      */
     void sendPointer(Point position, std::uint8_t buttons);
 
+    /** Get the functions that operate now. Any thread can call this function. */
+    Feature features() const noexcept {
+        return clipboard_.ready() ? Feature::Clipboard : Feature::None;
+    }
+
+    /**
+     * Send text for the remote clipboard. Any thread can call this function.
+     * @param text  The UTF-8 text.
+     */
+    void sendClipboard(std::string_view text) { clipboard_.offer(text); }
+
 private:
     using Clock = std::chrono::steady_clock;
 
-    /** Get the channel of the session. */
+    /** Get the channel of the session and the virtual channels. */
     void joinChannels();
 
     /**
@@ -138,6 +150,8 @@ private:
     ClientOptions options_;
     std::string name_;
     std::uint16_t channel_ = 0;
+    ClipboardChannel clipboard_;
+    std::array<VirtualChannel*, 1> channels_{&clipboard_};
     ShareSettings share_;
     bool active_ = false;  ///< The server accepts input.
     std::uint32_t errorInfo_ = 0;

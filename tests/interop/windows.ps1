@@ -15,10 +15,11 @@ $ErrorActionPreference = 'Stop'
 $Probe = (Resolve-Path $Probe).Path
 $user = 'solidvnc-test'
 $typed = Join-Path $env:PUBLIC 'typed.txt'
+$copied = Join-Path $env:PUBLIC 'copied.txt'
 $script:failed = $false
 $start = Get-Date
 $work = (New-Item -ItemType Directory -Force $Directory).FullName
-Remove-Item $typed -ErrorAction Ignore
+Remove-Item $typed, $copied -ErrorAction Ignore
 
 <#
 Show one result.
@@ -85,6 +86,13 @@ try {
     # An incorrect command makes an empty file.
     $text = if (Test-Path $typed) { "$(Get-Content $typed -Raw)" } else { '' }
     Show-Result 'mouse-and-keyboard' ($text.Trim() -eq 'typed {}~#') ($log + $text)
+
+    # The commands copy the clipboard to a file, and then put a new text in it.
+    $log = Connect-Probe '-g', '1000x700', '-q', '6000', '-l', '200,68', '-c', 'from the client', '-k',
+        "powershell -c `"Get-Clipboard >$copied; 'from the server' | Set-Clipboard`"`n"
+    $text = if (Test-Path $copied) { "$(Get-Content $copied -Raw)" } else { '' }
+    Show-Result 'clipboard-to-server' ($text.Trim() -eq 'from the client') ($log + $text)
+    Show-Result 'clipboard-from-server' ($log -contains 'clipboard: from the server') $log
 
     $env:PROBE_PASSWORD = 'wrong'
     $log = Connect-Probe '-t', '20'
