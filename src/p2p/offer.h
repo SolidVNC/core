@@ -20,7 +20,7 @@ struct Candidate {
     bool operator==(const Candidate&) const = default;
 };
 
-/** What a computer tells the other one before a direct connection. The meeting service carries it as a text. */
+/** What a computer tells the other one before a direct connection. The gateway carries it as a text. */
 struct Offer {
     static constexpr std::size_t kMaxCandidates = 32;
 

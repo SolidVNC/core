@@ -6,10 +6,13 @@
 #
 #   client - router1 - internet (with coturn) - router2 - server
 #
-# Usage: p2p.sh P2PPROBE
+# Usage: p2p.sh P2PPROBE [GATEWAY]
+#   GATEWAY  The program solidvnc-gateway. With it, the script also tests the
+#            codes, and a TURN server with passwords from the gateway.
 # It needs root and the packages coturn, iproute2 and iptables.
 set -euo pipefail
 probe=$(realpath "$1")
+gateway=${2:+$(realpath "$2")}
 source "$(dirname "$0")/common.sh"
 spaces=(client router1 internet router2 server)
 
@@ -96,11 +99,45 @@ check() {
   fi
 }
 
+# Connect the two computers with a code of the gateway, and examine the path.
+#   $1, $2  the kinds of the routers
+#   $3      the correct path
+check_gateway() {
+  local result code
+  set_router 1 "$1"
+  set_router 2 "$2"
+  rm -f "$work/code"
+  mkfifo "$work/code"
+  on server "$probe" server -g 198.51.100.1 >"$work/code" 2>/dev/null &
+  read -r code <"$work/code"
+  result=$(on client "$probe" client -g 198.51.100.1 -c "$code" 2>&1 | tail -n 1) || true
+  wait $! || true
+  echo "$1 and $2 routers, with a gateway: $result"
+  if [[ $result != "path $3,"* ]]; then
+    echo "error: the path is not $3" >&2
+    failed=1
+  fi
+}
+
 check same same public
 check same changing relayed
 check changing changing relayed
 check same blocked relayed
 check blocked blocked relayed
 check same same relayed -r yes
+if [ -n "$gateway" ]; then
+  echo secret >"$work/secret"
+  on internet turnserver -n -L 198.51.100.1 -p 3479 -E 198.51.100.1 -r test --use-auth-secret \
+    --static-auth-secret secret --no-tls --no-dtls --no-cli --pidfile "$work/pid2" --db "$work/db2" \
+    --log-file "$work/turn2.log" --simple-log >/dev/null 2>&1 &
+  pids+=($!)
+  on internet "$gateway" -listen 198.51.100.1:5990 -data "$work" -turn :3479 -turn-secret-file "$work/secret" \
+    >"$work/turn-gateway.log" 2>&1 &
+  pids+=($!)
+  sleep 1
+  check_gateway same same public
+  check_gateway same changing relayed
+  check_gateway blocked blocked relayed
+fi
 [ $failed = 0 ] || tail -n 50 "$work"/turn*.log
 exit $failed

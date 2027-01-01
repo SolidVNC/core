@@ -20,6 +20,7 @@ encryption, the compression and all of the older drawing commands.
 `tests/support/router_simulator.h` has routers, a STUN server and a TURN server.
 The tests of the [direct connections](direct-connections.md) use them, and
 they do not wait for real time.
+`tests/support/gateway.h` is a small gateway on this computer.
 
 ## Tests on DOS
 
@@ -147,6 +148,9 @@ sudo apt-get install coturn iproute2 iptables
 sudo tests/interop/p2p.sh build/tools/p2pprobe
 ```
 
+To test the [gateway](gateway.md) also, add the path of the program
+`solidvnc-gateway` at the end. The CI of the gateway does this.
+
 ## Fuzz tests
 
 `fuzz_session` sends random server data to the VNC client, and `fuzz_ica` does
@@ -156,7 +160,8 @@ VNC server, and `fuzz_peer` sends random messages to the
 the same for their [sign-in](sign-in.md), and `fuzz_open_id` examines random ID
 tokens and keys.
 `fuzz_p2p` examines the packets and the offers of
-[direct connections](direct-connections.md).
+[direct connections](direct-connections.md), and the messages of the
+[gateway](gateway.md).
 `fuzz_record` opens random session recordings, and `fuzz_print` opens random
 print jobs. They need clang.
 
