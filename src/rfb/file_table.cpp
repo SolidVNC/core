@@ -199,6 +199,11 @@ std::vector<FileId> FileTable::close() {
     return closed;
 }
 
+void FileTable::clear() {
+    const std::scoped_lock lock(mutex_);
+    transfers_.clear();
+}
+
 // --- Messages of the other side ---
 
 void FileTable::read(std::uint8_t type, std::span<const std::uint8_t> data) {

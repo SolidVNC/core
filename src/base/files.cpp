@@ -6,13 +6,12 @@
 #include <memory>
 #include <stdexcept>
 
-#include "solidvnc/base/unicode.h"
+#ifdef _WIN32
+#include "native_text.h"
+#endif
 
 #ifdef _WIN32
-#include <windows.h>
-
 #include <direct.h>
-#include <tchar.h>
 #else
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -27,42 +26,6 @@ namespace {
 
 #ifdef _WIN32
 constexpr char kSeparator = '\\';
-using NativeString = std::basic_string<TCHAR>;
-
-/**
- * Change UTF-8 text to the text type of this build. Windows 95 has no
- * Unicode file functions, thus its build uses the code page of the system.
- * @param text  The UTF-8 text.
- */
-NativeString native(const std::string& text) {
-    std::wstring wide = utf8ToWide(text);
-#ifdef UNICODE
-    return wide;
-#else
-    std::string out(wide.size() * 2 + 1, '\0');
-    const int length = WideCharToMultiByte(CP_ACP, 0, wide.data(), static_cast<int>(wide.size()),
-                                           out.data(), static_cast<int>(out.size()), nullptr, nullptr);
-    out.resize(static_cast<std::size_t>(length));
-    return out;
-#endif
-}
-
-/**
- * Change text of the system to UTF-8.
- * @param text  The text.
- */
-std::string fromNative(const TCHAR* text) {
-#ifdef UNICODE
-    return wideToUtf8(text);
-#else
-    std::wstring wide(std::char_traits<char>::length(text), L'\0');
-    const int length = MultiByteToWideChar(CP_ACP, 0, text, static_cast<int>(wide.size()),
-                                           wide.data(), static_cast<int>(wide.size()));
-    wide.resize(static_cast<std::size_t>(length));
-    return wideToUtf8(wide);
-#endif
-}
-
 /** Open a file. The parameters are those of fopen(). */
 std::FILE* openFile(const std::string& path, const char* mode) {
     return _tfopen(native(path).c_str(), native(mode).c_str());
@@ -97,6 +60,34 @@ std::string systemSettings() {
     return directory.empty() ? environment("windir") : directory;
 }
 constexpr std::string_view kDirectoryName = "SolidVNC";
+
+/**
+ * Get a directory of the user from the registry.
+ * @param name  The name of the value.
+ * @return The path, or an empty text.
+ */
+std::string shellDirectory(const char* name) {
+    HKEY key = nullptr;
+    const TCHAR* const path = TEXT("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Shell Folders");
+    if (RegOpenKeyEx(HKEY_CURRENT_USER, path, 0, KEY_READ, &key) != ERROR_SUCCESS) return {};
+    TCHAR value[MAX_PATH + 1] = {};  // The last character is always 0.
+    DWORD size = MAX_PATH * sizeof(TCHAR);
+    DWORD type = 0;
+    const LONG result =
+        RegQueryValueEx(key, native(name).c_str(), nullptr, &type, reinterpret_cast<BYTE*>(value), &size);
+    RegCloseKey(key);
+    return result == ERROR_SUCCESS && type == REG_SZ ? fromNative(value) : std::string();
+}
+
+/** Get the directory of the user for downloads. */
+std::string userDownloads() {
+    // Windows Vista and later have the first one. The name is that of the public KNOWNFOLDERID.
+    for (const char* const name : {"{374DE290-123F-4565-9164-39C4925E467B}", "Personal"}) {
+        const std::string directory = shellDirectory(name);
+        if (!directory.empty()) return directory;
+    }
+    return joinPath(systemSettings(), "Downloads");
+}
 #else
 #ifdef __MSDOS__
 constexpr char kSeparator = '\\';
@@ -148,6 +139,31 @@ std::string systemSettings() {
     return directory.empty() ? environment("HOME") + "/.config" : directory;
 #endif
 }
+
+/** Get the directory of the user for downloads. */
+std::string userDownloads() {
+#if defined(__MSDOS__)
+    return joinPath(systemSettings(), "DOWNLOAD");
+#else
+    const std::string home = environment("HOME");
+#if !defined(__APPLE__)
+    // The desktop keeps the path in a line: XDG_DOWNLOAD_DIR="$HOME/Downloads"
+    const std::string config = readFile(joinPath(systemSettings(), "user-dirs.dirs")).value_or("");
+    constexpr std::string_view kStart = "\nXDG_DOWNLOAD_DIR=\"";
+    const std::size_t start = ("\n" + config).find(kStart);
+    if (start != std::string::npos) {
+        const std::size_t first = start + kStart.size() - 1;
+        const std::string path = config.substr(first, config.find('"', first) - first);
+        constexpr std::string_view kHome = "$HOME";
+        if (path.starts_with('/')) return path;
+        // A path that is equal to the home directory switches the directory off.
+        if (path.starts_with(kHome) && path.size() > kHome.size() + 1) return home + path.substr(kHome.size());
+    }
+#endif
+    return joinPath(home, "Downloads");
+#endif
+}
+
 #if defined(__APPLE__)
 constexpr std::string_view kDirectoryName = "SolidVNC";
 #elif defined(__MSDOS__)
@@ -227,6 +243,12 @@ std::string settingsDirectory() {
         makeDirectory(parent);
         directory = joinPath(parent, kDirectoryName);
     }
+    makeDirectory(directory);
+    return directory;
+}
+
+std::string downloadsDirectory() {
+    const std::string directory = userDownloads();
     makeDirectory(directory);
     return directory;
 }

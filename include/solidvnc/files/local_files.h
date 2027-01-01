@@ -47,7 +47,4 @@ private:
  */
 std::vector<FileToSend> filesToSend(const std::string& path);
 
-/** Get the directory of the user for received files, and make it if necessary. */
-std::string downloadsDirectory();
-
 }  // namespace solidvnc

@@ -39,6 +39,8 @@ struct FileTransfer {
     std::uint64_t position = 0;  ///< The number of bytes that are on the disk of the receiver.
     TransferStep step = TransferStep::Waiting;
     FileStop reason = FileStop::Other;  ///< The cause, for TransferStep::Stopped.
+
+    bool operator==(const FileTransfer&) const = default;
 };
 
 /** Receives the events of a FileExchange. */
