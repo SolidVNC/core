@@ -2,7 +2,8 @@
 add_library(solidvnc_test_support STATIC encoders.cpp fake_server.cpp pipe.cpp screens.cpp)
 target_include_directories(solidvnc_test_support PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
   ${PROJECT_SOURCE_DIR}/src/rfb)
-target_link_libraries(solidvnc_test_support PUBLIC solidvnc::rfb solidvnc::tls PRIVATE solidvnc_zlib)
+target_link_libraries(solidvnc_test_support PUBLIC solidvnc::rfb solidvnc::tls PRIVATE solidvnc_zlib
+  solidvnc_zstd)
 solidvnc_options(solidvnc_test_support)
 
 add_library(solidvnc_ica_test_support STATIC ica_server.cpp)

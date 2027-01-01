@@ -18,11 +18,13 @@
 #include "solidvnc/base/byte_writer.h"
 #include "solidvnc/base/session.h"
 #include "solidvnc/base/stream.h"
+#include "solidvnc/rfb/compression.h"
 #include "solidvnc/rfb/server_screen.h"
 #include "solidvnc/tls/tls_stream.h"
 
 namespace solidvnc::rfb {
 
+struct Compression;
 class Connection;
 class DamageMap;
 class Encoder;
@@ -49,6 +51,14 @@ struct ServerOptions {
 
     /** The maximum length of clipboard text from the client, in bytes. */
     std::uint32_t maxClipboard = 1024 * 1024;
+
+    /**
+     * The maximum memory for the zstd compression, in bytes, for each client.
+     * zstd uses 2 to 12 MB more for its tables, and a client that selects a high
+     * level causes the higher value. With less than 256 KB, the session does not
+     * use zstd.
+     */
+    std::uint64_t compressionMemory = kDefaultCompressionMemory;
 };
 
 /** The method that a client selected for the sign-in. */
@@ -298,7 +308,7 @@ private:
     std::exception_ptr failure_;  ///< The error that ended the thread that sends.
     std::shared_ptr<const PixelFormat> format_;
     std::int32_t encoding_ = 0;
-    int level_ = 0;
+    std::unique_ptr<Compression> compression_;
     bool knowsCursor_ = false;
     bool knowsName_ = false;
     bool knowsSize_ = false;

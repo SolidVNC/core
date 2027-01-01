@@ -18,6 +18,8 @@ run to the next. Do not use small differences.
 | Tight, gradient filter | 143 KB, 13 ms | 141 KB, 16 ms | 3.7 MB, 47 ms |
 | ZRLE | 54 KB, 2.9 ms | 54 KB, 2.7 ms | 4.0 MB, 51 ms |
 
+| zstd | 56 KB, 2.2 ms | 55 KB, 2.0 ms | 3.1 MB, 13 ms |
+
 An update for one typed word is less than 0.01 ms in all of the encodings.
 
 The encoders are the simple ones from `tests/support`. A real server can
@@ -35,7 +37,7 @@ screens:
 `bench_encoders` measures the server side with the same screens. The
 computer was a virtual machine of the same type, with GCC 13.
 
-| Encoding, zlib level | Open a window | Photo with noise |
+| Encoding, level | Open a window | Photo with noise |
 | --- | --- | --- |
 | Raw | 8294 KB, 2.8 ms | 8.3 MB, 2.1 ms |
 | Hextile | 328 KB, 6.5 ms | 8.3 MB, 25 ms |
@@ -46,10 +48,27 @@ computer was a virtual machine of the same type, with GCC 13.
 | ZRLE, 9 | 53 KB, 37 ms | 4.0 MB, 183 ms |
 | Tight, 2 | 73 KB, 7.8 ms | 4.0 MB, 144 ms |
 | Tight, 6 | 60 KB, 24 ms | 4.0 MB, 206 ms |
+| zstd, 1 | 57 KB, 4.6 ms | 2.8 MB, 12 ms |
+| zstd, 2 | 55 KB, 5.0 ms | 2.8 MB, 12 ms |
+| zstd, 6 | 52 KB, 6.7 ms | 2.8 MB, 12 ms |
+| zstd, 9 | 52 KB, 7 ms | 2.8 MB, 12 ms |
 
 A typed word uses approximately 0.01 ms. The comparison of the full screen
 in `ServerScreen::update()` uses 2.3 ms without a change, and 2.7 ms if all
 pixels change.
+
+zstd remembers more of the screens before than zlib, which remembers 32 KB.
+This table shows the average size of an update at level 2. "Scroll" is 5
+updates, and "three windows" goes three times through three windows. The
+averages include the first update, which is not in the memory.
+
+| Encoding, memory of each stream | Scroll | Three windows |
+| --- | --- | --- |
+| ZRLE, 32 KB | 61 KB | 56 KB |
+| zstd, 128 KB | 54 KB | 49 KB |
+| zstd, 256 KB | 37 KB | 49 KB |
+| zstd, 1 MB | 33 KB | 17 KB |
+| zstd, 4 MB | 33 KB | 17 KB |
 
 This table shows Tight at level 2 with different block sizes:
 
@@ -85,7 +104,25 @@ but it uses 3 times more time. A client can ask for a different level.
 **Tight uses blocks of 128 x 128 pixels.** They are the best for text, and
 the difference for a photo is small.
 
-**The client offers ZRLE first, then Tight.** ZRLE is 15% to 19% smaller
+**Two SolidVNC computers use zstd.** It is smaller and faster than ZRLE: a
+text screen uses 11% less data, scrolling uses 46% less, and a photo uses 29%
+less. The server needs 25% less time for text, and 8 times less for a photo.
+
+**zstd compresses tiles and not plain pixels.** In a first test, a text screen
+as plain pixels used 96 KB or more, and zstd needed 3 times longer.
+
+**Tiles with more than 127 colors have differences.** Without them, zstd makes
+a photo larger than zlib: 4.9 MB. The differences always use zstd level 1. In
+the first test, level 3 was slower and did not give smaller data.
+
+**The zstd window is 4 MB, or 1 MB in 32-bit programs.** 1 MB is sufficient for
+three windows on a screen of 1920 x 1080 pixels, because the tiles are small. A
+4K screen has 4 times more pixels. More memory did not help in the tests.
+
+**The highest zstd level is 7.** Level 10 makes the data 1% smaller, but each
+stream needs 15 MB more memory.
+
+**Then the client offers ZRLE, then Tight.** ZRLE is 15% to 19% smaller
 than Tight with TigerVNC, and the time is almost the same. Measure this
 again when the client can use JPEG in Tight.
 
@@ -100,6 +137,8 @@ use them, set `ClientOptions::encodings`.
 `callgrind` shows that most of the time for ZRLE and Tight is in zlib. The
 code of the decoders uses less. For the gradient filter, the calculation of
 the prediction uses the most time.
+
+In the zstd encoder, the tiles use more time than zstd for a text screen.
 
 In the ZRLE encoder, zlib uses more than 70% of the instructions. The search
 for the colors and the runs uses 14%. In the Hextile encoder, the search for

@@ -7,6 +7,7 @@
 
 #include "solidvnc/base/byte_reader.h"
 #include "solidvnc/base/framebuffer.h"
+#include "zstd_codec.h"
 
 namespace solidvnc::rfb {
 
@@ -38,7 +39,10 @@ public:
     std::int32_t encoding() const noexcept final { return Number; }
 };
 
-/** Make one decoder for each known encoding, with the best one first. */
-std::vector<std::unique_ptr<Decoder>> makeDecoders();
+/**
+ * Make one decoder for each known encoding, with the best one first.
+ * @param windowLog  The largest zstd window, as a power of 2. 0 is for no zstd.
+ */
+std::vector<std::unique_ptr<Decoder>> makeDecoders(int windowLog = kDefaultWindowLog);
 
 }  // namespace solidvnc::rfb

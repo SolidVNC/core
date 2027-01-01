@@ -21,10 +21,12 @@ constexpr std::size_t kMaxDamage = 4096;
 
 /**
  * Select the decoders for a session.
- * @param wanted  The encoding numbers, or an empty list for all.
+ * @param options  The settings. An empty list of encodings selects all of them.
  */
-std::vector<std::unique_ptr<Decoder>> selectDecoders(const std::vector<std::int32_t>& wanted) {
-    std::vector<std::unique_ptr<Decoder>> all = makeDecoders();
+std::vector<std::unique_ptr<Decoder>> selectDecoders(const ClientOptions& options) {
+    const std::vector<std::int32_t>& wanted = options.encodings;
+    std::vector<std::unique_ptr<Decoder>> all =
+        makeDecoders(windowLogFor(options.compressionMemory));
     if (wanted.empty()) return all;
     std::vector<std::unique_ptr<Decoder>> selected;
     for (const std::int32_t number : wanted) {
@@ -52,7 +54,7 @@ ClientSession::ClientSession(std::unique_ptr<Stream> stream, SessionListener& li
       reader_(connection_->reader()),
       options_(std::move(options)),
       security_(makeSecurityMethods()),
-      decoders_(selectDecoders(options_.encodings)) {}
+      decoders_(selectDecoders(options_)) {}
 
 ClientSession::~ClientSession() = default;
 
@@ -160,12 +162,19 @@ void ClientSession::initialize() {
     send(ByteWriter().u8(kSetPixelFormat).pad(3).u8(32).u8(24).u8(0).u8(1)
              .u16(255).u16(255).u16(255).u8(16).u8(8).u8(0).pad(3));
 
-    const std::int32_t functions[] = {encoding::kExtendedDesktopSize, encoding::kDesktopSize,
-                                      encoding::kLastRect, encoding::kCursor,
-                                      encoding::kDesktopName};
+    std::vector<std::int32_t> functions{encoding::kExtendedDesktopSize, encoding::kDesktopSize,
+                                        encoding::kLastRect, encoding::kCursor,
+                                        encoding::kDesktopName};
+    const bool zstd = std::any_of(decoders_.begin(), decoders_.end(), [](const auto& decoder) {
+        return decoder->encoding() == encoding::kZstd;
+    });
+    if (zstd) {
+        functions.push_back(encoding::kFirstZstdWindow +
+                            windowLogFor(options_.compressionMemory));
+    }
     ByteWriter encodings;
     encodings.u8(kSetEncodings).pad(1).u16(
-        static_cast<std::uint16_t>(decoders_.size() + std::size(functions)));
+        static_cast<std::uint16_t>(decoders_.size() + functions.size()));
     for (const auto& decoder : decoders_) encodings.s32(decoder->encoding());
     for (const std::int32_t function : functions) encodings.s32(function);
     send(encodings);

@@ -69,7 +69,7 @@ struct ServerSession::Update {
     std::shared_ptr<const CursorImage> cursor;
     std::optional<std::string> name;
     std::int32_t encoding = 0;
-    int level = 0;
+    Compression compression;
     std::vector<Rect> areas;
 };
 
@@ -82,7 +82,7 @@ ServerSession::ServerSession(std::unique_ptr<Stream> stream, ServerScreen& scree
       options_(options),
       connection_(std::make_unique<Connection>(std::move(stream))),
       format_(std::make_shared<const PixelFormat>()),
-      level_(Encoder::kDefaultLevel),
+      compression_(std::make_unique<Compression>()),
       damage_(std::make_unique<DamageMap>()) {
     if (!options.acceptUserName && !options.acceptVncPassword && !options.acceptNoPassword) {
         throw std::invalid_argument("The options permit no sign-in method.");
@@ -192,18 +192,19 @@ void ServerSession::readPixelFormat() {
 void ServerSession::readEncodings() {
     ByteReader& reader = connection_->reader();
     reader.skip(1);
-    std::optional<std::int32_t> encoding;
-    int level = Encoder::kDefaultLevel;
+    std::vector<std::int32_t> encodings;
+    Compression compression;
+    compression.windowLog = 0;
     bool cursor = false, name = false, size = false, screens = false;
     for (int count = reader.u16(); count > 0; --count) {
         const std::int32_t number = reader.s32();
         switch (number) {
+            case encoding::kZstd:
             case encoding::kZrle:
             case encoding::kTight:
             case encoding::kHextile:
             case encoding::kRaw:
-                // The client puts its best encoding first.
-                if (!encoding) encoding = number;
+                encodings.push_back(number);
                 break;
             case encoding::kCursor: cursor = true; break;
             case encoding::kDesktopName: name = true; break;
@@ -212,14 +213,23 @@ void ServerSession::readEncodings() {
             default:
                 if (number >= encoding::kFirstCompressLevel &&
                     number < encoding::kFirstCompressLevel + 10) {
-                    level = number - encoding::kFirstCompressLevel;
+                    compression.level = number - encoding::kFirstCompressLevel;
+                }
+                if (number >= encoding::kFirstZstdWindow && number <= encoding::kLastZstdWindow) {
+                    compression.windowLog = number - encoding::kFirstZstdWindow;
                 }
         }
     }
+    compression.windowLog =
+        std::min(compression.windowLog, windowLogFor(options_.compressionMemory));
+    // The client puts its best encoding first.
+    const auto best = std::find_if(encodings.begin(), encodings.end(), [&](std::int32_t number) {
+        return number != encoding::kZstd || compression.windowLog >= kMinWindowLog;
+    });
     {
         const std::scoped_lock lock(mutex_);
-        encoding_ = encoding.value_or(encoding::kRaw);
-        level_ = level;
+        encoding_ = best != encodings.end() ? *best : encoding::kRaw;
+        *compression_ = compression;
         cursorChanged_ = cursorChanged_ || (cursor && !knowsCursor_);
         // The first message with the screens tells the client that it can change the size.
         layoutChanged_ = layoutChanged_ || (screens && !knowsScreens_);
@@ -381,7 +391,7 @@ ServerSession::Update ServerSession::takeUpdate() {
     if (knowsCursor_ && std::exchange(cursorChanged_, false)) update.cursor = screen_.cursor();
     if (knowsName_ && std::exchange(nameChanged_, false)) update.name = screen_.name();
     update.encoding = encoding_;
-    update.level = level_;
+    update.compression = *compression_;
     update.areas = damage_->take();
     return update;
 }
@@ -494,7 +504,8 @@ void ServerSession::sendPixels(const Update& update, ByteWriter& out) {
         screen_.copy(block, pixels_);
         update.format->convert(pixels_);
         putHeader(out, block, update.encoding);
-        encoder->encode({pixels_, block.width, block.height}, *update.format, update.level, out);
+        encoder->encode({pixels_, block.width, block.height}, *update.format,
+                        update.compression, out);
         if (out.size() >= kSendSize) {
             connection_->send(out);
             out.clear();

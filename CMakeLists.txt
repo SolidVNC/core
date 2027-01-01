@@ -72,13 +72,15 @@ solidvnc_library(rfb
   src/rfb/deflate_writer.cpp
   src/rfb/des.cpp
   src/rfb/encoders.cpp
-  src/rfb/inflate_reader.cpp
+  src/rfb/expanding_reader.cpp
   src/rfb/pixel_format.cpp
   src/rfb/security.cpp
   src/rfb/server_screen.cpp
   src/rfb/server_session.cpp
-  src/rfb/server_sign_in.cpp)
-target_link_libraries(solidvnc_rfb PUBLIC solidvnc::base solidvnc::tls PRIVATE solidvnc_zlib)
+  src/rfb/server_sign_in.cpp
+  src/rfb/zstd_codec.cpp)
+target_link_libraries(solidvnc_rfb PUBLIC solidvnc::base solidvnc::tls PRIVATE solidvnc_zlib
+  solidvnc_zstd)
 
 solidvnc_library(ica
   src/ica/bitmap.cpp

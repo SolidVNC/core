@@ -46,13 +46,13 @@ parts that you can add to:
 - `SecurityMethod` signs in to the server. To add a method, derive a class
   and put it in `makeSecurityMethods()`.
 - `Decoder` reads the pixels of one encoding. To add an encoding, derive a
-  class and put it in `makeDecoders()`. The mixin `WithInflate` supplies a
-  zlib stream.
+  class and put it in `makeDecoders()`. `ExpandingReader`
+  supplies a compressed stream, and an `Expander` is its method: zlib or zstd.
 
 | Part | Supported now |
 | --- | --- |
 | Security | [VeNCrypt with TLS](encryption.md), none, VNC password |
-| Encodings | Raw, CopyRect, RRE, Hextile, Zlib, Tight, TRLE, ZRLE |
+| Encodings | Raw, CopyRect, RRE, Hextile, Zlib, Tight, TRLE, ZRLE, [zstd](zstd-encoding.md) |
 | Other functions | Mouse pointer shape, desktop size, screens, desktop name, LastRect |
 
 `Connection` has the network stream, the reader and the lock for the send
@@ -68,7 +68,7 @@ A server can be hostile. These rules apply to all data from the network:
 
 - The client examines each rectangle before a decoder draws it.
 - A decoder examines each position in its rectangle.
-- `InflateReader` decompresses only the data that the decoder reads. Thus a
+- `ExpandingReader` decompresses only the data that the decoder reads. Thus a
   small message cannot fill the memory.
 - `ClientOptions` has limits for the picture and for the clipboard text.
 
@@ -130,7 +130,7 @@ the screen, does the input, and decides who can connect.
 | Part | Supported now |
 | --- | --- |
 | Security | [VeNCrypt with TLS](encryption.md), none, VNC password |
-| Encodings | Raw, Hextile, ZRLE, Tight |
+| Encodings | Raw, Hextile, ZRLE, Tight, [zstd](zstd-encoding.md) |
 | Pixel formats | 8, 16 and 32 bits, and 8 bits with a color map |
 | Other functions | Mouse pointer shape, desktop size, screens, desktop name, compression level |
 

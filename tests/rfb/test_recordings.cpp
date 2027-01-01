@@ -44,6 +44,7 @@ TEST_CASE("Recordings of real servers give the correct pictures") {
         rfb::ClientOptions options;
         // The word "default" is not a number, thus the list stays empty.
         for (std::int32_t number = 0; fields >> number;) options.encodings.push_back(number);
+        options.compressionMemory = 0;  // The recordings are older than zstd.
         CAPTURE(name);
         std::ifstream file(directory + name, std::ios::binary);
         REQUIRE(file);

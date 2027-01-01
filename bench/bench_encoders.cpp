@@ -3,11 +3,12 @@
 // Measures the server side with synthetic loads: the search for changes, and
 // the time and the size of each encoding. Refer to docs/benchmarks.md.
 //
-//   bench_encoders [ROUNDS] [ENCODING] [BLOCK]
+//   bench_encoders [ROUNDS] [ENCODING] [BLOCK] [WINDOW]
 //
 //   ROUNDS    the number of measurements
 //   ENCODING  a part of an encoding name, to measure only that encoding
 //   BLOCK     the largest side of a rectangle, to compare block sizes
+//   WINDOW    the zstd window, as a power of 2
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -33,19 +34,20 @@ struct Result {
 
 /**
  * Encode a load as a server session does.
- * @param load      The load.
- * @param encoding  The encoding number.
- * @param level     The zlib level.
- * @param side      The largest side of a rectangle.
- * @param rounds    The number of measurements.
+ * @param load         The load.
+ * @param encoding     The encoding number.
+ * @param compression  The compression level and the zstd window.
+ * @param side         The largest side of a rectangle.
+ * @param rounds       The number of measurements.
  */
-Result measure(const Load& load, std::int32_t encoding, int level, int side, int rounds) {
+Result measure(const Load& load, std::int32_t encoding, rfb::Compression compression, int side,
+               int rounds) {
     const rfb::PixelFormat format;
     std::vector<std::uint32_t> pixels;
     ByteWriter out;
     const double time = fastest(rounds, [&] {
         out.clear();
-        // A new encoder has new zlib streams.
+        // A new encoder has new compressed streams.
         const auto encoder = rfb::makeEncoder(encoding);
         const Size largest = encoder->maxBlock();
         const Size part{std::min(side, largest.width), std::min(side, largest.height)};
@@ -56,7 +58,8 @@ Result measure(const Load& load, std::int32_t encoding, int level, int side, int
                     const Pixel* row = update.picture.row(y) + block.x;
                     pixels.insert(pixels.end(), row, row + block.width);
                 }
-                encoder->encode({pixels, block.width, block.height}, format, level, out);
+                encoder->encode({pixels, block.width, block.height}, format, compression,
+                                out);
             });
         }
     });
@@ -97,20 +100,22 @@ int main(int count, char** values) {
     const Item items[] = {{"raw", enc::kRaw, {0}},
                           {"hextile", enc::kHextile, {0}},
                           {"zrle", enc::kZrle, levels},
-                          {"tight", enc::kTight, levels}};
+                          {"tight", enc::kTight, levels},
+                          {"zstd", enc::kZstd, levels}};
     const int rounds = count > 1 ? std::max(1, std::atoi(values[1])) : 7;
     const std::string wanted = count > 2 ? values[2] : "";
     const int side = count > 3 ? std::max(1, std::atoi(values[3])) : 0xFFFF;
+    const int window = count > 4 ? std::atoi(values[4]) : rfb::kDefaultWindowLog;
 
     if (wanted.empty()) measureScreen(rounds);
-    std::printf("%-12s %-9s %5s %12s %12s\n", "load", "encoding", "level", "KB/update",
+    std::printf("%-14s %-9s %5s %12s %12s\n", "load", "encoding", "level", "KB/update",
                 "ms/update");
     for (const Load& load : makeLoads()) {
         for (const Item& item : items) {
             if (std::string(item.name).find(wanted) == std::string::npos) continue;
             for (const int level : item.levels) {
-                const Result result = measure(load, item.number, level, side, rounds);
-                std::printf("%-12s %-9s %5d %12.1f %12.3f\n", load.name, item.name, level,
+                const Result result = measure(load, item.number, {level, window}, side, rounds);
+                std::printf("%-14s %-9s %5d %12.1f %12.3f\n", load.name, item.name, level,
                             result.bytes / 1000, result.milliseconds);
             }
         }
