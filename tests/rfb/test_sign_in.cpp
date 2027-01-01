@@ -214,11 +214,11 @@ TEST_CASE("The time limit of a sign-in step is for the person at the client") {
         return attempt.ask({"", {{"Code", true}}}) ? rfb::Decision::accept() : rfb::Decision::refuse("");
     };
     viewer.answer = [](const SignInQuestions&) {
-        std::this_thread::sleep_for(1500ms);
+        std::this_thread::sleep_for(kHandshakeTime + 500ms);
         return Answers{{"1"}};
     };
     rfb::ServerOptions options;
-    options.handshakeTimeout = 1000ms;
+    options.handshakeTimeout = kHandshakeTime;
     SUBCASE("The person is sufficiently quick") {
         connect(server, viewer, options);
         CHECK(server.connected);
