@@ -43,7 +43,7 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          rfb=false rdp=false ica=false record=false files=false tls=false all=false freerdp=false
+          rfb=false rdp=false ica=false record=false files=false sso=false tls=false all=false freerdp=false
           if [ -z "$BASE" ]; then
             all=true freerdp=true
           else
@@ -56,27 +56,29 @@ jobs:
             fi
             # The encryption uses functions of the operating system.
             if changed '^(src|include/solidvnc|tests)/tls/'; then tls=true; fi
-            if changed '^((src|include/solidvnc|tests)/rfb/|tests/data/|tests/interop/[^i]|tools/(vnc|probe|CMakeLists)|(fuzz|bench)/)'; then
+            if changed '^((src|include/solidvnc|tests)/rfb/|tests/data/|tests/interop/[^ik]|tools/(vnc|probe|CMakeLists)|(fuzz|bench)/)'; then
               rfb=true
             fi
-            if changed '^((src|include/solidvnc|tests)/rdp/|third_party/freerdp/|tests/interop/[^i]|tools/(rdp|probe|CMakeLists))'; then
+            if changed '^((src|include/solidvnc|tests)/rdp/|third_party/freerdp/|tests/interop/[^ik]|tools/(rdp|probe|CMakeLists))'; then
               rdp=true
             fi
             if changed '^(third_party/freerdp/|cmake/freerdp|\.github/)'; then freerdp=true; fi
             if changed '^((src|include/solidvnc|tests)/ica/|tests/interop/ica|tools/(ica|probe|CMakeLists)|fuzz/(CMake|make|viewer|fuzz_ica)|bench/(CMake|loads|bench_ica))'; then
               ica=true
             fi
+            if changed '^((src|include/solidvnc|tests)/sso/|tests/interop/kerberos)'; then sso=true; fi
             if changed '^((src|include/solidvnc|tests)/files/|bench/(CMake|loads|bench_files))'; then files=true; fi
             if changed '^((src|include/solidvnc|tests)/record/|fuzz/(CMake|make|fuzz_record)|bench/(CMake|loads|bench_record))'; then
               record=true
             fi
           fi
           tests=
-          if $all; then tests='base|' ica=true files=true; fi
+          if $all; then tests='base|' ica=true files=true sso=true; fi
           if $all || $tls; then tests+='tls|' rfb=true rdp=true all=true; fi
           if $rfb; then tests+='rfb|' record=true; fi
           if $record; then tests+='record|'; fi
           if $files || $rfb; then tests+='files|'; fi
+          if $sso; then tests+='sso|'; fi
           if $rdp; then tests+='rdp|'; fi
           if $ica; then tests+='ica|'; fi
           fuzz=
@@ -141,6 +143,11 @@ jobs:
           cmake --build build --target $targets
       - name: Test
         run: ctest --test-dir build --output-on-failure -R "^($TESTS)\$"
+      - name: Test with a Kerberos server
+        if: contains(needs.changes.outputs.tests, 'sso')
+        run: |
+          sudo apt-get install -y -qq --no-install-recommends krb5-kdc krb5-admin-server krb5-user
+          tests/interop/kerberos.sh build/tests/test_sso
       - name: Test icaprobe with a synthetic server
         if: contains(needs.changes.outputs.tests, 'ica')
         run: |
@@ -285,7 +292,7 @@ jobs:
         if: matrix.target == 'win95'
         run: |
           tool=$(find ~/.local/opt/clang-retro -name check-imports.py | head -n 1)
-          python3 "$tool" build/tests/test_base.exe build/tests/test_tls.exe build/tests/test_rfb.exe build/tests/test_record.exe build/tests/test_ica.exe build/tests/test_files.exe build/tools/vncprobe.exe build/tools/vncdemo.exe build/tools/icaprobe.exe
+          python3 "$tool" build/tests/test_base.exe build/tests/test_tls.exe build/tests/test_rfb.exe build/tests/test_record.exe build/tests/test_ica.exe build/tests/test_files.exe build/tests/test_sso.exe build/tools/vncprobe.exe build/tools/vncdemo.exe build/tools/icaprobe.exe
       - name: Examine the imports for Windows XP
         if: matrix.target == 'winxp'
         run: |

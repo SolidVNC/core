@@ -8,8 +8,8 @@ can do more:
 - **Questions.** The server asks for more data after the password or the
   token, for example for a code from a telephone.
 
-The core sends the tokens and the questions. It does not make a token, and it
-does not examine one.
+`solidvnc::rfb` sends the tokens and the questions. `solidvnc::sso` makes and
+examines the tokens of Kerberos. The program does this for OpenID Connect.
 
 ## Rules
 
@@ -34,7 +34,7 @@ tells which one the client selected:
 | Method | Examine |
 | --- | --- |
 | `UserName` | `userName()` and `password()` |
-| `Kerberos` | `token()`. If the system makes an answer, send it with `continueToken()` and examine the next token. |
+| `Kerberos` | `token()` with `sso::checkKerberos()`. Then examine if this user can connect. |
 | `OpenIdConnect` | `token()`, which is the ID token |
 
 `ask()` sends questions and waits for the answers. The server can call it more
@@ -56,13 +56,14 @@ password, `token` stays empty.
 server, because a hostile server can ask for data that it must not have. If
 the viewer does not have this function, the session stops at the first question.
 
-### Kerberos
+### Kerberos in the viewer
 
-- Make the service name from the address that the user typed, and not from data
-  of the server.
-- Use the binding as the application data of the channel bindings.
+Call `sso::makeKerberosTokens()` with the address that the user typed, and never
+with a name from the server. The result is null if there is no ticket. The
+viewer then asks for a password. The user must sign in to the computer with an
+account of the domain, or get a ticket with `kinit`.
 
-### OpenID Connect
+### OpenID Connect in the viewer
 
 - Open the address of `TokenMethod::issuer` in the web browser of the user, and
   never in a window of the viewer. Show its computer name before that, because
@@ -72,6 +73,29 @@ the viewer does not have this function, the session stops at the first question.
   local computer for the answer
   ([RFC 8252](https://www.rfc-editor.org/rfc/rfc8252)).
 - Put the text of `nonceText(binding)` in the `nonce` value.
+
+## Set up Kerberos for a server
+
+The name of the service is `vnc/` and the full name of the server computer.
+
+| System | Steps |
+| --- | --- |
+| Windows, as a service of the system | In the domain, run `setspn -S vnc/server.example.com SERVER` one time. |
+| Other systems | Make the principal `vnc/server.example.com`, and put its key in the keytab of the system. The server needs MIT Kerberos 1.19 or later. |
+
+`checkKerberos()` proves only the name of the user. All users of the domain can
+have a ticket. Thus the server must have a list of permitted users or groups.
+On Windows, `KerberosUser::accessToken` is for `CheckTokenMembership()`.
+
+| Library | Client | Server |
+| --- | --- | --- |
+| Windows (SSPI) | Windows 2000 and later | Windows 7 and later, because older versions do not always examine the binding |
+| MIT Kerberos (Linux and others) | Yes | Version 1.19 and later |
+| macOS (GSS) | Yes | No, because it does not tell if the client used the binding |
+| DOS, Windows 95 and NT 4.0 | No | No |
+
+The program loads the library when it starts to use it. Thus a computer
+without Kerberos can also operate the program.
 
 ## The binding
 
@@ -129,5 +153,7 @@ Then the server sends steps, until the step "end":
 
 ## Limits of this version
 
+- We tested Kerberos with MIT Kerberos on Linux, and the Windows code only in
+  Wine, which does not use the binding. There is no test with a Windows domain.
 - Single sign-on is for VNC connections. RDP and Citrix connections use a
   password.
