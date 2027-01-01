@@ -120,6 +120,53 @@ its address with DHCP, or from the file `WATTCP.CFG`. To get an address can
 need some seconds. A program can call `TcpStream::prepare()` when it starts,
 so that the user does not wait for the first connection.
 
+## Build for old Macs
+
+`cmake/old-mac.cmake` is the toolchain file for the Macs before macOS 11:
+
+| Target | System | Sysroot |
+| --- | --- | --- |
+| `m68k-apple-macos` | System 7 to Mac OS 8.1, 68020 processor or later | `macos-classic` |
+| `powerpc-apple-macos9` | System 7.1.2 to Mac OS 9 | `macos-classic` |
+| `powerpc-apple-macosx10.4` | Mac OS X 10.4 and 10.5 | `macosx10.4` |
+| `i386-apple-macosx10.4` | Mac OS X 10.4 to 10.14 | `macosx10.4` |
+
+1. Install clang-retro with the sysroot:
+
+   ```sh
+   curl -fsSL https://clang-retro.github.io/install.sh | sh -s -- macos-classic
+   ```
+
+2. Only for Mac OS X 10.4, build the linker. This needs some minutes:
+
+   ```sh
+   sudo apt-get install clang automake autoconf libtool uuid-dev libssl-dev
+   cmake/build-cctools.sh "$HOME/cctools-ppc"
+   ```
+
+3. Build:
+
+   ```sh
+   cmake -B build-mac -G Ninja -DCMAKE_BUILD_TYPE=Release \
+     -DCMAKE_TOOLCHAIN_FILE=cmake/old-mac.cmake \
+     -DCLANG_RETRO_TARGET=powerpc-apple-macos9 \
+     -DSOLIDVNC_CCTOOLS="$HOME/cctools-ppc"
+   cmake --build build-mac
+   ```
+
+The programs for the classic Mac OS are MacBinary files. They need the Thread
+Manager and MacTCP or Open Transport. The code is different in these areas:
+
+- The threads are cooperative. A thread operates until it waits, thus a long
+  calculation must call `std::this_thread::yield()`.
+- `src/base/classic_mac.cpp` makes the stacks larger, because the usual stacks
+  are too small for the encryption.
+- `src/base/malloc.cpp` replaces `malloc()`. When the memory of the program is
+  full, it takes more from the free memory of the computer.
+- `src/base/classic_math.cpp` replaces functions of the C library that give
+  wrong results.
+- There is no Kerberos, no OpenID Connect and no IPv6.
+
 ## Build for iPhone and Android
 
 Build only the libraries:

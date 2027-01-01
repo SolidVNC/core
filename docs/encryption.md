@@ -128,16 +128,17 @@ The keys need random numbers from the operating system:
 | --- | --- |
 | Windows XP and later | `RtlGenRandom` |
 | Windows 95 OSR2, NT 4.0, 98, ME, 2000 | CryptoAPI |
-| DOS | The user. Refer to [Random numbers on DOS](#random-numbers-on-dos). |
+| DOS, Mac OS 9 and earlier | The user. Refer to [Random numbers from the user](#random-numbers-from-the-user). |
 | Other systems | `/dev/urandom` |
 
 The first version of Windows 95 has no CryptoAPI. Internet Explorer 3.02 or
 later installs it. Without a source, the connection stops with an error.
 SolidVNC never uses the clock or a different weak source as the only source.
 
-### Random numbers on DOS
+### Random numbers from the user
 
-DOS has no random numbers. The user makes them one time:
+DOS and the classic Mac OS have no random numbers. The user makes them one
+time:
 
 1. Before the first encrypted connection, the program asks the user to move
    the mouse or to push keys. It uses the time and the value of each event.
@@ -155,7 +156,7 @@ nothing.
 
 - **Keep `random.dat` secret, and do not copy it to a second computer.** A
   person who has the file before a start can possibly calculate the keys.
-  DOS does not protect files.
+  These systems do not protect files.
 - For automatic tests, put 32 random bytes from a different computer in
   `random.dat`.
 

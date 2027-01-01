@@ -9,6 +9,7 @@
 
 #include "solidvnc/base/disk_file.h"
 #include "solidvnc/base/files.h"
+#include "system.h"
 #include "task_thread.h"
 
 namespace solidvnc {
@@ -87,8 +88,12 @@ std::string copyName(const std::string& name, int number) {
     return parts.base.substr(0, 8 - end.size()) + end + parts.extension;
 }
 #else
-/** The system permits no longer name for a part, in bytes. */
-constexpr std::size_t kMaxPartName = 255;
+/** The system permits no longer name, in bytes. */
+#ifdef SOLIDVNC_CLASSIC_MAC
+constexpr std::size_t kMaxName = 31;
+#else
+constexpr std::size_t kMaxName = 255;
+#endif
 
 /**
  * Change a name to one that this system can use.
@@ -98,6 +103,16 @@ std::string localName(std::string name) {
 #ifdef _WIN32
     for (char& c : name) {
         if (std::string_view("<>\"|?*").find(c) != std::string_view::npos) c = '_';
+    }
+#endif
+#ifdef SOLIDVNC_CLASSIC_MAC
+    // The system does not use UTF-8 for its names.
+    for (char& c : name) {
+        if (static_cast<unsigned char>(c) >= 0x80) c = '_';
+    }
+    if (name.size() > kMaxName) {
+        const std::string extension = splitName(name).extension.substr(0, 8);
+        name = name.substr(0, kMaxName - extension.size()) + extension;
     }
 #endif
     return name;
@@ -110,7 +125,7 @@ std::string localName(std::string name) {
  */
 std::string partName(const std::string& name, const std::string& number) {
     const std::string end = number + ".part";
-    return name.size() + 1 + end.size() > kMaxPartName ? end : name + "." + end;
+    return name.size() + 1 + end.size() > kMaxName ? end : name + "." + end;
 }
 
 /**
@@ -120,7 +135,11 @@ std::string partName(const std::string& name, const std::string& number) {
  */
 std::string copyName(const std::string& name, int number) {
     const SplitName parts = splitName(name);
-    return parts.base + " (" + std::to_string(number) + ")" + parts.extension;
+    const std::string end = " (" + std::to_string(number) + ")" + parts.extension;
+#ifdef SOLIDVNC_CLASSIC_MAC
+    if (parts.base.size() + end.size() > kMaxName) return parts.base.substr(0, kMaxName - end.size()) + end;
+#endif
+    return parts.base + end;
 }
 #endif
 
@@ -130,6 +149,9 @@ std::string copyName(const std::string& name, int number) {
  */
 std::string nameToSend(std::string name) {
     for (char& c : name) {
+#ifdef SOLIDVNC_CLASSIC_MAC
+        if (static_cast<unsigned char>(c) >= 0x80) c = '_';  // It is not UTF-8.
+#endif
         if (static_cast<unsigned char>(c) < 0x20 || c == 0x7F || c == '\\' || c == ':') c = '_';
     }
     if (!name.empty() && (name.back() == '.' || name.back() == ' ')) name.back() = '_';

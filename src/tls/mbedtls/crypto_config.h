@@ -75,8 +75,11 @@
 
 // Speed. The code asks the processor for its AES instructions with CPUID,
 // which the 386 and the first 486 do not have. Thus 32-bit programs use the
-// instructions only if the compiler can use SSE2.
+// instructions only if the compiler can use SSE2. The assembler of our 68k
+// compiler does not accept the assembly code of Mbed TLS.
+#if !defined(__m68k__)
 #define MBEDTLS_HAVE_ASM
+#endif
 #define MBEDTLS_ECP_NIST_OPTIM
 // 4 KB for each connection make AES-GCM 17% faster without AES instructions.
 #define MBEDTLS_GCM_LARGE_TABLE

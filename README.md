@@ -8,7 +8,7 @@ different computer. The server uses it to share a screen.
 against TigerVNC and x11vnc.
 
 **It is one engine for all systems.** The same code is for DOS, Windows
-95 to Windows 11, macOS, Linux, iPhone and Android.
+95 to Windows 11, Macs from System 7 to macOS, Linux, iPhone and Android.
 
 **It protects your connection.** SolidVNC encrypts the connection when the
 server can do it. It also shows a short phrase, so that two people can

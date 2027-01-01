@@ -1,16 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-SolidVNC-Commercial
 //
-// Random numbers for DOS, which has no source of its own. The noise comes from
-// the user, one time. docs/encryption.md tells the method.
+// Random numbers for DOS and for the classic Mac OS, which have no source of
+// their own. The noise comes from the user, one time. docs/encryption.md tells
+// the method.
 // The header shows its functions only with this name.
 #define MBEDTLS_DECLARE_PRIVATE_IDENTIFIERS
+#ifdef __MSDOS__
 #include <cpuid.h>
 #include <dos.h>
+#endif
 #include <mbedtls/private/sha256.h>
 #include <unistd.h>
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
@@ -26,6 +30,13 @@ namespace {
 
 using Hash = std::array<unsigned char, 32>;
 
+/** The steps of timerPosition(). */
+#ifdef __MSDOS__
+constexpr int kStepsPerSecond = 1193182;
+#else
+constexpr int kStepsPerSecond = 1000000;
+#endif
+
 /** The random bits that the program needs. */
 constexpr int kWantedBits = 256;
 
@@ -40,10 +51,11 @@ constexpr int kEventBits = 2;
  * A key that stays down makes events at a constant rate, and these are not
  * random.
  */
-constexpr int kDifference = 1193182 / 500;
+constexpr int kDifference = kStepsPerSecond / 500;
 
 constexpr std::string_view kSeedFile = "random.dat";
 
+#ifdef __MSDOS__
 /**
  * Read the position in the current BIOS tick, in steps of the timer. The clock
  * of the C library has only the ticks, 18.2 in one second.
@@ -64,6 +76,13 @@ std::uint16_t timerPosition() {
     if ((status & 0x06) != 0x06) return static_cast<std::uint16_t>(elapsed);
     return static_cast<std::uint16_t>(elapsed / 2 + ((status & 0x80) != 0 ? 0 : 0x8000));
 }
+#else
+/** Read the lower bits of the clock, in microseconds. */
+std::uint16_t timerPosition() {
+    const auto now = std::chrono::steady_clock::now().time_since_epoch();
+    return static_cast<std::uint16_t>(std::chrono::duration_cast<std::chrono::microseconds>(now).count());
+}
+#endif
 
 /**
  * Calculate a SHA-256 value of a purpose and some data. The PSA functions are
@@ -155,7 +174,7 @@ private:
         readSeed();
     }
 
-    /** Add the time and the time stamp counter. The program counts no bits for them. */
+    /** Add the values of the clocks. The program counts no bits for them. */
     void addSystemNoise() {
         std::array<unsigned char, 64> noise{};
         if (getentropy(noise.data(), noise.size()) == 0) state_ = hash("system", state_, noise);
@@ -163,6 +182,7 @@ private:
 
     /** Add the random numbers of the processor, if it has them. */
     void addProcessorNumbers() {
+#ifdef __MSDOS__
         unsigned a = 0, b = 0, c = 0, d = 0;
         if (__get_cpuid(1, &a, &b, &c, &d) == 0 || (c & bit_RDRND) == 0) return;
         for (int i = 0; i < 16; ++i) {
@@ -172,6 +192,7 @@ private:
             state_ = hash("processor", state_, value);
             if (good != 0) bits_ += 32;
         }
+#endif
     }
 
     /**

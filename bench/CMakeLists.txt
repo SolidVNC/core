@@ -5,6 +5,12 @@ foreach(name bench_decoders bench_encoders bench_files bench_ica bench_p2p bench
   target_link_libraries(${name} PRIVATE solidvnc_test_support)
   solidvnc_options(${name})
 endforeach()
+
+# This program does not use solidvnc_base, which replaces malloc() on old systems.
+add_executable(bench_heap bench_heap.cpp)
+target_link_libraries(bench_heap PRIVATE solidvnc_heap)
+solidvnc_options(bench_heap)
+
 target_include_directories(bench_tls PRIVATE ${PROJECT_SOURCE_DIR}/src/tls)
 target_link_libraries(bench_tls PRIVATE solidvnc_mbedtls)
 target_link_libraries(bench_ica PRIVATE solidvnc_ica_test_support)

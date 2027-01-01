@@ -9,6 +9,7 @@
 
 #include "socket.h"
 #include "solidvnc/base/error.h"
+#include "system.h"
 
 #ifndef _WIN32
 #include <netinet/in.h>
@@ -28,11 +29,11 @@ constexpr int kSendFlags = 0;
 #endif
 
 /**
- * The maximum time of one wait for data. On Windows and on DOS, shutdown()
+ * The maximum time of one wait for data. On Windows and on old systems, shutdown()
  * does not always wake a wait in a different thread, thus the thread must look
  * at short intervals.
  */
-#if defined(_WIN32) || defined(__MSDOS__)
+#if defined(_WIN32) || defined(SOLIDVNC_COOPERATIVE_THREADS)
 constexpr std::chrono::milliseconds kWaitStep{100};
 #else
 constexpr std::chrono::milliseconds kWaitStep = std::chrono::hours(1);
@@ -160,7 +161,7 @@ TcpStream::~TcpStream() { closeHandle(static_cast<Handle>(handle_)); }
 void TcpStream::waitAfter(int code, net::Event event) const {
     if (interrupted(code)) return;
     if (!inProgress(code)) throw NetworkError(errorText(code));
-#ifdef __MSDOS__
+#ifdef SOLIDVNC_COOPERATIVE_THREADS
     // The network of DOS can tell that the socket is ready, although it has no
     // memory for the data. Then wait() returns immediately, and the thread that
     // must read the data would get no time.
@@ -171,8 +172,8 @@ void TcpStream::waitAfter(int code, net::Event event) const {
 }
 
 std::size_t TcpStream::readSome(std::span<std::uint8_t> out) {
-#ifdef __MSDOS__
-    // On DOS, a thread operates until it waits. With a fast server, the reader
+#ifdef SOLIDVNC_COOPERATIVE_THREADS
+    // Here, a thread operates until it waits. With a fast server, the reader
     // would never wait, and the interface would get no time.
     std::this_thread::yield();
 #endif
