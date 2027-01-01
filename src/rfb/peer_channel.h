@@ -40,11 +40,12 @@ public:
      * @param permitted  The features that this side permits.
      * @param listener   Receives the events. It must exist longer than the channel.
      * @param send       Sends the messages that wait, or starts a thread that does.
+     * @param bitRate    The bits for the sound in each second, or 0 for no compression.
      */
     PeerChannel(PeerSide side, Feature permitted, PeerListener& listener,
-                std::function<void()> send)
+                std::function<void()> send, int bitRate = kDefaultSoundBitRate)
         : side_(side), listener_(listener), send_(std::move(send)), files_(side, *this, listener),
-          permitted_(permitted & kPeerFeatures) {}
+          permitted_(permitted & kPeerFeatures), sound_(bitRate) {}
 
     /** Tell if this side permits a feature, thus if the channel is useful. */
     bool useful() const;

@@ -5,13 +5,14 @@
 
 #include <cstdint>
 #include <deque>
-#include <optional>
+#include <memory>
 #include <span>
 #include <vector>
 
 #include "solidvnc/base/byte_writer.h"
 #include "solidvnc/base/peer_listener.h"
 #include "solidvnc/base/sound.h"
+#include "sound_codec.h"
 
 namespace solidvnc::rfb {
 
@@ -21,11 +22,14 @@ namespace solidvnc::rfb {
  */
 class SoundSender {
 public:
-    /** The longest sound in one message. */
-    static constexpr int kPieceMs = 20;
+    /** The largest number of pieces that wait, for 200 ms. */
+    static constexpr std::size_t kMaxPieces = 200 / kSoundPieceMs;
 
-    /** The longest sound that waits. */
-    static constexpr int kMaxWaitMs = 200;
+    /**
+     * Make an empty list.
+     * @param bitRate  The value for makeSoundEncoder().
+     */
+    explicit SoundSender(int bitRate) : bitRate_(bitRate) {}
 
     /**
      * Add sound.
@@ -35,8 +39,8 @@ public:
      */
     bool put(const SoundFormat& format, std::span<const std::int16_t> samples);
 
-    /** Tell if there is sound to send. */
-    bool empty() const noexcept { return pieces_.empty(); }
+    /** Tell if there is no complete piece to send. */
+    bool empty() const noexcept { return pieces_.empty() || !pieces_.front().complete(); }
 
     /**
      * Get the data of the next message. A new format has its own message.
@@ -48,20 +52,22 @@ public:
     void restart();
 
 private:
-    /** The sound for one message. */
+    /** The sound for one message. Only the last piece can be incomplete. */
     struct Piece {
         SoundFormat format;
         std::vector<std::int16_t> samples;
 
-        /** Get the length of the sound. */
-        double milliseconds() const {
-            return 1000.0 * static_cast<double>(samples.size()) / format.channels / format.rate;
+        /** Get the number of samples of a complete piece. */
+        std::size_t fullSize() const {
+            return static_cast<std::size_t>(format.rate * kSoundPieceMs / 1000 * format.channels);
         }
+        bool complete() const { return samples.size() == fullSize(); }
     };
 
+    const int bitRate_;
     std::deque<Piece> pieces_;
-    double waiting_ = 0;               ///< The length of all pieces, in milliseconds.
-    std::optional<SoundFormat> sent_;  ///< The format that the client knows.
+    SoundFormat sent_;                       ///< The format that the client knows.
+    std::unique_ptr<SoundEncoder> encoder_;  ///< Null if the client knows no format.
 };
 
 /** Reads the messages with sound at the client. */
@@ -82,8 +88,8 @@ private:
      */
     void readFormat(std::span<const std::uint8_t> data);
 
-    std::optional<SoundFormat> format_;  ///< Empty before the first format that is known.
-    std::vector<std::int16_t> samples_;
+    SoundFormat format_;
+    std::unique_ptr<SoundDecoder> decoder_;  ///< Null if this client cannot use the sound.
 };
 
 }  // namespace solidvnc::rfb

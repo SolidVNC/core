@@ -10,7 +10,7 @@ The third column tells what the core has now.
 | --- | --- | --- |
 | Chat | The two directions | Ready |
 | Files | The two directions, each with its own permission | Ready |
-| Sound | From the server to the client | Ready, without compression |
+| Sound | From the server to the client | Ready |
 | Printing | From the server to the client | Has a number, no design |
 
 ## Rules
@@ -175,14 +175,26 @@ mouse message thus waits for one part and not for the full file.
 | Type | Other data |
 | --- | --- |
 | 1, format | The method (1 byte), the channels (1 byte), the samples of each channel in one second (4 bytes) |
-| 2, data | The sound, for not more than 20 ms |
+| 2, data | The sound, usually for 20 ms |
 
 | Method | Data |
 | --- | --- |
 | 0 | Signed 16-bit samples, little-endian, left and then right |
-| 1 | One Opus packet. This method is a design only. |
+| 1 | One Opus packet, with up to 120 ms |
 
 The format has 1 or 2 channels, and 8000 to 192000 samples in each second.
+Opus has 8000, 12000, 16000, 24000 and 48000. For other values, the server
+uses method 0. It does not change the sample rate, thus a server program must
+record with 48000 if the system can do it.
+
+| Sound with 48000 samples and 2 channels | Method 0 | Method 1 |
+| --- | --- | --- |
+| Network | 1536 kbit/s | 128 kbit/s |
+| Processor time of the server | Almost none | 0.9 % |
+| Processor time of the client | Almost none | 0.3 % |
+
+`ServerOptions::soundBitRate` changes the 128 kbit/s. The times are for one
+core of a 64-bit processor.
 
 A new format message can come at each time, for example when a person selects a
 different sound device.

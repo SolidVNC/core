@@ -697,11 +697,11 @@ TEST_CASE("The client plays the sound of the server") {
     server.features = client.features = Feature::Sound;
     Link link(screen, server, client);
     REQUIRE(link.serverLog.waitFor([&] { return link.serverLog.featureChanges == 1; }));
-    const std::vector<std::int16_t> samples(960, 5);
-    CHECK(link.serverSession->sendSound({48000, 2}, samples));
+    const std::vector<std::int16_t> samples(44100 / 50 * 2, 5);
+    CHECK(link.serverSession->sendSound({44100, 2}, samples));
     CHECK(link.clientLog.waitFor([&] { return link.clientLog.sound == samples; }));
     link.serverSession->permit(Feature::None);
-    CHECK_FALSE(link.serverSession->sendSound({48000, 2}, samples));
+    CHECK_FALSE(link.serverSession->sendSound({44100, 2}, samples));
 }
 
 TEST_CASE("A client without encryption cannot use the SolidVNC channel") {

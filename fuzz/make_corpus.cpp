@@ -164,6 +164,13 @@ void savePeers(const std::filesystem::path& directory) {
         put(ByteWriter().u8(6).u32(theirs).u8(1));
         data.u8(3).u16(7).u8(1).u8(0).u8(2).u32(44100);
         data.u8(3).u16(9).u8(2).pad(8);
+
+        // Opus packets of each type: for speech, for the two and for music.
+        data.u8(3).u16(7).u8(1).u8(1).u8(2).u32(48000);
+        for (const std::uint8_t type : {0x0C, 0x6C, 0xFC}) {
+            data.u8(3).u16(62).u8(2).u8(type);
+            for (int i = 0; i < 60; ++i) data.u8(static_cast<std::uint8_t>(i * 37 + type));
+        }
         save(directory / ("file-" + std::to_string(side)), data.data());
     }
 }

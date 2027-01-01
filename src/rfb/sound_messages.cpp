@@ -12,7 +12,6 @@ namespace {
 
 constexpr std::uint8_t kFormat = 1;   ///< The type of a message with a format.
 constexpr std::uint8_t kSamples = 2;  ///< The type of a message with sound.
-constexpr std::uint8_t kPcm = 0;      ///< The method without compression.
 
 /**
  * Tell if the channel can have a format.
@@ -35,54 +34,49 @@ bool SoundSender::put(const SoundFormat& format, std::span<const std::int16_t> s
         samples.size() % static_cast<std::size_t>(format.channels) != 0) {
         return false;
     }
-    const auto largest = static_cast<std::size_t>(format.rate * kPieceMs / 1000 * format.channels);
+    if (!pieces_.empty() && !pieces_.back().complete() && pieces_.back().format != format) {
+        pieces_.pop_back();
+    }
     while (!samples.empty()) {
-        const auto part = samples.first(std::min(samples.size(), largest));
+        if (pieces_.empty() || pieces_.back().complete()) pieces_.push_back({format, {}});
+        Piece& piece = pieces_.back();
+        const auto part =
+            samples.first(std::min(samples.size(), piece.fullSize() - piece.samples.size()));
+        piece.samples.insert(piece.samples.end(), part.begin(), part.end());
         samples = samples.subspan(part.size());
-        pieces_.push_back({format, {part.begin(), part.end()}});
-        waiting_ += pieces_.back().milliseconds();
-        while (waiting_ > kMaxWaitMs) {
-            waiting_ -= pieces_.front().milliseconds();
-            pieces_.pop_front();
-        }
+        if (pieces_.size() > kMaxPieces) pieces_.pop_front();
     }
     return true;
 }
 
 void SoundSender::take(ByteWriter& out) {
     const Piece& piece = pieces_.front();
-    if (sent_ != piece.format) {
+    if (!encoder_ || sent_ != piece.format) {
         sent_ = piece.format;
-        out.u8(kFormat).u8(kPcm).u8(static_cast<std::uint8_t>(piece.format.channels))
-            .u32(static_cast<std::uint32_t>(piece.format.rate));
+        encoder_ = makeSoundEncoder(sent_, bitRate_);
+        out.u8(kFormat).u8(static_cast<std::uint8_t>(encoder_->method()))
+            .u8(static_cast<std::uint8_t>(sent_.channels))
+            .u32(static_cast<std::uint32_t>(sent_.rate));
         return;
     }
-    out.u8(kSamples);
-    std::uint8_t* bytes = out.extend(piece.samples.size() * 2);
-    for (const std::int16_t sample : piece.samples) {
-        *bytes++ = static_cast<std::uint8_t>(sample);
-        *bytes++ = static_cast<std::uint8_t>(sample >> 8);
-    }
-    waiting_ = pieces_.size() == 1 ? 0 : waiting_ - piece.milliseconds();
+    // The encoder comes after the removal of old sound, thus it knows what the client gets.
+    encoder_->encode(piece.samples, out.u8(kSamples));
     pieces_.pop_front();
 }
 
 void SoundSender::restart() {
     pieces_.clear();
-    waiting_ = 0;
-    sent_.reset();
+    encoder_.reset();
 }
 
 void SoundReader::read(std::uint8_t type, std::span<const std::uint8_t> data,
                        PeerListener& listener) {
     if (type == kFormat) return readFormat(data);
-    if (type != kSamples || !format_) return;
-    if (data.empty() || data.size() % (std::size_t{2} * format_->channels) != 0) failSound();
-    samples_.resize(data.size() / 2);
-    for (std::size_t i = 0; i < samples_.size(); ++i) {
-        samples_[i] = static_cast<std::int16_t>(data[2 * i] | data[2 * i + 1] << 8);
-    }
-    listener.onSound(*format_, samples_);
+    if (type != kSamples || !decoder_) return;
+    if (data.empty()) failSound();
+    const std::span<const std::int16_t> samples = decoder_->decode(data);
+    if (samples.empty()) failSound();
+    listener.onSound(format_, samples);
 }
 
 void SoundReader::readFormat(std::span<const std::uint8_t> data) {
@@ -90,9 +84,9 @@ void SoundReader::readFormat(std::span<const std::uint8_t> data) {
     const int channels = data[1];
     const auto rate = static_cast<std::uint32_t>(readNumber(data.subspan(2, 4)));
     if (!isCorrect(rate, channels)) failSound();
+    format_ = {static_cast<int>(rate), channels};
     // A newer server can have a method that this client does not know. Ignore its sound.
-    format_.reset();
-    if (data[0] == kPcm) format_ = SoundFormat{static_cast<int>(rate), channels};
+    decoder_ = makeSoundDecoder(static_cast<SoundMethod>(data[0]), format_);
 }
 
 }  // namespace solidvnc::rfb

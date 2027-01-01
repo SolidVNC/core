@@ -6,6 +6,7 @@ The files in `cmake` give the exact commit or the hash of each dependency.
 | --- | --- | --- | --- |
 | [zlib](https://zlib.net) | 1.4 | zlib | `solidvnc::rfb` |
 | [zstd](https://github.com/facebook/zstd) | 1.5.7 | BSD-3-Clause | `solidvnc::rfb` |
+| [Opus](https://opus-codec.org) | 1.6.1 | BSD-3-Clause | `solidvnc::rfb` |
 | [Mbed TLS](https://github.com/Mbed-TLS/mbedtls) | 4.1.2 | Apache-2.0 | `solidvnc::tls` |
 | [EFF large word list](https://www.eff.org/dice) | 2016 | CC BY 4.0 | `solidvnc::tls`, for the catchphrase |
 | [FreeRDP](https://www.freerdp.com) | 3 | Apache-2.0 | `solidvnc::rdp`, which is optional |
@@ -28,6 +29,9 @@ configuration automatically. Without these options, it looks for them in the
 directory of the build. On Windows, a different user of the computer could make
 that directory, and then run code as the user of SolidVNC. If you use a
 different build of OpenSSL in a Windows program, keep these options.
+
+The companies that made Opus give its patents to all users without a fee. Opus
+has them in its file `COPYING`.
 
 Microsoft has patents on parts of RDP. Get the advice of a lawyer before you
 sell a product that contains `solidvnc::rdp`.

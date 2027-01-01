@@ -83,7 +83,7 @@ ServerSession::ServerSession(std::unique_ptr<Stream> stream, ServerScreen& scree
       options_(options),
       connection_(std::make_unique<Connection>(std::move(stream))),
       peer_(std::make_unique<PeerChannel>(PeerSide::Server, options.features, listener,
-                                          [this] { wakeSender(); })),
+                                          [this] { wakeSender(); }, options.soundBitRate)),
       format_(std::make_shared<const PixelFormat>()),
       compression_(std::make_unique<Compression>()),
       damage_(std::make_unique<DamageMap>()) {
