@@ -20,6 +20,10 @@
 #ifdef __MSDOS__
 #include <dos.h>
 #endif
+#include "system.h"
+#ifdef SOLIDVNC_CLASSIC_MAC
+#include "classic_mac.h"
+#endif
 
 namespace solidvnc {
 namespace {
@@ -127,7 +131,9 @@ bool replaceFile(const std::string& from, const std::string& to) {
 
 /** Get the directory of the system for the settings of all programs. */
 std::string systemSettings() {
-#if defined(__APPLE__)
+#if defined(SOLIDVNC_CLASSIC_MAC)
+    return mac::preferencesFolder();
+#elif defined(__APPLE__)
     return environment("HOME") + "/Library/Application Support";
 #elif defined(__MSDOS__)
     // DOS has no users, thus a program keeps its settings in its own directory.
@@ -144,6 +150,8 @@ std::string systemSettings() {
 std::string userDownloads() {
 #if defined(__MSDOS__)
     return joinPath(systemSettings(), "DOWNLOAD");
+#elif defined(SOLIDVNC_CLASSIC_MAC)
+    return joinPath(mac::desktopFolder(), "SolidVNC Downloads");
 #else
     const std::string home = environment("HOME");
 #if !defined(__APPLE__)
@@ -164,7 +172,7 @@ std::string userDownloads() {
 #endif
 }
 
-#if defined(__APPLE__)
+#if defined(__APPLE__) || defined(SOLIDVNC_CLASSIC_MAC)
 constexpr std::string_view kDirectoryName = "SolidVNC";
 #elif defined(__MSDOS__)
 constexpr std::string_view kDirectoryName = "SETTINGS";
@@ -184,7 +192,13 @@ std::string temporaryPath(const std::string& path) {
     const std::size_t dot = path.find_last_of("./\\:");
     if (dot != std::string::npos && path[dot] == '.') return path.substr(0, dot) + ".new";
 #endif
+#ifdef SOLIDVNC_CLASSIC_MAC
+    // A name has a maximum of 31 characters.
+    const std::size_t name = path.rfind('/') + 1;
+    return path.substr(0, name) + path.substr(name, 27) + ".new";
+#else
     return path + ".new";
+#endif
 }
 
 /** Closes a file. */

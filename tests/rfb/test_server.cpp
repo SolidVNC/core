@@ -455,7 +455,12 @@ TEST_CASE("The client gets the reason of a refusal") {
 TEST_CASE("The handshake has a time limit, but a person can use more time") {
     rfb::ServerScreen screen(kSize, "test");
     rfb::ServerOptions options;
+#ifdef SOLIDVNC_CLASSIC_MAC
+    // The encryption alone can need some seconds in the simulator.
+    options.handshakeTimeout = std::chrono::seconds(8);
+#else
     options.handshakeTimeout = std::chrono::milliseconds(1500);
+#endif
     SUBCASE("A client that sends nothing") {
         options.handshakeTimeout = std::chrono::milliseconds(50);
         ServerLog log;
@@ -464,8 +469,8 @@ TEST_CASE("The handshake has a time limit, but a person can use more time") {
         CHECK(session.run().reason == EndReason::TimedOut);
     }
     SUBCASE("A person who waits") {
-        Link link(screen, options, {}, "secret",
-                  [](ServerLog& log) { log.approvalTime = std::chrono::milliseconds(1800); });
+        const auto approvalTime = options.handshakeTimeout + std::chrono::milliseconds(300);
+        Link link(screen, options, {}, "secret", [&](ServerLog& log) { log.approvalTime = approvalTime; });
         CHECK(link.serverLog.waitFor([&] { return link.serverLog.connected; }));
     }
 }

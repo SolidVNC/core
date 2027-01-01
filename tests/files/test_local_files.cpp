@@ -81,7 +81,7 @@ TEST_CASE("DiskFile reads and writes at a position") {
     CHECK(file.read(4, data) == 3);
     CHECK(data == *block("two"));
     DiskFile other;
-#ifndef __MSDOS__
+#if !defined(__MSDOS__) && !defined(macintosh)  // They do not lock files, or not always.
     CHECK_FALSE(other.open(path, DiskFile::Mode::Append));
 #endif
     CHECK(other.open(path, DiskFile::Mode::Read));
@@ -186,7 +186,7 @@ TEST_CASE("LocalFiles reads a file in parts") {
     }
 }
 
-#if !defined(_WIN32) && !defined(__MSDOS__)
+#if !defined(_WIN32) && !defined(__MSDOS__) && !defined(macintosh)
 TEST_CASE("LocalFiles does not follow a link") {
     const TemporaryDirectory directory("local");
     const TemporaryDirectory other("other");
