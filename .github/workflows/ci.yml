@@ -33,6 +33,7 @@ jobs:
       rdp: ${{ steps.find.outputs.rdp }}
       all: ${{ steps.find.outputs.all }}
       retro: ${{ steps.find.outputs.retro }}
+      retro_tests: ${{ steps.find.outputs.retro_tests }}
       freerdp: ${{ steps.find.outputs.freerdp }}
     steps:
       - uses: actions/checkout@v7
@@ -103,9 +104,12 @@ jobs:
           retro='{"target":"winxp","sysroot":"win2k-xp","os":"windows-latest","rdp":true},
                  {"target":"win7-x64","sysroot":"win-vista-x64","os":"windows-latest","rdp":true},
                  {"target":"win95","sysroot":"win9x-msvcrt","os":"windows-latest"}'
+          retro_tests=$retro
           if $all; then
-            retro+=',{"target":"macos11-arm64","sysroot":"macos11","os":"macos-latest"},
-                    {"target":"macos11-x86_64","sysroot":"macos11","os":"macos-latest"}'
+            retro+=',{"target":"macos11-arm64","sysroot":"macos11"},
+                    {"target":"macos11-x86_64","sysroot":"macos11"}'
+            # One Mac operates the programs for the two processors.
+            retro_tests+=',{"target":"macos11","os":"macos-latest"}'
           fi
           {
             echo "tests=${tests%|}"
@@ -114,6 +118,7 @@ jobs:
             echo "fuzz=$fuzz"
             echo "all=$all"
             echo "retro=[$(tr -d '\n ' <<<"$retro")]"
+            echo "retro_tests=[$(tr -d '\n ' <<<"$retro_tests")]"
             echo "freerdp=$freerdp"
           } | tee -a "$GITHUB_OUTPUT"
 
@@ -337,7 +342,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.changes.outputs.retro) }}
+        include: ${{ fromJSON(needs.changes.outputs.retro_tests) }}
     name: run ${{ matrix.target }}
     runs-on: ${{ matrix.os }}
     env:
@@ -346,18 +351,23 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
-          name: retro-${{ matrix.target }}
+          pattern: retro-${{ matrix.target }}*
           path: programs
       - name: Test
         shell: bash
         run: |
           chmod -R +x programs
-          for program in programs/tests/test_*; do "$program"; done
-          for program in programs/bench/bench_*; do "$program" 5; done
+          directories=$(find programs -name tests)
+          [ -n "$directories" ]
+          for directory in $directories; do
+            echo "== $directory"
+            for program in "$directory"/test_*; do "$program"; done
+            for program in "$directory"/../bench/bench_*; do "$program" 5; done
+          done
       - name: Find why a program does not start
         if: failure() && runner.os == 'Windows'
         shell: bash
-        run: python tests/start_check.py programs/*/*.exe
+        run: python tests/start_check.py $(find programs -name '*.exe')
 
   # 32-bit DOS, with the clang-retro compiler and an emulator.
   dos:
@@ -487,6 +497,16 @@ jobs:
         run: ctest --test-dir build -C Release --output-on-failure
         env:
           SOLIDVNC_OPENID_ISSUER: https://accounts.google.com
+      # GitHub has few free Macs, thus the same one also builds for the iPhone.
+      - name: Build the libraries for the iPhone
+        if: runner.os == 'macOS' && needs.changes.outputs.all == 'true'
+        run: |
+          cmake -B build-iphone -DCMAKE_BUILD_TYPE=Release -DSOLIDVNC_WERROR=ON \
+            -DSOLIDVNC_TESTS=OFF -DSOLIDVNC_TOOLS=OFF \
+            -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0
+          cmake --build build-iphone --config Release --parallel
+        env:
+          FETCHCONTENT_BASE_DIR: ${{ github.workspace }}/.deps/iphone
       - name: Test with the RDP server of Windows
         if: runner.os == 'Windows'
         run: tests/interop/windows.ps1 build/tools/Release/nativeprobe.exe pictures
@@ -507,11 +527,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { target: linux, processor: x86_64, os: ubuntu-24.04, container: 'debian:12' }
-          - { target: linux, processor: aarch64, os: ubuntu-24.04-arm, container: 'debian:12' }
-          - { target: macos11-arm64, processor: arm64, os: macos-latest }
-          - { target: macos11-x86_64, processor: x86_64, os: macos-latest }
-    name: freerdp (${{ matrix.target }}, ${{ matrix.processor }})
+          - { targets: linux, name: linux-x86_64, os: ubuntu-24.04, container: 'debian:12' }
+          - { targets: linux, name: linux-aarch64, os: ubuntu-24.04-arm, container: 'debian:12' }
+          - { targets: macos11-arm64 macos11-x86_64, name: macos11, os: macos-latest }
+    name: freerdp (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
     container: ${{ matrix.container }}
     steps:
@@ -533,49 +552,47 @@ jobs:
         id: freerdp
         with:
           path: .freerdp
-          key: freerdp-${{ matrix.target }}-${{ matrix.processor }}-${{ hashFiles('third_party/freerdp/**') }}
+          key: freerdp-package-${{ matrix.name }}-${{ hashFiles('third_party/freerdp/**') }}
       - name: Build FreeRDP
         if: steps.freerdp.outputs.cache-hit != 'true'
-        run: third_party/freerdp/build.sh ${{ matrix.target }} .freerdp
+        run: for target in ${{ matrix.targets }}; do third_party/freerdp/build.sh "$target" ".freerdp/$target"; done
       - name: Build
         run: |
-          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSOLIDVNC_WERROR=ON \
-            -DSOLIDVNC_RDP=ON "-DSOLIDVNC_FREERDP_ROOT=$PWD/.freerdp" \
-            ${{ runner.os == 'macOS' && format('-DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 -DCMAKE_OSX_ARCHITECTURES={0}', matrix.processor) || '' }}
-          cmake --build build --target test_rdp rdpprobe
+          for target in ${{ matrix.targets }}; do
+            options=
+            case $target in
+              macos11-*) options="-DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 -DCMAKE_OSX_ARCHITECTURES=${target#macos11-}" ;;
+            esac
+            # Each processor has its own objects of the other libraries.
+            export FETCHCONTENT_BASE_DIR="$PWD/.deps/$target"
+            cmake -B "build/$target" -G Ninja -DCMAKE_BUILD_TYPE=Release -DSOLIDVNC_WERROR=ON \
+              -DSOLIDVNC_RDP=ON "-DSOLIDVNC_FREERDP_ROOT=$PWD/.freerdp/$target" $options
+            cmake --build "build/$target" --target test_rdp rdpprobe
+          done
       - name: Test
-        run: build/tests/test_rdp
+        run: for target in ${{ matrix.targets }}; do "build/$target/tests/test_rdp"; done
       - name: Examine the libraries that the program needs
         run: |
-          ${{ runner.os == 'macOS' && 'otool -L' || 'ldd' }} build/tools/rdpprobe | tee needs.txt
+          for target in ${{ matrix.targets }}; do
+            ${{ runner.os == 'macOS' && 'otool -L' || 'ldd' }} "build/$target/tools/rdpprobe" | tee -a needs.txt
+          done
           ! grep -E 'freerdp|winpr|libssl|libcrypto|libz|/opt/|/usr/local/' needs.txt
 
-  mobile:
+  android:
     needs: changes
     if: needs.changes.outputs.all == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: iPhone
-            os: macos-latest
-            options: -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0
-          - name: Android arm64
-            os: ubuntu-24.04
-            options: >-
-              -DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK_LATEST_HOME/build/cmake/android.toolchain.cmake
-              -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26
-    name: ${{ matrix.name }}
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/prepare
         with:
-          name: mobile-${{ matrix.os }}
+          name: mobile-ubuntu-24.04
       - name: Build the libraries
         run: |
           cmake -B build -DCMAKE_BUILD_TYPE=Release -DSOLIDVNC_WERROR=ON \
-            -DSOLIDVNC_TESTS=OFF -DSOLIDVNC_TOOLS=OFF ${{ matrix.options }}
+            -DSOLIDVNC_TESTS=OFF -DSOLIDVNC_TOOLS=OFF \
+            -DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK_LATEST_HOME/build/cmake/android.toolchain.cmake \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26
           cmake --build build --config Release --parallel
 
   # One result for the branch rules. A job that was not necessary is not a
@@ -583,7 +600,7 @@ jobs:
   # found no free computer.
   result:
     if: always()
-    needs: [changes, linux, interop, interop-rdp, fuzz, retro, retro-test, dos, old-mac, native, freerdp, mobile]
+    needs: [changes, linux, interop, interop-rdp, fuzz, retro, retro-test, dos, old-mac, native, freerdp, android]
     runs-on: ubuntu-24.04
     steps:
       - name: Examine the results
