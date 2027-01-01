@@ -142,6 +142,11 @@ TEST_CASE("Progressive RemoteFX gives the same picture as FreeRDP") {
                     }
                 }
                 CHECK(difference(pair.ours, picture) <= 40);
+                pair.draw(encoder.change(textScreen(size)));
+                if (layout == rdp::BandLayout::Extended) {
+                    CHECK(difference(pair.ours, pair.theirs) <= kTolerance);
+                }
+                CHECK(difference(pair.ours, textScreen(size)) <= 40);
             }
         }
     }

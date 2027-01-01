@@ -370,6 +370,9 @@ void saveRdpServers(const std::filesystem::path& directory) {
         const rdp::Bytes first = encoder.start(photo, 3);
         putPictures("progressive-" + std::to_string(static_cast<int>(layout)), 1, first,
                     encoder.upgrade(0));
+        const rdp::Bytes full = encoder.start(photo);
+        putPictures("difference-" + std::to_string(static_cast<int>(layout)), 1, full,
+                    encoder.change(text));
     }
     putPictures("remotefx", 2, encodeRemoteFx(photo, rdp::RunLengthMode::One),
                 encodeRemoteFx(text, rdp::RunLengthMode::Three));

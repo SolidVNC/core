@@ -41,8 +41,7 @@ private:
         Framebuffer picture;
         std::optional<Point> position;  ///< The position on the screen, if it is visible.
         std::vector<Rect> damage;       ///< The areas that changed in this frame.
-        /** The progressive pictures. The server gives a number to each of them, and deletes it. */
-        std::map<std::uint32_t, ProgressiveDecoder> progressive;
+        ProgressiveDecoder progressive;
     };
 
     /** A part of a surface that the server can use again. */

@@ -101,6 +101,10 @@ The server draws on surfaces that are not visible. The client copies the
 changes to the screen at the end of each frame. Then it tells the server the
 number of the frame. A server that gets no answer sends fewer frames.
 
+A progressive picture can be the difference from the picture before it. Windows
+does this also after it deleted the number of that picture. Thus the client
+keeps the tiles until the server deletes the surface.
+
 The client offers only version 8 of the pipeline. The later versions add
 H.264, which the client does not have here.
 

@@ -75,7 +75,7 @@ public:
      * Send data of progressive RemoteFX.
      * @param surface  The number of the surface.
      * @param data     The data.
-     * @param number   The number of the picture.
+     * @param number   The number of the picture. It changes nothing for a client.
      */
     GraphicsServer& drawProgressive(int surface, rdp::ByteView data, int number = 0);
 

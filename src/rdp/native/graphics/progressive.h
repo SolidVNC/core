@@ -13,15 +13,13 @@ namespace solidvnc::rdp {
  * Decodes progressive RemoteFX (MS-RDPEGFX 2.2.4.2). The server first sends a
  * tile with a low quality. If it does not change, more data makes it better.
  *
- * Each picture has its own object, because the object keeps the tiles.
+ * Each surface has its own object, because the object keeps the tiles. A tile can
+ * be a difference from the one before it.
  */
 class ProgressiveDecoder final : public SurfaceDecoder {
 public:
     void draw(ByteView data, const Rect& area, Framebuffer& surface,
               std::vector<Rect>& damage) override;
-
-    /** Get the number of tiles that the object keeps. */
-    std::size_t tileCount() const noexcept { return tileCount_; }
 
 private:
     /** The part of a component that the next data needs. */
@@ -80,7 +78,6 @@ private:
 
     Size size_;  ///< The number of tiles in each direction.
     std::vector<std::unique_ptr<Tile>> tiles_;
-    std::size_t tileCount_ = 0;
     Component buffer_;
     TileComponents components_;
     TilePixels pixels_;

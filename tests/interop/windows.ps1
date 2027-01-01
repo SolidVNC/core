@@ -42,11 +42,7 @@ Connect to the server, and return the output of the program.
 #>
 function Connect-Probe([string[]] $Options) {
     $ErrorActionPreference = 'Continue'
-    $all = & $Probe @Options '127.0.0.1::3389' 2>&1 | ForEach-Object { "$_" }
-    $all | Where-Object { $_ -match '^trace' } | ForEach-Object { $f = $_ -split ' '
-        [pscustomobject]@{ Kind = "$($f[1]) encoding $($f[3])"; Size = [int] $f[5] } } |
-        Group-Object Kind | ForEach-Object { Write-Host "  trace $($_.Name): $($_.Count), $(($_.Group | Measure-Object Size -Sum).Sum) bytes" }
-    $all | Where-Object { $_ -notmatch '^trace' }
+    & $Probe @Options '127.0.0.1::3389' 2>&1 | ForEach-Object { "$_" }
 }
 
 <#
@@ -150,20 +146,8 @@ try {
     Show-Result 'open-photo' ("$log" -notmatch 'nativeprobe:') $log
     $pictures = foreach ($bits in 32, 24) {
         $picture = Join-Path $work "photo-$bits.ppm"
-        $env:TRACE_FILE = Join-Path $work "photo-$bits.trace"
         $log = Connect-Probe '-d', $bits, '-g', '1000x700', '-q', '5000', '-o', $picture
         $picture
-    }
-    $env:TRACE_FILE = ''
-    foreach ($file in (Join-Path $work 'photo-32.trace'), $pictures[0], $pictures[1]) {
-        $memory = [IO.MemoryStream]::new()
-        $zip = [IO.Compression.GZipStream]::new($memory, [IO.Compression.CompressionLevel]::Optimal)
-        $bytes = [IO.File]::ReadAllBytes($file)
-        $zip.Write($bytes, 0, $bytes.Length); $zip.Dispose()
-        $text = [Convert]::ToBase64String($memory.ToArray())
-        for ($i = 0; $i -lt $text.Length; $i += 4000) {
-            Write-Host "DUMP $(Split-Path -Leaf $file) $($text.Substring($i, [Math]::Min(4000, $text.Length - $i)))"
-        }
     }
     $count = Measure-Colors $pictures[1]
     $difference = Measure-Difference $pictures[0] $pictures[1]

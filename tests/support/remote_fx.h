@@ -51,12 +51,26 @@ public:
     rdp::Bytes start(const Framebuffer& picture, int missing = 0);
 
     /**
+     * Send a picture as the difference from the one before.
+     * @param picture  The picture. It has the same size, and the other one has its full quality.
+     * @param missing  The bits that come later.
+     */
+    rdp::Bytes change(const Framebuffer& picture, int missing = 0);
+
+    /**
      * Write the data that makes the last picture better.
      * @param missing  The bits that come later. It must be less than before.
      */
     rdp::Bytes upgrade(int missing);
 
 private:
+    /**
+     * Write the first quality of the tiles.
+     * @param missing     The bits that come later.
+     * @param difference  True if the tiles are a difference.
+     */
+    rdp::Bytes writeFirst(int missing, bool difference);
+
     /**
      * Write the blocks around some tiles.
      * @param type     The type of the tiles.
@@ -69,7 +83,8 @@ private:
     int step_;
     int missing_ = 0;
     Size size_;
-    std::vector<rdp::TileComponents> tiles_;  ///< The values of the bands.
+    std::vector<rdp::TileComponents> tiles_;      ///< The values of the bands.
+    std::vector<rdp::TileComponents> reference_;  ///< The values of the decoder at full quality.
 };
 
 /**

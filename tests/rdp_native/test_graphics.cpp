@@ -126,27 +126,23 @@ TEST_CASE("Progressive RemoteFX makes a picture better") {
     }
 }
 
-TEST_CASE("An RDP client keeps more than one progressive picture") {
+TEST_CASE("Progressive RemoteFX sends the difference from a picture that the server deleted") {
     const Framebuffer picture = photoScreen(kSize);
-    ProgressiveEncoder first(BandLayout::Extended);
-    ProgressiveEncoder second(BandLayout::Extended);
-    Pipeline pipeline;
-    GraphicsServer& graphics = pipeline.graphics;
-    graphics.start().drawProgressive(1, first.start(textScreen(kSize), 4), 1);
-    graphics.drawProgressive(1, second.start(picture, 4), 2);
-    graphics.send(Command::DeleteProgressive, {1, 1, 0});
-    graphics.drawProgressive(1, second.upgrade(0), 2).end();
-    const auto result = play(pipeline.server);
-    CHECK(result->reason == EndReason::ServerClosed);
-    CHECK(difference(result->viewer.picture, picture) <= 40);
-
-    graphics.drawProgressive(1, first.upgrade(0), 1);  // The client deleted this picture.
-    CHECK(pipeline.reason() == EndReason::ProtocolError);
-
-    Pipeline many;  // All of the pictures together have a limit.
-    const Bytes data = second.start(picture, 4);
-    for (int i = 0; i < 300; ++i) many.graphics.drawProgressive(1, data, i);
-    CHECK(many.reason() == EndReason::LimitExceeded);
+    for (const auto layout : {BandLayout::Usual, BandLayout::Extended}) {
+        ProgressiveEncoder encoder(layout);
+        Pipeline pipeline;
+        GraphicsServer& graphics = pipeline.graphics;
+        graphics.start().drawProgressive(1, encoder.start(textScreen(kSize), 4), 1);
+        graphics.drawProgressive(1, encoder.upgrade(0), 1);
+        graphics.send(Command::DeleteProgressive, {1, 1, 0});
+        graphics.drawProgressive(1, encoder.change(gradientScreen(kSize)), 2);
+        graphics.drawProgressive(1, encoder.change(picture, 5), 3);
+        graphics.drawProgressive(1, encoder.upgrade(2), 3);
+        graphics.drawProgressive(1, encoder.upgrade(0), 3).end();
+        const auto result = play(pipeline.server);
+        CHECK(result->reason == EndReason::ServerClosed);
+        CHECK(difference(result->viewer.picture, picture) <= 40);
+    }
 }
 
 TEST_CASE("An RDP client copies parts of surfaces and uses them again") {

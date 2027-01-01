@@ -161,6 +161,26 @@ int shorten(int value, int bits, bool small) {
 }
 
 /**
+ * Set the lowest bits of all tiles to zero.
+ * @param tiles   The tiles.
+ * @param bits    The number of bits.
+ * @param layout  The layout of the bands.
+ */
+std::vector<TileComponents> shortenTiles(std::vector<TileComponents> tiles, int bits,
+                                         BandLayout layout) {
+    const auto small = static_cast<std::size_t>(bandsOf(layout)[kSmallBand].start);
+    for (TileComponents& tile : tiles) {
+        for (Component& values : tile) {
+            for (std::size_t i = 0; i < values.size(); ++i) {
+                values[i] = static_cast<std::int16_t>(shorten(values[i], bits, i >= small) *
+                                                      (1 << bits));
+            }
+        }
+    }
+    return tiles;
+}
+
+/**
  * Remove the lowest bits of a component, and write its values.
  * @param values  The values of the bands.
  * @param bits    The number of bits.
@@ -308,14 +328,33 @@ TileComponents makeComponents(const Framebuffer& picture, Point position) {
 
 Bytes ProgressiveEncoder::start(const Framebuffer& picture, int missing) {
     size_ = picture.size();
-    missing_ = missing;
     tiles_ = splitPicture(picture, layout_);
+    reference_ = shortenTiles(tiles_, step_ - 1, layout_);
+    return writeFirst(missing, false);
+}
+
+Bytes ProgressiveEncoder::change(const Framebuffer& picture, int missing) {
+    const std::vector<TileComponents> now =
+        shortenTiles(splitPicture(picture, layout_), step_ - 1, layout_);
+    for (std::size_t i = 0; i < now.size(); ++i) {
+        for (std::size_t c = 0; c < now[i].size(); ++c) {
+            std::transform(now[i][c].begin(), now[i][c].end(), reference_[i][c].begin(),
+                           tiles_[i][c].begin(),
+                           [](int a, int b) { return static_cast<std::int16_t>(a - b); });
+        }
+    }
+    reference_ = now;
+    return writeFirst(missing, true);
+}
+
+Bytes ProgressiveEncoder::writeFirst(int missing, bool difference) {
+    missing_ = missing;
     std::vector<Bytes> tiles;
     for (std::size_t i = 0; i < tiles_.size(); ++i) {
         const auto columns = static_cast<std::size_t>(tileCount(size_).width);
         PduWriter tile;
         tile.zeros(3).le16(static_cast<std::uint32_t>(i % columns));
-        tile.le16(static_cast<std::uint32_t>(i / columns)).u8(0);
+        tile.le16(static_cast<std::uint32_t>(i / columns)).u8(difference);
         if (missing > 0) tile.u8(0);
         PduWriter contents;
         for (const Component& values : tiles_[i]) {
