@@ -72,9 +72,7 @@ if(solidvnc_dos)
   target_link_libraries(solidvnc_base PUBLIC socket)
 endif()
 if(solidvnc_classic_mac)
-  target_sources(solidvnc_base PRIVATE src/base/classic_mac.cpp src/base/classic_math.cpp)
-  # Without this, the compiler makes from fabs() a function that calls itself.
-  set_source_files_properties(src/base/classic_math.cpp PROPERTIES COMPILE_OPTIONS -fno-builtin)
+  target_sources(solidvnc_base PRIVATE src/base/classic_mac.cpp)
   # std::thread calls this function of classic_mac.cpp, which gives a larger stack.
   target_compile_definitions(solidvnc_base PUBLIC SOLIDVNC_CLASSIC_MAC pthread_create=solidvnc_create_thread)
 endif()
