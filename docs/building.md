@@ -41,7 +41,7 @@ cmake -B build -G Ninja -DSOLIDVNC_RDP=ON
 ```
 
 For Windows, build FreeRDP with clang-retro on Linux. This needs git, make,
-perl, Ninja and some minutes. The targets are `winxp` and `win7-x64`:
+perl, Ninja, CMake and some minutes. The targets are `winxp` and `win7-x64`:
 
 ```sh
 third_party/freerdp/build.sh winxp "$HOME/freerdp-winxp"
@@ -49,6 +49,19 @@ cmake -B build-winxp -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_TOOLCHAIN_FILE=cmake/clang-retro.cmake -DCLANG_RETRO_TARGET=winxp \
   -DSOLIDVNC_RDP=ON -DSOLIDVNC_FREERDP_ROOT="$HOME/freerdp-winxp"
 ```
+
+For a package, the same script builds static libraries for Linux and macOS.
+The program then does not need the FreeRDP package of the system:
+
+| Target | Where to start the script | Result |
+|---|---|---|
+| `linux` | On Linux, with GCC or Clang (`CC`) | The processor of the computer |
+| `macos11-x86_64`, `macos11-arm64` | On a Mac, with Xcode | macOS 11 and later |
+
+Build for Linux on the oldest system that the package must support, for
+example Debian 12. For one macOS program with the two processors, build each
+of them, and then join them with `lipo`. These libraries do not use Kerberos,
+smart cards or sound.
 
 Windows XP is the oldest system for RDP. Windows 95, 98, ME and 2000 do not
 have the functions that FreeRDP needs. The library is not ready for iPhone

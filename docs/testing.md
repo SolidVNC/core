@@ -161,6 +161,7 @@ libraries that use them:
 | `ica`, or its tests | Tests of `ica` on Linux, fuzz test |
 | `tls`, or its tests | Tests of `tls`, `rfb` and `rdp` on all systems, the real servers, fuzz tests |
 | `base`, or the build files | All tests on all systems |
+| `third_party/freerdp` | The jobs for `rdp`, and FreeRDP for the Linux and macOS packages |
 | Documentation | None |
 
 A merge to `main` builds and tests everything. CI keeps the object files

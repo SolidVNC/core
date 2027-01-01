@@ -15,8 +15,9 @@ Mbed TLS also permits GPL-2.0-or-later. SolidVNC uses it with Apache-2.0.
 SolidVNC changes one part of it. Refer to
 [Encryption](encryption.md#the-changes-to-mbed-tls).
 
-Linux and macOS supply FreeRDP and OpenSSL. For Windows,
-`third_party/freerdp/build.sh` builds FreeRDP 3.35.1 and OpenSSL 3.5.10.
+Linux and macOS supply FreeRDP and OpenSSL. For Windows and for packages,
+`third_party/freerdp/build.sh` builds FreeRDP 3.35.1, OpenSSL 3.5.10 and zlib
+1.4 (Zlib license).
 `old-windows.patch` in the same directory changes FreeRDP for clang-retro and
 Windows XP. These changes have the license of FreeRDP. The build does not
 use FFmpeg or H.264.
