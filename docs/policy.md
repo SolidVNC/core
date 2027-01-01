@@ -37,7 +37,8 @@ in a policy.
 ## Errors
 
 `systemPolicy()` gives an error if a policy is not correct, or if the program
-cannot read it. Then the program must not continue. If it did, a small error
+cannot read it. This includes a closed directory, because it can hide a policy.
+Then the program must not continue. If it did, a small error
 could remove an access rule.
 
 The library does not know the settings of a program. Thus the program must do

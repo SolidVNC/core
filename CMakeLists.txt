@@ -195,6 +195,7 @@ solidvnc_library(rfb
   src/rfb/sound_messages.cpp
   src/rfb/video_decoder.cpp
   src/rfb/video_finder.cpp
+  src/rfb/video_rate.cpp
   src/rfb/video_sender.cpp
   src/rfb/zstd_codec.cpp)
 target_include_directories(solidvnc_rfb PRIVATE ${PROJECT_SOURCE_DIR}/src/video)

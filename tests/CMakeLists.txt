@@ -25,7 +25,8 @@ target_link_libraries(test_base PRIVATE solidvnc_heap)
 solidvnc_test(rfb rfb/test_decoders.cpp rfb/test_encoders.cpp rfb/test_file_table.cpp
   rfb/test_handshake.cpp rfb/test_messages.cpp rfb/test_peer_channel.cpp
   rfb/test_recordings.cpp rfb/test_server.cpp rfb/test_sign_in.cpp
-  rfb/test_video_finder.cpp)
+  rfb/test_video_finder.cpp
+  rfb/test_video_rate.cpp)
 
 solidvnc_test(video video/test_h264.cpp video/test_nv12.cpp video/test_system_codec.cpp)
 target_include_directories(test_video PRIVATE ${PROJECT_SOURCE_DIR}/src/video)
