@@ -4,6 +4,7 @@
 // name. fuzz_session gets the data of VNC servers, one file for each encoding
 // and each handshake. fuzz_server gets the data of VNC clients, fuzz_peer gets
 // the messages between two SolidVNC computers, fuzz_print gets print jobs,
+// fuzz_p2p gets the packets of direct connections,
 // fuzz_ica gets the data of Citrix servers, and fuzz_record gets recordings.
 #include <chrono>
 #include <cstdio>
@@ -17,10 +18,12 @@
 #include "fake_server.h"
 #include "ica_server.h"
 #include "memory_file.h"
+#include "path_finder.h"
 #include "screens.h"
 #include "solidvnc/print/page_images.h"
 #include "solidvnc/record/recorder.h"
 #include "solidvnc/rfb/encodings.h"
+#include "transport.h"
 #include "zstd_codec.h"
 
 using namespace solidvnc;
@@ -292,6 +295,50 @@ void saveIcaServers(const std::filesystem::path& directory) {
     }
 }
 
+/**
+ * Write the packets and the offers of direct connections. The first byte selects the part of the test.
+ * @param directory  The directory for the files.
+ */
+void savePackets(const std::filesystem::path& directory) {
+    using namespace p2p;
+    const auto write = [&](const char* name, std::uint8_t part, ByteView data) {
+        Bytes input{part};
+        input.insert(input.end(), data.begin(), data.end());
+        save(directory / name, input);
+    };
+    Address address;
+    address.ip = {1, 2, 3, 4};
+    StunMessage message(StunMethod::Allocate, StunClass::Error, StunMessage::randomId());
+    message.add(StunAttribute::Realm, "realm").addAddress(StunAttribute::XorMappedAddress, address);
+    message.add(StunAttribute::ErrorCode, Bytes{0, 0, 4, 1}).addNumber(StunAttribute::Lifetime, 600);
+    const Bytes stun = message.encode(viewOf("key"));
+    write("stun", 0, stun);
+    write("path", 3, stun);
+
+    Offer offer = Offer::create();
+    offer.candidates = {{CandidateKind::Local, address}, {CandidateKind::Relay, address}};
+    write("offer", 1, viewOf(offer.toText()));
+
+    // The packets of two sides, without their secrets. The test supplies them.
+    Transport first({}, {}), second({}, {});
+    Bytes packets, packet;
+    const Time start{std::chrono::hours(1)};
+    for (int i = 0; i < 20; ++i) {
+        const Time now = start + std::chrono::milliseconds(50 * i);
+        first.write(Bytes(30, 1));
+        second.write(Bytes(40, 2));
+        for (Transport* const side : {&first, &second}) {
+            while (side->nextPacket(packet, now)) {
+                (side == &first ? second : first).receive(packet, now);
+                packet.erase(packet.begin() + 1, packet.begin() + 1 + std::tuple_size_v<Token>);
+                packets.push_back(static_cast<std::uint8_t>(packet.size()));
+                packets.insert(packets.end(), packet.begin(), packet.end());
+            }
+        }
+    }
+    write("transport", 2, packets);
+}
+
 }  // namespace
 
 /**
@@ -314,6 +361,7 @@ int main(int count, char** values) {
     make("fuzz_peer", savePeers);
     make("fuzz_sign_in", saveSignIns);
     make("fuzz_open_id", saveOpenIds);
+    make("fuzz_p2p", savePackets);
     make("fuzz_print", savePages);
     make("fuzz_ica", saveIcaServers);
     make("fuzz_record", saveRecordings);

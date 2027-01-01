@@ -3,7 +3,8 @@
 ## Unit tests
 
 There is one test program for each library: `test_base`, `test_tls`,
-`test_rfb`, `test_rdp`, `test_record`, `test_print`, `test_files` and `test_ica`.
+`test_rfb`, `test_rdp`, `test_record`, `test_print`, `test_files`, `test_p2p`
+and `test_ica`.
 Refer to [Build](building.md).
 
 `tests/support` has a simple encoder for each encoding. The decoder tests
@@ -14,6 +15,11 @@ does the same for two sides that send files.
 `tests/support/ica_server.h` makes the data of a Citrix server, with the
 encryption, the compression and all of the older drawing commands.
 `tests/support/color_script.h` makes the full-color commands and pictures.
+
+`tests/support/network_simulator.h` is a network that loses and delays packets.
+`tests/support/router_simulator.h` has routers, a STUN server and a TURN server.
+The tests of the [direct connections](direct-connections.md) use them, and
+they do not wait for real time.
 
 ## Tests on DOS
 
@@ -129,6 +135,18 @@ tests/interop/run.sh build/tools/vncprobe tests/data
 **A recording contains the screen and the typed keys.** Do not record a
 session with private data.
 
+### Direct connections
+
+`tests/interop/p2p.sh` makes five computers with the network namespaces of
+Linux: a client, a server, their two routers, and the internet with the TURN
+server coturn. It examines the path for each kind of router. It needs root,
+but it does not change the network of the system.
+
+```sh
+sudo apt-get install coturn iproute2 iptables
+sudo tests/interop/p2p.sh build/tools/p2pprobe
+```
+
 ## Fuzz tests
 
 `fuzz_session` sends random server data to the VNC client, and `fuzz_ica` does
@@ -137,6 +155,8 @@ VNC server, and `fuzz_peer` sends random messages to the
 [channel](peer-channel.md) between two SolidVNC computers. `fuzz_sign_in` does
 the same for their [sign-in](sign-in.md), and `fuzz_open_id` examines random ID
 tokens and keys.
+`fuzz_p2p` examines the packets and the offers of
+[direct connections](direct-connections.md).
 `fuzz_record` opens random session recordings, and `fuzz_print` opens random
 print jobs. They need clang.
 
@@ -155,6 +175,7 @@ build-fuzz/fuzz/fuzz_open_id -max_total_time=60 corpus/fuzz_open_id
 build-fuzz/fuzz/fuzz_ica -max_total_time=60 corpus/fuzz_ica
 build-fuzz/fuzz/fuzz_record -max_total_time=60 corpus/fuzz_record
 build-fuzz/fuzz/fuzz_print -max_total_time=60 corpus/fuzz_print
+build-fuzz/fuzz/fuzz_p2p -max_total_time=60 corpus/fuzz_p2p
 ```
 
 `fuzz/seeds` has the first part of three encrypted sessions with TigerVNC.

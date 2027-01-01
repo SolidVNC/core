@@ -99,6 +99,18 @@ if(solidvnc_dos)
   target_sources(solidvnc_tls PRIVATE src/tls/random_dos.cpp)
 endif()
 
+# Direct connections between two computers that are behind routers.
+solidvnc_library(p2p
+  src/p2p/congestion.cpp
+  src/p2p/datagram_sockets.cpp
+  src/p2p/direct_connection.cpp
+  src/p2p/offer.cpp
+  src/p2p/path_finder.cpp
+  src/p2p/stun.cpp
+  src/p2p/transport.cpp)
+target_include_directories(solidvnc_p2p PRIVATE ${PROJECT_SOURCE_DIR}/src/base ${PROJECT_SOURCE_DIR}/src/tls)
+target_link_libraries(solidvnc_p2p PUBLIC solidvnc::base PRIVATE solidvnc::tls solidvnc_mbedtls)
+
 solidvnc_library(rfb
   src/rfb/client_session.cpp
   src/rfb/damage_map.cpp
