@@ -71,7 +71,7 @@ TEST_CASE("The expander accepts all data without a failure") {
 }
 
 TEST_CASE("The Basic encryption agrees with a real connection") {
-    const auto layer = makeBasicEncryption(0xA4);
+    const auto layer = makeBasicEncryption(kTestKey);
     Bytes data{1, 2};
     layer->send(data);
     // There is no encryption before the two computers have the key.
@@ -81,7 +81,7 @@ TEST_CASE("The Basic encryption agrees with a real connection") {
     const Layer::Received received = layer->receive(start);
     CHECK_FALSE(received.hasData);
     CHECK(received.needsAnswer);
-    CHECK(layer->answer() == Bytes{4, 0, 0xA4});
+    CHECK(layer->answer() == Bytes{4, 0, kTestKey});
 
     // WinFrame 1.6 and its client sent these bytes for the start of the compression.
     Bytes fromServer{1, 0x47};
@@ -96,8 +96,8 @@ TEST_CASE("The Basic encryption changes its mode") {
     for (const int mode : {6, 7}) {
         CAPTURE(mode);
         // One layer makes the data for the other one, because the two directions are the same.
-        const auto client = makeBasicEncryption(0x11);
-        const auto server = makeBasicEncryption(0x11);
+        const auto client = makeBasicEncryption(kTestKey);
+        const auto server = makeBasicEncryption(kTestKey);
         for (const auto& layer : {client.get(), server.get()}) {
             Bytes start{2, 0};
             layer->receive(start);
@@ -112,7 +112,7 @@ TEST_CASE("The Basic encryption changes its mode") {
         Bytes damaged = message;
         damaged.pop_back();
         // A message that is not correct does not change the mode. It changes the next bytes.
-        CHECK_FALSE(makeBasicEncryption(0x11)->receive(damaged).needsAnswer);
+        CHECK_FALSE(makeBasicEncryption(kTestKey)->receive(damaged).needsAnswer);
 
         CHECK(client->receive(message).needsAnswer);
         const Bytes answer = client->answer();

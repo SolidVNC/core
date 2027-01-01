@@ -16,7 +16,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     // A small limit keeps the test fast.
     options.maxPixels = 256 * 256;
     // With a random key, the same input gives different results.
-    options.basicKey = 0xA4;
+    options.basicKey = std::uint8_t{0xA4};
     fuzzClient<ica::ClientSession>(data, size, options);
     return 0;
 }

@@ -152,6 +152,9 @@ private:
     int bits_ = 0;
 };
 
+/** The key that the client must use with the data of IcaServer. */
+inline constexpr std::uint8_t kTestKey = 0xA4;
+
 /** Makes all of the data that a Citrix server sends. */
 class IcaServer {
 public:
@@ -159,7 +162,7 @@ public:
     struct Options {
         bool encrypt = false;  ///< Use the Basic encryption.
         bool compress = false;
-        std::uint8_t key = 0xA4;  ///< The key that the client selects.
+        std::uint8_t key = kTestKey;  ///< The key that the client selects.
     };
 
     /**

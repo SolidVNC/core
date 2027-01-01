@@ -79,7 +79,7 @@ TEST_CASE("A session gives the same picture with each protection of the data") {
             server.draw(DrawScript().fill({0, 0, 1, 1}, 3)).send(Bytes{5, 2, 1, 1});
             EventLog log;
             ClientOptions options;
-            options.basicKey = 0xA4;
+            options.basicKey = kTestKey;
             const Played played = play(server.data(), log, options);
             CHECK(played.result.reason == EndReason::ServerClosed);
             CHECK(log.last.row(0)[0] == 0x808000);
@@ -179,7 +179,7 @@ TEST_CASE("The session accepts data that stops at each position") {
     IcaServer server({true, true});
     server.draw(makeDrawing());
     ClientOptions options;
-    options.basicKey = 0xA4;
+    options.basicKey = kTestKey;
     for (std::size_t size = 0; size < server.data().size(); size += 7) {
         EventLog log;
         const Bytes part(server.data().begin(), server.data().begin() + static_cast<long>(size));

@@ -90,7 +90,7 @@ std::vector<Drawing> makeDrawings() {
 void decode(const ica::Bytes& data) {
     SessionListener listener;
     ica::ClientOptions options;
-    options.basicKey = 0xA4;
+    options.basicKey = kTestKey;
     ica::ClientSession session(std::make_unique<ReplayStream>(data), listener, options);
     const SessionResult result = session.run();
     if (result.reason == EndReason::ServerClosed) return;
