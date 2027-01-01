@@ -19,7 +19,8 @@ emulator=
 trap '[ -z "$emulator" ] || kill "$emulator" 2>/dev/null || true; rm -rf "$work"' EXIT
 
 # The program asks for the licenses, thus give it many answers.
-yes 2>/dev/null | "$tools/sdkmanager" --install emulator platform-tools "$image" >"$work/sdk.txt" || {
+"$tools/sdkmanager" --install emulator platform-tools "$image" \
+    < <(yes 2>/dev/null) >"$work/sdk.txt" || {
     cat "$work/sdk.txt"
     exit 1
 }
