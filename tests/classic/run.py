@@ -201,8 +201,9 @@ def simulate(tools, program, files, timeout, screen=None):
     program  The path of the program.
     files    The names and the contents of the files that the program can read.
     timeout  The time limit in seconds.
-    screen   A mixin for FakeScreen, or None. For a PowerPC program, its
-             function add_functions() can supply more functions of the system.
+    screen   A mixin for FakeScreen, or None. It can supply more functions of
+             the system: add_functions(functions, arg, sarg, ret) for PowerPC
+             programs, and trap(name, arguments, result) for 68k programs.
     """
     sys.path.insert(0, str(tools))
     powerpc = is_powerpc(program)
@@ -214,7 +215,10 @@ def simulate(tools, program, files, timeout, screen=None):
          "    uc.hook_add(UC_HOOK_CODE, on_code, begin=THREAD_END, end=MEM_SIZE)\n"),
         ("        pc = uc.reg_read(UC_M68K_REG_PC)\n        print(f\"sim68k: CPU",
          "        pc = uc.reg_read(UC_M68K_REG_PC)\n        if intno == 10:\n"
-         "            on_code(uc, pc, 2, _)\n            return\n        print(f\"sim68k: CPU")])
+         "            on_code(uc, pc, 2, _)\n            return\n        print(f\"sim68k: CPU"),
+        ("        if (name == \"NewWindow\" or name == \"NewCWindow\") and screen:\n",
+         "        if hasattr(screen, \"trap\") and screen.trap(name, args, sp):\n            pass\n"
+         "        elif (name == \"NewWindow\" or name == \"NewCWindow\") and screen:\n")])
 
     class Heap(ReusingHeap, sim68k.FakeOS):
         """The fake system for 68k programs."""
