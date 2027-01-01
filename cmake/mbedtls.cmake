@@ -7,7 +7,7 @@ FetchContent_Declare(mbedtls
   URL https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-4.1.2/mbedtls-4.1.2.tar.bz2
   URL_HASH SHA256=392215e5e4846df04e2f4c4516079303bd73edde837d8f3e68fb4d4d7ddf0126
   DOWNLOAD_EXTRACT_TIMESTAMP OFF
-  PATCH_COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_LIST_DIR}/mbedtls-anonymous.cmake
+  PATCH_COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_LIST_DIR}/mbedtls-changes.cmake
   SOURCE_SUBDIR solidvnc-not-used
   EXCLUDE_FROM_ALL)
 FetchContent_MakeAvailable(mbedtls)

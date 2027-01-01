@@ -22,8 +22,8 @@ Citrix Virtual Apps and Desktops. X11 connections will use the same base.
 
 This is early work, and there is no release. The library can connect to a
 VNC server, show the screen, and send the keyboard, the mouse and text. It
-can also be the server for VNC viewers. The RDP client is new. We did not
-test it with a real Windows computer yet.
+can also be the server for VNC viewers. The RDP client is new. We test each
+change with Windows Server.
 Some VNC servers have no encryption. Use them only on a network that you
 trust.
 

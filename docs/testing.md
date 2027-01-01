@@ -3,8 +3,8 @@
 ## Unit tests
 
 There is one test program for each library: `test_base`, `test_tls`,
-`test_rfb`, `test_rdp`, `test_record`, `test_print`, `test_files`, `test_p2p`
-and `test_ica`.
+`test_rfb`, `test_rdp`, `test_rdp_native`, `test_record`, `test_print`,
+`test_files`, `test_p2p` and `test_ica`.
 Refer to [Build](building.md).
 
 `tests/support` has a simple encoder for each encoding. The decoder tests
@@ -15,6 +15,11 @@ does the same for two sides that send files.
 `tests/support/ica_server.h` makes the data of a Citrix server, with the
 encryption, the compression and all of the older drawing commands.
 `tests/support/color_script.h` makes the full-color commands and pictures.
+
+`tests/support/rdp_server.h` makes the data of an RDP server, with each type of
+compressed bitmap. `test_rdp` also compares our decoder with the decoder of
+FreeRDP. `test_rdp_native` compares the sign-in with the values in the
+specifications.
 
 `tests/support/network_simulator.h` is a network that loses and delays packets.
 `tests/support/router_simulator.h` has routers, a STUN server and a TURN server.
@@ -31,6 +36,7 @@ window. The tests of `rfb` read the recordings from `DATA`. Refer to
 ```sh
 sudo apt-get install dosbox-x
 tests/dos/run.sh build-dos/tests/test_base.exe build-dos/tests/test_tls.exe build-dos/tests/test_files.exe
+tests/dos/run.sh build-dos/tests/test_rdp_native.exe
 DATA=tests/data tests/dos/run.sh build-dos/tests/test_rfb.exe
 ```
 
@@ -89,6 +95,7 @@ lossy encodings:
 ```sh
 sudo apt-get install freerdp3-shadow-x11
 tests/interop/rdp.sh build/tools/rdpprobe
+tests/interop/rdp.sh build/tools/nativeprobe
 ```
 
 `tests/interop/xrdp.sh` examines it with xrdp: the sign-in, the keyboard, the
@@ -99,14 +106,23 @@ Use it only on a computer for tests:
 sudo apt-get install xrdp xclip
 sudo systemctl stop xrdp xrdp-sesman
 sudo tests/interop/xrdp.sh build/tools/rdpprobe
+sudo tests/interop/xrdp.sh build/tools/nativeprobe native
 ```
 
-There is no automatic test with a Windows computer.
+`tests/interop/windows.ps1` examines our own RDP client with the RDP server of
+Windows: the sign-in with NLA, the picture with 16, 24 and 32 bits, and the
+keyboard. **The script makes a user, permits remote connections and
+changes the desktop.** Use it only on a Windows Server computer for tests:
 
-## vncprobe and rdpprobe
+```powershell
+tests/interop/windows.ps1 build/tools/Release/nativeprobe.exe
+```
+
+## vncprobe, rdpprobe and nativeprobe
 
 `vncprobe` connects to a VNC server, waits until the picture is stable, and
-stops. `rdpprobe` does the same for RDP. Start them without options to see
+stops. `rdpprobe` does the same for RDP with FreeRDP, and `nativeprobe` with
+our own code. Start them without options to see
 their options. Examples:
 
 ```sh
@@ -170,7 +186,8 @@ To test the [gateway](gateway.md) also, add the path of the program
 ## Fuzz tests
 
 `fuzz_session` sends random server data to the VNC client, and `fuzz_ica` does
-the same for the Citrix client. `fuzz_server` sends random client data to the
+the same for the Citrix client. `fuzz_rdp` does it for our own RDP client, and
+for each part of its sign-in. `fuzz_server` sends random client data to the
 VNC server, and `fuzz_peer` sends random messages to the
 [channel](peer-channel.md) between two SolidVNC computers. `fuzz_sign_in` does
 the same for their [sign-in](sign-in.md), and `fuzz_open_id` examines random ID
@@ -194,6 +211,7 @@ build-fuzz/fuzz/fuzz_peer -max_total_time=60 corpus/fuzz_peer
 build-fuzz/fuzz/fuzz_sign_in -max_total_time=60 corpus/fuzz_sign_in
 build-fuzz/fuzz/fuzz_open_id -max_total_time=60 corpus/fuzz_open_id
 build-fuzz/fuzz/fuzz_ica -max_total_time=60 corpus/fuzz_ica
+build-fuzz/fuzz/fuzz_rdp -max_total_time=60 corpus/fuzz_rdp
 build-fuzz/fuzz/fuzz_record -max_total_time=60 corpus/fuzz_record
 build-fuzz/fuzz/fuzz_print -max_total_time=60 corpus/fuzz_print
 build-fuzz/fuzz/fuzz_p2p -max_total_time=60 corpus/fuzz_p2p
@@ -211,7 +229,7 @@ libraries that use them:
 | Change | Jobs |
 | --- | --- |
 | `rfb`, or its tests | Tests of `rfb`, `record`, `print` and `files` on Linux, TigerVNC and x11vnc, fuzz tests |
-| `rdp`, or its tests | Tests of `rdp` on Linux, macOS and Windows, FreeRDP and xrdp |
+| `rdp`, or its tests | Tests of the two RDP libraries on Linux, macOS, Windows and DOS, FreeRDP, xrdp and Windows Server, fuzz test |
 | `ica`, or its tests | Tests of `ica` on Linux, fuzz test |
 | `record`, or its tests | Tests of `record` on Linux, fuzz test |
 | `print`, or its tests | Tests of `print` on Linux, fuzz test |

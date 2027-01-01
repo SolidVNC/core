@@ -32,7 +32,9 @@ The tests and the tools are off when a different project includes this one.
 
 ## RDP
 
-The RDP library needs FreeRDP 3. On Linux and macOS, install the package:
+[Our own RDP client](rdp.md), `solidvnc::rdp_native`, is always a part of the
+build and needs nothing more. The other RDP library, `solidvnc::rdp`, needs
+FreeRDP 3. On Linux and macOS, install the package:
 
 ```sh
 sudo apt-get install freerdp3-dev  # Ubuntu 24.04 and later
@@ -64,8 +66,8 @@ of them, and then join them with `lipo`. These libraries do not use Kerberos,
 smart cards or the sound system of the computer. The client can still get the
 sound of the server.
 
-Windows XP is the oldest system for RDP. Windows 95, 98, ME and 2000 do not
-have the functions that FreeRDP needs. The library is not ready for iPhone
+Windows XP is the oldest system for FreeRDP. Windows 95, 98, ME and 2000 do not
+have the functions that it needs. Use `solidvnc::rdp_native` there. The library is not ready for iPhone
 and Android.
 
 ## Build for old Windows and macOS with clang-retro
@@ -190,4 +192,4 @@ target_link_libraries(my_viewer PRIVATE solidvnc::rfb)
 ```
 
 For RDP, set `SOLIDVNC_RDP` to `ON` before `add_subdirectory()`, and also link
-with `solidvnc::rdp`.
+with `solidvnc::rdp`. For our own RDP client, link with `solidvnc::rdp_native`.

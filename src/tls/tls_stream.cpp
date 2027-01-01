@@ -19,7 +19,7 @@
 namespace solidvnc::tls {
 namespace {
 
-// ECDH without a certificate. cmake/mbedtls-anonymous.cmake adds this suite.
+// ECDH without a certificate. cmake/mbedtls-changes.cmake adds this suite.
 constexpr int kAnonymousSuite = 0xC019;
 constexpr std::size_t kReadSize = 16 * 1024;
 
@@ -44,20 +44,29 @@ constexpr int kChaCha20[] = {MBEDTLS_TLS1_3_CHACHA20_POLY1305_SHA256,
 constexpr int kAes128[] = {MBEDTLS_TLS1_3_AES_128_GCM_SHA256,
                            MBEDTLS_TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
                            MBEDTLS_TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256};
+/** The old cipher suites with a 256-bit key. */
+constexpr int kOldAes256[] = {MBEDTLS_TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA384,
+                              MBEDTLS_TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA};
+/** The old cipher suites with a 128-bit key. */
+constexpr int kOldAes128[] = {MBEDTLS_TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256,
+                              MBEDTLS_TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA};
 
 /**
  * Make the list of cipher suites, with the best one first.
  * @param minimumKeyBits  The smallest key size.
+ * @param old             True to add the CBC ciphers.
  */
-std::vector<int> selectSuites(int minimumKeyBits) {
+std::vector<int> selectSuites(int minimumKeyBits, bool old = false) {
     std::vector<int> list;
     const auto add = [&](const auto& suites) {
-        list.insert(list.end(), std::begin(suites), std::end(suites));
+        for (const int suite : suites) list.push_back(suite);
     };
     if (!kFastAes) add(kChaCha20);
     add(kAes256);
     if (kFastAes) add(kChaCha20);
     if (minimumKeyBits <= 128) add(kAes128);
+    if (old) add(kOldAes256);
+    if (old && minimumKeyBits <= 128) add(kOldAes128);
     return list;
 }
 
@@ -310,10 +319,16 @@ struct TlsStream::Engine {
     }
 
     /**
-     * Get data from the network.
+     * Get data from the network. Mbed TLS also asks for data after a message
+     * that is not for the caller, for example a session ticket. The data
+     * after this message can be here already.
      * @return False at the end of the stream.
      */
     bool receive() {
+        {
+            const std::scoped_lock lock(mutex);
+            if (inputStart < input.size()) return true;
+        }
         const std::size_t count = inner.readSome(arrived);
         const std::scoped_lock lock(mutex);
         input.assign(arrived.begin(), arrived.begin() + static_cast<std::ptrdiff_t>(count));
@@ -383,7 +398,8 @@ std::unique_ptr<TlsStream> TlsStream::connect(Stream& inner, const ClientSetting
     auto engine = std::make_unique<Engine>(inner);
     engine->configure(MBEDTLS_SSL_IS_CLIENT, settings.anonymous
                                                  ? std::vector<int>{kAnonymousSuite}
-                                                 : selectSuites(settings.minimumKeyBits));
+                                                 : selectSuites(settings.minimumKeyBits,
+                                                                settings.oldCiphers));
     if (settings.anonymous) {
         // TLS 1.3 always has a certificate.
         mbedtls_ssl_conf_max_tls_version(engine->config.get(), MBEDTLS_SSL_VERSION_TLS1_2);
@@ -422,6 +438,12 @@ std::size_t TlsStream::readSome(std::span<std::uint8_t> out) {
             case 0:
             case MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY:
                 return 0;
+            case MBEDTLS_ERR_SSL_FATAL_ALERT_MESSAGE: {
+                const std::scoped_lock lock(engine_->mutex);
+                throw EncryptionError(
+                    "The other computer stopped the encrypted connection (TLS alert " +
+                    std::to_string(mbedtls_ssl_get_fatal_alert(engine_->context.get())) + ").");
+            }
             default:
                 check(result, "read the encrypted data");
         }
@@ -464,6 +486,13 @@ std::optional<ServerIdentity> TlsStream::identity() const {
     const mbedtls_x509_crt* certificate = mbedtls_ssl_get_peer_cert(engine_->context.get());
     if (certificate == nullptr) return std::nullopt;
     return identityOf(*certificate);
+}
+
+std::vector<std::uint8_t> TlsStream::publicKey() const {
+    const mbedtls_x509_crt* certificate = mbedtls_ssl_get_peer_cert(engine_->context.get());
+    if (certificate == nullptr) return {};
+    const mbedtls_x509_buf& key = certificate->pk_raw;
+    return {key.p, key.p + key.len};
 }
 
 }  // namespace solidvnc::tls
