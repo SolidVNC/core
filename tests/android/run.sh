@@ -47,6 +47,11 @@ for program in "$@"; do
     echo "== $name"
     "$adb" push "$program" "$target/$name" >/dev/null
     "$adb" shell "chmod 755 $target/$name && cd $target && SOLIDVNC_TEST_DATA=$target/data \
-        SOLIDVNC_NEEDS_DECODER=1 ./$name" || { echo "FAILED: $name"; "$adb" logcat -d | tail -n 60; state=1; }
+        SOLIDVNC_NEEDS_DECODER=1 ./$name" || {
+        # Show what the system tells about the decoder.
+        echo "FAILED: $name"
+        "$adb" logcat -d | grep -iE "codec|c2|omx|linker|binder.*$name" | tail -n 80
+        state=1
+    }
 done
 exit $state

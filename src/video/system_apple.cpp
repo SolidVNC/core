@@ -123,7 +123,7 @@ CFDictionaryRef makeProperties(CFStringRef name, CFTypeRef value) {
 }
 
 /** The format of all pictures. SolidVNC does the color change, because VideoToolbox did not use the correct matrix. */
-constexpr OSType kFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
+constexpr OSType kFormat = '420v';  // Old SDKs do not have the name kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange.
 
 /** Gives the pixels of a picture in NV12 format while it exists. */
 class Locked {
