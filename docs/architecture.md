@@ -148,10 +148,10 @@ the screen, does the input, and decides who can connect.
 To add an encoding, derive a class from `Encoder` and put it in
 `makeEncoder()`.
 
-Two SolidVNC computers can also chat. `ClientOptions::features`,
+Two SolidVNC computers can also chat and send files. `ClientOptions::features`,
 `ServerOptions::features` and `ServerSession::permit()` select these functions,
 and the two sides must permit them. `PeerChannel` has the messages for the two
-sides. Refer to [the channel between two SolidVNC computers](peer-channel.md).
+sides, and `FileTable` has the file transfers. Refer to [the channel between two SolidVNC computers](peer-channel.md).
 
 ### The path of a picture
 

@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-SolidVNC-Commercial
 #pragma once
 
+#include <cstdint>
+#include <span>
 #include <string>
+
+#include "solidvnc/base/peer_files.h"
 
 namespace solidvnc {
 
@@ -29,6 +33,72 @@ public:
     virtual void onChat(const std::string& text, const std::string& sender) {
         static_cast<void>(text);
         static_cast<void>(sender);
+    }
+
+    // The events of the file transfers. Do not wait for the disk or for a person
+    // in these functions, because the picture waits. An event can also come
+    // immediately after a different thread stopped the transfer.
+
+    /**
+     * The other side offers a file. Call accept() or stop() now or later.
+     * @param id    The transfer.
+     * @param info  The properties. The name is safe.
+     */
+    virtual void onFileOffered(FileId id, const FileInfo& info) {
+        static_cast<void>(id);
+        static_cast<void>(info);
+    }
+
+    /**
+     * The other side wants a file that this side offered.
+     * @param id        The transfer.
+     * @param position  The first byte to send.
+     */
+    virtual void onFileAccepted(FileId id, std::uint64_t position) {
+        static_cast<void>(id);
+        static_cast<void>(position);
+    }
+
+    /**
+     * A part of a file came. Put it in a list for the thread that writes the file.
+     * @param id    The transfer.
+     * @param data  The next bytes. They are not valid after the call.
+     */
+    virtual void onFileData(FileId id, std::span<const std::uint8_t> data) {
+        static_cast<void>(id);
+        static_cast<void>(data);
+    }
+
+    /**
+     * The other side has more of a file on its disk. There is room for more data.
+     * @param id        The transfer.
+     * @param position  The position in the file after the data on the disk.
+     */
+    virtual void onFileConfirmed(FileId id, std::uint64_t position) {
+        static_cast<void>(id);
+        static_cast<void>(position);
+    }
+
+    /**
+     * All of the data of a file came. Call saved() when the file is on the disk.
+     * @param id  The transfer.
+     */
+    virtual void onFileEnded(FileId id) { static_cast<void>(id); }
+
+    /**
+     * The other side has the complete file. This is the end of the transfer.
+     * @param id  The transfer.
+     */
+    virtual void onFileSaved(FileId id) { static_cast<void>(id); }
+
+    /**
+     * The other side stopped a transfer, or does not permit files now.
+     * @param id      The transfer.
+     * @param reason  The cause.
+     */
+    virtual void onFileStopped(FileId id, FileStop reason) {
+        static_cast<void>(id);
+        static_cast<void>(reason);
     }
 };
 

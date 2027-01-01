@@ -56,7 +56,8 @@ ClientSession::ClientSession(std::unique_ptr<Stream> stream, SessionListener& li
       options_(std::move(options)),
       security_(makeSecurityMethods()),
       decoders_(selectDecoders(options_)),
-      peer_(std::make_unique<PeerChannel>(PeerSide::Client, options_.features, listener)) {}
+      peer_(std::make_unique<PeerChannel>(PeerSide::Client, options_.features, listener,
+                                          [this] { sendPeerMessages(); })) {}
 
 ClientSession::~ClientSession() = default;
 
@@ -70,6 +71,8 @@ void ClientSession::send(const ByteWriter& message) {
 }
 
 void ClientSession::interrupt() noexcept { connection_->shutdown(); }
+
+void ClientSession::finish() noexcept { peer_->close(); }
 
 // --- Handshake ---
 
@@ -192,7 +195,9 @@ void ClientSession::step() {
     const std::uint8_t type = reader_.u8();
     if (type == kPeerMessage && peerOffered_) {
         peer_->read(reader_);
-        return sendPeerMessages();
+        // Do not send parts of files here, because the picture would wait.
+        while (sendPeerMessage(&PeerChannel::takeMessage)) {}
+        return;
     }
     switch (type) {
         case kUpdate:
@@ -337,16 +342,25 @@ void ClientSession::readClipboard() {
 
 // --- Messages to the server ---
 
-void ClientSession::sendPeerMessages() {
+bool ClientSession::sendPeerMessage(bool (PeerChannel::*take)(ByteWriter&)) {
     const std::scoped_lock lock(peerMutex_);
-    for (ByteWriter message; peer_->take(message);) send(message);
-}
-
-bool ClientSession::doSendChat(std::string_view text) {
-    if (!peer_->sendChat(text, {})) return false;
-    sendPeerMessages();
+    ByteWriter message;
+    if (!(peer_.get()->*take)(message)) return false;
+    send(message);
     return true;
 }
+
+void ClientSession::sendPeerMessages() {
+    try {
+        while (sendPeerMessage(&PeerChannel::take)) {}
+    } catch (const NetworkError&) {
+        // The thread of run() finds the same failure and reports it.
+    }
+}
+
+PeerFiles* ClientSession::files() noexcept { return &peer_->files(); }
+
+bool ClientSession::doSendChat(std::string_view text) { return peer_->sendChat(text, {}); }
 
 void ClientSession::doSendKey(std::uint32_t keysym, bool down) {
     send(ByteWriter().u8(kKeyEvent).u8(down ? 1 : 0).pad(2).u32(keysym));

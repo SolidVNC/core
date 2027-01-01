@@ -51,28 +51,56 @@ void PeerChannel::start() {
 }
 
 void PeerChannel::permit(Feature permitted) {
-    const std::scoped_lock lock(mutex_);
     permitted = permitted & kPeerFeatures;
-    if (std::exchange(permitted_, permitted) == permitted) return;
-    inUse_ = permitted_ & other_;
-    if (started_) putFeatures();
+    {
+        const std::scoped_lock lock(mutex_);
+        if (std::exchange(permitted_, permitted) == permitted) return;
+        inUse_ = permitted_ & other_;
+        if (started_) putFeatures();
+    }
+    files_.close();
+    send_();
+}
+
+void PeerChannel::close() {
+    {
+        const std::scoped_lock lock(mutex_);
+        other_ = Feature::None;
+        inUse_ = Feature::None;
+        started_ = false;
+    }
+    files_.close();
+    const std::scoped_lock lock(mutex_);
+    output_.clear();
 }
 
 bool PeerChannel::sendChat(std::string_view text, std::string_view sender) {
     if (text.empty() || text.size() > kMaxChat || sender.size() > 0xFF) return false;
-    const std::scoped_lock lock(mutex_);
-    if (!has(inUse_, Feature::Chat)) return false;
-    put(Part::Chat, ByteWriter().u8(kChatMessage).u8(static_cast<std::uint8_t>(sender.size()))
-                        .text(sender).text(text));
+    {
+        const std::scoped_lock lock(mutex_);
+        if (!has(inUse_, Feature::Chat)) return false;
+        put(Part::Chat, ByteWriter().u8(kChatMessage).u8(static_cast<std::uint8_t>(sender.size()))
+                            .text(sender).text(text));
+    }
+    send_();
     return true;
 }
 
 bool PeerChannel::hasOutput() const {
     const std::scoped_lock lock(mutex_);
-    return !output_.empty();
+    return !output_.empty() || !parts_.empty();
 }
 
 bool PeerChannel::take(ByteWriter& out) {
+    if (takeMessage(out)) return true;
+    const std::scoped_lock lock(mutex_);
+    if (parts_.empty()) return false;
+    out = std::move(parts_.front().message);
+    parts_.pop_front();
+    return true;
+}
+
+bool PeerChannel::takeMessage(ByteWriter& out) {
     const std::scoped_lock lock(mutex_);
     if (output_.empty()) return false;
     out = std::move(output_.front());
@@ -81,9 +109,27 @@ bool PeerChannel::take(ByteWriter& out) {
 }
 
 void PeerChannel::put(Part part, const ByteWriter& data) {
-    output_.emplace_back();
-    output_.back().u8(kPeerMessage).u8(static_cast<std::uint8_t>(part))
-        .u16(static_cast<std::uint16_t>(data.size())).bytes(data.data());
+    output_.push_back(makeMessage(part, data));
+}
+
+ByteWriter PeerChannel::makeMessage(Part part, const ByteWriter& data) {
+    return std::move(ByteWriter().u8(kPeerMessage).u8(static_cast<std::uint8_t>(part))
+                         .u16(static_cast<std::uint16_t>(data.size())).bytes(data.data()));
+}
+
+void PeerChannel::sendFileMessage(const ByteWriter& message) {
+    const std::scoped_lock lock(mutex_);
+    put(Part::Files, message);
+}
+
+void PeerChannel::sendFilePart(FileId id, const ByteWriter& message) {
+    const std::scoped_lock lock(mutex_);
+    parts_.push_back({id, makeMessage(Part::Files, message)});
+}
+
+void PeerChannel::removeFileParts(FileId id) {
+    const std::scoped_lock lock(mutex_);
+    std::erase_if(parts_, [id](const FilePart& part) { return part.id == id; });
 }
 
 void PeerChannel::putFeatures() {
@@ -107,13 +153,15 @@ void PeerChannel::read(ByteReader& reader) {
         case Part::Chat:
             if (type == kChatMessage && has(features(), Feature::Chat)) readChat(data);
             break;
+        case Part::Files:
+            files_.read(type, data);
+            break;
     }
 }
 
 void PeerChannel::readFeatures(std::span<const std::uint8_t> data) {
     if (data.size() < 4) failTooShort();
-    std::uint32_t bits = 0;
-    for (const std::uint8_t byte : data.first(4)) bits = bits << 8 | byte;
+    const auto bits = static_cast<std::uint32_t>(readNumber(data.first(4)));
     start();
     bool changed = false;
     {
@@ -122,6 +170,7 @@ void PeerChannel::readFeatures(std::span<const std::uint8_t> data) {
         const Feature now = permitted_ & other_;
         changed = inUse_.exchange(now) != now;
     }
+    for (const FileId id : files_.close()) listener_.onFileStopped(id, FileStop::Refused);
     if (changed) listener_.onFeaturesChanged();
 }
 

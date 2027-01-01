@@ -3,13 +3,18 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
+#include <mutex>
 #include <sstream>
 #include <stdexcept>
+#include <thread>
+#include <vector>
 
 #include "solidvnc/base/byte_reader.h"
 #include "solidvnc/base/byte_writer.h"
 #include "solidvnc/base/endpoint.h"
 #include "solidvnc/base/error.h"
+#include "solidvnc/base/fair_mutex.h"
 #include "solidvnc/base/framebuffer.h"
 #include "solidvnc/base/recording.h"
 #include "solidvnc/base/text.h"
@@ -156,4 +161,44 @@ TEST_CASE("A recording gives the same data again") {
     CHECK_THROWS_AS(ReplayStream{bad}, std::runtime_error);
     std::stringstream wrong("something else");
     CHECK_THROWS_AS(ReplayStream{wrong}, std::runtime_error);
+}
+
+TEST_CASE("A fair lock goes to all of the threads") {
+    FairMutex mutex;
+    int count = 0;
+    SUBCASE("Also if a thread locks again immediately") {
+        bool ready = false;
+        std::thread busy([&] {
+            for (bool stop = false; !stop;) {
+                const std::scoped_lock lock(mutex);
+                ++count;
+                stop = ready;
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+        });
+        // With std::mutex, this loop can need some minutes.
+        for (int last = -1, i = 0; i < 100; ++i) {
+            const std::scoped_lock lock(mutex);
+            CHECK(count >= last);
+            last = count;
+        }
+        {
+            const std::scoped_lock lock(mutex);
+            ready = true;
+        }
+        busy.join();
+    }
+    SUBCASE("Only one thread has the lock") {
+        std::vector<std::thread> threads;
+        for (int i = 0; i < 4; ++i) {
+            threads.emplace_back([&] {
+                for (int j = 0; j < 2000; ++j) {
+                    const std::scoped_lock lock(mutex);
+                    ++count;
+                }
+            });
+        }
+        for (std::thread& thread : threads) thread.join();
+        CHECK(count == 8000);
+    }
 }

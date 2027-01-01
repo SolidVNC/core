@@ -8,6 +8,7 @@
 
 #include "solidvnc/base/byte_reader.h"
 #include "solidvnc/base/byte_writer.h"
+#include "solidvnc/base/fair_mutex.h"
 #include "solidvnc/base/session.h"
 #include "solidvnc/base/stream.h"
 #include "solidvnc/rfb/compression.h"
@@ -78,11 +79,13 @@ public:
     ~ClientSession() override;
 
     Feature features() const noexcept override;
+    PeerFiles* files() noexcept override;
 
 protected:
     void open() override;
     void step() override;
     void interrupt() noexcept override;
+    void finish() noexcept override;
     void doSendKey(std::uint32_t keysym, bool down) override;
     void doSendPointer(Point position, std::uint8_t buttons) override;
     void doSendClipboard(std::string_view text) override;
@@ -157,7 +160,14 @@ private:
      */
     void send(const ByteWriter& message);
 
-    /** Send the messages of the channel to the other SolidVNC computer. */
+    /**
+     * Send one message of the channel to the other SolidVNC computer.
+     * @param take  Gets the message from the channel.
+     * @return False if there is no message.
+     */
+    bool sendPeerMessage(bool (PeerChannel::*take)(ByteWriter&));
+
+    /** Send all messages of the channel, for a thread of the program. */
     void sendPeerMessages();
 
     std::unique_ptr<Connection> connection_;
@@ -177,7 +187,7 @@ private:
     std::atomic<bool> canResize_{false};
 
     std::unique_ptr<PeerChannel> peer_;
-    std::mutex peerMutex_;      ///< Keeps the sequence of the messages of the channel.
+    FairMutex peerMutex_;       ///< Keeps the sequence of the messages of the channel.
     bool peerOffered_ = false;  ///< The server knows that this client has the channel.
 };
 

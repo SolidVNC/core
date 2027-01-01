@@ -4,10 +4,13 @@
 #include <atomic>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <mutex>
 #include <span>
 #include <string_view>
+#include <utility>
 
+#include "file_table.h"
 #include "solidvnc/base/byte_reader.h"
 #include "solidvnc/base/byte_writer.h"
 #include "solidvnc/base/feature.h"
@@ -16,29 +19,31 @@
 namespace solidvnc::rfb {
 
 /** The features that use the channel. */
-inline constexpr Feature kPeerFeatures = Feature::Chat;
-
-/** The two sides of the channel. */
-enum class PeerSide { Client, Server };
+inline constexpr Feature kPeerFeatures =
+    Feature::Chat | Feature::FilesToServer | Feature::FilesToClient;
 
 /**
  * One side of the channel between two SolidVNC computers. The two sides use
  * the same class. docs/peer-channel.md has the format of the messages.
  *
  * The object does not send. It keeps the messages, and the session gets them
- * with take(). read() is only for the thread of the session. All threads can
- * use the other functions.
+ * with take(). start(), read() and close() are only for the thread of the
+ * session, which then looks for messages. All threads can use the other
+ * functions, which call the function of the session that sends.
  */
-class PeerChannel {
+class PeerChannel final : private FileOutput {
 public:
     /**
      * Make a side of the channel. It is closed until start() or read().
      * @param side       This side.
      * @param permitted  The features that this side permits.
      * @param listener   Receives the events. It must exist longer than the channel.
+     * @param send       Sends the messages that wait, or starts a thread that does.
      */
-    PeerChannel(PeerSide side, Feature permitted, PeerListener& listener)
-        : side_(side), listener_(listener), permitted_(permitted & kPeerFeatures) {}
+    PeerChannel(PeerSide side, Feature permitted, PeerListener& listener,
+                std::function<void()> send)
+        : side_(side), listener_(listener), send_(std::move(send)), files_(side, *this, listener),
+          permitted_(permitted & kPeerFeatures) {}
 
     /** Tell if this side permits a feature, thus if the channel is useful. */
     bool useful() const;
@@ -56,7 +61,13 @@ public:
     void permit(Feature permitted);
 
     /** Get the features that the two sides permit now. */
-    Feature features() const noexcept { return inUse_; }
+    Feature features() const noexcept override { return inUse_; }
+
+    /** Get the file transfers. */
+    PeerFiles& files() noexcept { return files_; }
+
+    /** Stop all functions at the end of the session. */
+    void close();
 
     /**
      * Send a chat message.
@@ -76,15 +87,40 @@ public:
     bool hasOutput() const;
 
     /**
-     * Get the next message to send.
+     * Get the next message to send. The parts of files come last.
      * @param out  The destination.
      * @return False if there is no message.
      */
     bool take(ByteWriter& out);
 
+    /**
+     * Get the next message that is not a part of a file.
+     * @param out  The destination.
+     * @return False if there is no message.
+     */
+    bool takeMessage(ByteWriter& out);
+
 private:
     /** The parts of the channel. */
-    enum class Part : std::uint8_t { Control = 0, Chat = 1 };
+    enum class Part : std::uint8_t { Control = 0, Chat = 1, Files = 2 };
+
+    /** A part of a file that waits. */
+    struct FilePart {
+        FileId id;
+        ByteWriter message;
+    };
+
+    void sendFileMessage(const ByteWriter& message) override;
+    void sendFilePart(FileId id, const ByteWriter& message) override;
+    void removeFileParts(FileId id) override;
+    void sendNow() override { send_(); }
+
+    /**
+     * Make a message of the channel.
+     * @param part  The part of the channel.
+     * @param data  The data.
+     */
+    static ByteWriter makeMessage(Part part, const ByteWriter& data);
 
     /**
      * Add a message to the list. The caller has the lock.
@@ -110,12 +146,15 @@ private:
 
     const PeerSide side_;
     PeerListener& listener_;
+    const std::function<void()> send_;
+    FileTable files_;  ///< It has its own lock. Do not call it with the lock of this object.
     std::atomic<Feature> inUse_{Feature::None};
     mutable std::mutex mutex_;  ///< Protects the values below.
     Feature permitted_;
     Feature other_ = Feature::None;  ///< The features that the other side permits.
     bool started_ = false;
     std::deque<ByteWriter> output_;
+    std::deque<FilePart> parts_;
 };
 
 }  // namespace solidvnc::rfb

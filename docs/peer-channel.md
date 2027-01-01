@@ -9,7 +9,7 @@ The third column tells what the core has now.
 | Function | Direction | State |
 | --- | --- | --- |
 | Chat | The two directions | Ready |
-| Files | The two directions, each with its own permission | Design only |
+| Files | The two directions, each with its own permission | Ready |
 | Sound | From the server to the client | Design only |
 | Printing | From the server to the client | Has a number, no design |
 
@@ -98,8 +98,8 @@ read a file or a directory that the other side did not offer. The server
 program decides where a file goes, and the client user does the same.
 
 Each message starts with its type (1 byte) and the number of the transfer (4
-bytes). The sender of the file selects the number, and the two directions have
-different numbers.
+bytes). The sender of the file selects the number. The client uses odd numbers and
+the server uses even numbers, and no side uses a number again.
 
 | Type | Sent by | Other data |
 | --- | --- | --- |
@@ -107,8 +107,9 @@ different numbers.
 | 2, accept | The receiver | The first position to send (8 bytes), the limit (4 bytes) |
 | 3, data | The sender | Up to 32768 bytes of the file |
 | 4, received | The receiver | The position after the bytes that are on the disk (8 bytes) |
-| 5, end | The sender | None. The file is complete. |
+| 5, end | The sender | None. All of the data was sent. |
 | 6, stop | The two sides | The reason (1 byte): 0 cancelled, 1 refused, 2 no access to the file, 3 no space on the disk, 4 interrupted, 5 other |
+| 7, saved | The receiver | None. The complete file is on the disk. |
 
 - The sender stops when the data after the last position is equal to the
   limit. The usual limit is 1 MB. A slow disk thus does not fill the memory.
@@ -117,6 +118,9 @@ different numbers.
 - An offer can stay without an answer, and a last position can stay the same,
   for example while the screen of the server is locked. This is a pause. No
   side stops a transfer because of the time.
+- The receiver sends no "received" message after the end message. The sender
+  keeps the transfer until the "saved" message, thus it knows that the file is
+  safe.
 - After the reason "interrupted", the sender can offer the same file again, and
   the receiver can continue from its last position.
 - The name can have directories with `/` between them, for a folder. The
@@ -125,9 +129,46 @@ different numbers.
   also refuses a part that ends with a dot or a space.
 - The receiver writes to a temporary name, and gives the file its name at the
   end message. It also compares the size.
-- A side stops all transfers in a direction when that permission ends.
+- A side stops all transfers in a direction when that permission ends. It also
+  sends the stop messages, because the other side can have offered a file
+  before it knew about the change.
+- Each side can stop a transfer at each time. Messages for a transfer that does
+  not exist now are thus not an error. Other incorrect messages are an error,
+  for example more data than the limit.
 - There can be 4 transfers at one time in each direction. The sender keeps the
   other files for later.
+
+### Files in the program
+
+The core does not use the disk for a transfer. `PeerFiles` has the functions,
+and `PeerListener` has the events. The client gets `PeerFiles` from
+`Session::files()`, and the server gets it from `ServerSession::files()`. The
+two sides have the same functions.
+
+| Step | Sender | Receiver |
+| --- | --- | --- |
+| 1 | `offer()` | `onFileOffered()` |
+| 2 | `onFileAccepted()` | `accept()`, now or later |
+| 3 | `send()` while `room()` is not 0 | `onFileData()`, and `confirm()` after the disk has the data |
+| 4 | `end()` | `onFileEnded()` |
+| 5 | `onFileSaved()` | `saved()` after the file has its name |
+
+- The events come in the thread of the session. This thread must not wait for
+  the disk, thus the program writes the data in a different thread.
+- All threads can call the functions.
+- To make a pause, the receiver does not call `confirm()`.
+- `isSafeFileName()` has the rules for the names. The core uses it before
+  `onFileOffered()`. The program must also make sure that a directory in the
+  path is not a link to a different location.
+- The session keeps up to 1 MB for each transfer that it sends, also if the
+  other side gives a larger limit.
+
+### Files and the picture
+
+The server sends one part of a file after each update of the picture. Chat and
+the answers for files go before the parts of files. On the client, the threads
+get the connection in the sequence of their requests (`FairMutex`). A key or a
+mouse message thus waits for one part and not for the full file.
 
 ## Sound
 

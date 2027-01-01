@@ -223,10 +223,15 @@ public:
 
     /**
      * Change the functions that this client can use. All threads can call this
-     * function, and also the listener, for example in onSignIn().
+     * function, and also the listener, for example in onSignIn(). The file
+     * transfers in a direction that is not permitted now end, and the listener
+     * of the server gets no event for them.
      * @param features  The functions.
      */
     void permit(Feature features);
+
+    /** Get the file transfers. They are in use while the session has a connection. */
+    PeerFiles& files() noexcept;
 
     /**
      * Send a chat message. The function does not wait.
@@ -276,6 +281,9 @@ private:
 
     /** Send the changes until the session ends. This function has its own thread. */
     void sendChanges();
+
+    /** Tell the thread that sends to look for changes. */
+    void wakeSender();
 
     /** Tell if there is an update of the picture to send now. The caller has the lock. */
     bool canUpdate() const;
