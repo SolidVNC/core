@@ -129,6 +129,7 @@ public:
     }
     rfb::Decision onApprove() override {
         std::this_thread::sleep_for(approvalTime);
+        if (approve) approve();
         return approval;
     }
     void onConnected(bool value) override {
@@ -157,6 +158,7 @@ public:
 
     rfb::Decision approval = rfb::Decision::accept();
     std::chrono::milliseconds approvalTime{0};
+    std::function<void()> approve;  ///< More work for onApprove().
     rfb::ServerScreen* screen = nullptr;  ///< Set this value to permit a new size.
 
     rfb::SignInMethod method{};
@@ -520,6 +522,23 @@ TEST_CASE("The size of the screen changes from the two sides") {
     const Framebuffer photo = photoScreen({640, 480});
     show(screen, photo);
     CHECK(link.shows(photo));
+}
+
+TEST_CASE("A server can select the picture after the sign-in") {
+    rfb::ServerScreen first(kSize, "first");
+    rfb::ServerScreen second({70, 30}, "second");
+    Framebuffer picture;
+    picture.resize({70, 30});
+    picture.fill({0, 0, 70, 30}, 0x00336699U);
+    show(second, picture);
+    std::promise<rfb::ServerSession*> session;
+    Link link(first, {}, {}, "secret", [&](ServerLog& log) {
+        log.approve = [&, future = session.get_future().share()] { future.get()->setScreen(second); };
+    });
+    session.set_value(link.serverSession.get());
+    CHECK(link.shows(picture));
+    CHECK(link.clientLog.names == std::vector<std::string>{"second"});
+    CHECK_THROWS_AS(link.serverSession->setScreen(first), std::logic_error);
 }
 
 TEST_CASE("ServerScreen refuses values that are not correct") {
