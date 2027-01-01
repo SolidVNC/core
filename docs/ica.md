@@ -50,6 +50,29 @@ An ICA packet has one command byte, then optional data. The maximum is 2048
 bytes. If the compression or the encryption is on, more headers come before
 the packets.
 
+### The layers
+
+The configuration file of the WinFrame 1.6 client (source 8) gives the
+protocol layers of each connection type. For TCP/IP they are:
+
+| Layer | Name in the file | Function |
+| --- | --- | --- |
+| 1 | `RFrame` | The header that divides the stream into buffers |
+| 2 | `Encrypt` | The encryption |
+| 3 | `Compress` | The compression |
+| 4 | `ICA 3.0` | The commands, the text screen and the virtual channels |
+
+The file has an `On` value for each of the layers 1 to 3. Thus it is possible
+that the client can operate without encryption and without compression. A
+recording is then much easier to read. The buffers have a maximum of 530
+bytes in this version.
+
+A serial connection uses `Frame` and `Reliable` in place of `RFrame`. They
+add a 16-bit CRC and send lost data again.
+
+The virtual channels of this version are for the graphics (`Thinwire3.0`),
+the disks, the printers, the clipboard and the serial ports.
+
 ### The ICA Browser service
 
 Old servers have this service on UDP port 1604. It gives the names of the
@@ -111,8 +134,12 @@ the two directions to a [recording](testing.md#recordings).
 5. Do only one thing in each recording, for example sign in, or press one
    key. Then close the session. The program writes the file at the end.
 
-An old server, for example MetaFrame 1.8, is the best start. Its picture
+An old server, for example WinFrame 1.6, is the best start. Its picture
 format is from the time of the patents. The modern formats come later.
+
+The setup program of WinFrame 1.6 starts in QEMU with a 486 processor
+(`-M pc,acpi=off -cpu 486 -m 32`). It stops with an error if the processor is
+a Pentium.
 
 ## Sources
 
@@ -123,3 +150,4 @@ format is from the time of the patents. The modern formats come later.
 5. D. Song, [Citrix ICA Basic Encryption](https://seclists.org/bugtraq/2000/Mar/330), 2000
 6. [US 6118899](https://patents.google.com/patent/US6118899A/en), the compression of text
 7. [US 6016535](https://patents.google.com/patent/US6016535), the cache for pictures
+8. Citrix, `MODULE.INI` on the DOS client disk of WinFrame 1.6, 1996. It is a text file with comments.
