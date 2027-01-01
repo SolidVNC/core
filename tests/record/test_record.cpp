@@ -127,14 +127,15 @@ TEST_CASE("A player shows what the recorder got") {
     Playback playback(file);
     Viewer& viewer = playback.viewer;
     REQUIRE(playback.shows(photoScreen({100, 80})));
-    REQUIRE(viewer.waitFor([&] { return viewer.names.size() == 2; }));
+    REQUIRE(viewer.waitFor([&] {
+        return viewer.names.size() == 2 && viewer.chat.size() == 2 && viewer.sound == 9600 &&
+               viewer.cursor == makeCursor();
+    }));
     CHECK(playback.player.complete());
     CHECK(playback.player.startTime() > 1'600'000'000);
     CHECK(viewer.sizes == std::vector<Size>{kSize, {100, 80}});
     CHECK(viewer.monitors == std::vector<Monitor>{{7, {0, 0, 100, 80}, 0}});
     CHECK(viewer.names == std::vector<std::string>{"first name", "second name"});
-    CHECK(viewer.cursor == makeCursor());
-    CHECK(viewer.sound == 9600);
     CHECK(viewer.chat == std::vector<std::string>{"Kim: Hello", ": The size changes"});
     CHECK_FALSE(playback.player.sendChat("no"));
 
