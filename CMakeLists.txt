@@ -116,7 +116,8 @@ if(SOLIDVNC_RDP)
     src/rdp/engine.cpp
     src/rdp/errors.cpp
     src/rdp/input.cpp
-    src/rdp/pointer.cpp)
+    src/rdp/pointer.cpp
+    src/rdp/sound.cpp)
   target_link_libraries(solidvnc_rdp PUBLIC solidvnc::base PRIVATE solidvnc::tls solidvnc_freerdp)
 endif()
 

@@ -63,6 +63,7 @@ EnableSyslog=false
 [Channels]
 drdynvc=true
 cliprdr=true
+rdpsnd=true
 [Xvnc]
 name=Xvnc
 lib=libvnc.so
@@ -118,7 +119,33 @@ printf "from the server" | xclip -selection clipboard
 expect keyboard grep -qxF 'typed ~#{}' "$home/typed"
 expect clipboard-to-server grep -qF 'from the client' "$home/clip"
 expect clipboard-from-server grep -qF 'clipboard: from the server' "$work/text.log"
+
+# A program in the session plays one second of sound. It writes to the socket of
+# xrdp, as the sound module of xrdp for PulseAudio does.
+cat >"$work/play.py" <<'EOF'
+import os, socket, struct
+server = socket.socket(socket.AF_UNIX)
+path = os.environ["XRDP_PULSE_SINK_SOCKET"]
+if "/" not in path:
+    path = os.path.join(os.environ["XRDP_SOCKET_PATH"], path)
+server.connect(path)
+sound = struct.pack("<hh", 1000, -2000) * 44100
+for start in range(0, len(sound), 8192):
+    part = sound[start:start + 8192]
+    server.sendall(struct.pack("<II", 0, len(part) + 8) + part)
+EOF
+connect sound -a "$work/sound.raw" -q 3000 -k "python3 $work/play.py 2>sound-error
+"
+expect sound-format grep -qF 'sound: 44100 Hz, 2 channels' "$work/sound.log"
+expect sound-samples python3 - "$work/sound.raw" <<'EOF'
+import sys
+sound = open(sys.argv[1], "rb").read()
+# FreeRDP can drop parts that come too early, because the test does not wait.
+correct = sound.count(bytes([0xE8, 3, 0x30, 0xF8]))
+sys.exit(0 if correct * 4 > max(len(sound) * 0.95, 8192) else f"{correct} of {len(sound) // 4}")
+EOF
 if [ $failed != 0 ]; then
+  cat "$home/sound-error" || true
   cat "$work/all.log" "$work/xrdp.log" "$work/sesman.log"
 fi
 exit $failed

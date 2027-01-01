@@ -16,14 +16,24 @@ using namespace solidvnc;
  */
 int main(int count, char** values) {
     ProbeOptions options;
-    if (!readArguments(count, values, options, [](char, const std::string&) { return false; })) {
-        std::fprintf(stderr, "usage: rdpprobe [options] HOST[::PORT]\n%s", kProbeHelp);
+    std::string sound;
+    const auto readOther = [&](char letter, const std::string& value) {
+        if (letter == 'a') sound = value;
+        return letter == 'a';
+    };
+    if (!readArguments(count, values, options, readOther)) {
+        std::fprintf(stderr,
+                     "usage: rdpprobe [options] HOST[::PORT]\n"
+                     "  -a FILE   play the sound: write its samples to this file\n%s",
+                     kProbeHelp);
         return 2;
     }
     try {
         rdp::ClientOptions client;
         client.minimumKeyBits = options.minimumKeyBits;
+        client.sound = !sound.empty();
         Probe events;
+        if (client.sound) events.writeSound(sound);
         rdp::ClientSession session(parseEndpoint(options.address, rdp::kDefaultPort), events,
                                    client);
         return operate("rdpprobe", session, events, options);

@@ -68,7 +68,7 @@ tests/interop/rdp.sh build/tools/rdpprobe
 ```
 
 `tests/interop/xrdp.sh` examines it with xrdp: the sign-in, the keyboard, the
-clipboard and a new screen size. **The script makes a user and removes it.**
+clipboard, a new screen size and the sound. **The script makes a user and removes it.**
 Use it only on a computer for tests:
 
 ```sh

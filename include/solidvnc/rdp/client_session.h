@@ -25,6 +25,12 @@ struct ClientOptions {
      */
     int minimumKeyBits = 128;
 
+    /**
+     * Play the sound here, with SessionListener::onSound(). If this is false,
+     * the server does not send its sound.
+     */
+    bool sound = false;
+
     /** The maximum number of pixels of the remote picture. */
     std::uint64_t maxPixels = 64ULL * 1024 * 1024;
 

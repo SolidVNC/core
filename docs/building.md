@@ -61,7 +61,8 @@ The program then does not need the FreeRDP package of the system:
 Build for Linux on the oldest system that the package must support, for
 example Debian 12. For one macOS program with the two processors, build each
 of them, and then join them with `lipo`. These libraries do not use Kerberos,
-smart cards or sound.
+smart cards or the sound system of the computer. The client can still get the
+sound of the server.
 
 Windows XP is the oldest system for RDP. Windows 95, 98, ME and 2000 do not
 have the functions that FreeRDP needs. The library is not ready for iPhone

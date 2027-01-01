@@ -30,7 +30,8 @@ target_include_directories(test_tls PRIVATE ${PROJECT_SOURCE_DIR}/src/tls)
 target_link_libraries(test_tls PRIVATE solidvnc_mbedtls)
 
 if(SOLIDVNC_RDP)
-  solidvnc_test(rdp rdp/test_clipboard.cpp rdp/test_input.cpp rdp/test_session.cpp)
+  solidvnc_test(rdp rdp/test_clipboard.cpp rdp/test_input.cpp rdp/test_session.cpp
+    rdp/test_sound.cpp)
   target_include_directories(test_rdp PRIVATE ${PROJECT_SOURCE_DIR}/src/rdp)
   target_link_libraries(test_rdp PRIVATE solidvnc::rdp solidvnc_freerdp)
 endif()

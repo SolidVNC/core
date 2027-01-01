@@ -83,12 +83,13 @@ session. FreeRDP does the protocol and opens the network connection.
 | `KeyTranslator` | Changes key symbols to RDP keys |
 | `MouseTranslator` | Changes button states to RDP mouse events |
 | `Clipboard` | Exchanges text with the clipboard of the server |
+| `Sound` | Gives the sound of the server to the listener |
 
 | Part | Supported now |
 | --- | --- |
 | Security | Network Level Authentication (NLA), and TLS without NLA |
 | Encodings | Those of FreeRDP without H.264: RemoteFX, NSCodec, ClearCodec, planar and others |
-| Other functions | Mouse pointer shape, desktop size, clipboard text with all Unicode characters |
+| Other functions | Mouse pointer shape, desktop size, clipboard text with all Unicode characters, sound |
 
 The sign-in has the same sequence as in VNC: `onSecurity()`, `onIdentity()`
 and then `onCredentials()`. The user can type `DOMAIN\user` as the user name.
@@ -101,6 +102,16 @@ thread of `run()` does it. They do not wait for the network.
 
 FreeRDP is C code, and an exception must not go through it. `Engine::guard()`
 keeps the exception, and the thread throws it when FreeRDP returned.
+
+### Sound
+
+Set `ClientOptions::sound` to get the sound of the server. The listener gets
+samples with `SessionListener::onSound()`. They are signed 16-bit values with
+one or two channels. The viewer plays them with the functions of its system.
+
+`Sound` is a sound device for FreeRDP. FreeRDP decompresses the sound, and
+`Sound` applies the volume of the server. The thread of `run()` also draws the
+picture, thus `onSound()` must not wait. Keep the samples in a buffer.
 
 ### Keys
 
@@ -183,7 +194,7 @@ stop the capture or the other clients.
 - Clipboard text has only the Latin-1 characters. Other characters become
   question marks.
 - `requestDesktopSize()` asks for one screen.
-- The RDP client has no sound, printers, local disks or gateway.
+- The RDP client has no microphone, printers, local disks or gateway.
 - An RDP server without TLS, for example Windows XP, does not operate with the
   RDP client. The old RDP encryption is not safe.
 - xrdp 0.9 sometimes stops the connection while the screen size changes. The

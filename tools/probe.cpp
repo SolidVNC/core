@@ -101,6 +101,15 @@ void Probe::onLayoutChanged(Size size, const std::vector<Monitor>& monitors) {
 
 void Probe::onClipboard(const std::string& text) { std::printf("clipboard: %s\n", text.c_str()); }
 
+void Probe::onSound(const SoundFormat& format, std::span<const std::int16_t> samples) {
+    if (format != soundFormat_) {
+        std::printf("sound: %d Hz, %d channels\n", format.rate, format.channels);
+        soundFormat_ = format;
+    }
+    sound_.write(reinterpret_cast<const char*>(samples.data()),
+                 static_cast<std::streamsize>(samples.size_bytes()));
+}
+
 void Probe::onUpdate(const Framebuffer& picture, const std::vector<Rect>&) {
     const std::scoped_lock lock(mutex_);
     picture_ = picture;

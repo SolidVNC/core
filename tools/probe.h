@@ -5,6 +5,7 @@
 
 #include <chrono>
 #include <condition_variable>
+#include <fstream>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -82,6 +83,13 @@ public:
     void onClipboard(const std::string& text) override;
     void onUpdate(const Framebuffer& picture, const std::vector<Rect>& damage) override;
     void onStateChanged(SessionState state) override;
+    void onSound(const SoundFormat& format, std::span<const std::int16_t> samples) override;
+
+    /**
+     * Write the sound samples to a file, without a header.
+     * @param path  The file.
+     */
+    void writeSound(const std::string& path) { sound_.open(path, std::ios::binary); }
 
     /**
      * Set the credentials for a sign-in when the environment has none.
@@ -107,6 +115,8 @@ private:
     std::condition_variable changed_;
     Framebuffer picture_;
     std::optional<Credentials> credentials_;  ///< For a sign-in without the environment variables.
+    std::ofstream sound_;  ///< The file for the sound, if it is open.
+    SoundFormat soundFormat_{0, 0};  ///< The format before.
     int updates_ = 0;
     bool ended_ = false;
 };
