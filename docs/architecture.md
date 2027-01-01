@@ -15,6 +15,7 @@
 | `solidvnc::record` | `src/record` | The [session recordings](session-recordings.md): a recorder and a player |
 | `solidvnc::files` | `src/files` | The [files of a transfer](peer-channel.md#files-on-the-disk): the list of the transfers, and the disk |
 | `solidvnc::print` | `src/print` | The pages of a [print job](printing.md) as pictures |
+| `solidvnc::policy` | `src/policy` | The [policies](policy.md) that an administrator makes for many computers |
 | `solidvnc::ica` | `src/ica` | The client side of Citrix ICA, for WinFrame and all later servers. Refer to [ICA](ica.md). |
 
 `rfb`, `rdp`, `rdp_native` and `p2p` use `tls`, and all of them use `base`. `record` uses `rfb` for

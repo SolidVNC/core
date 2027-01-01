@@ -11,6 +11,12 @@
 namespace solidvnc {
 
 /**
+ * Remove the spaces and the ends of lines at the start and at the end.
+ * @param text  The text.
+ */
+std::string_view trim(std::string_view text);
+
+/**
  * Change Latin-1 text to UTF-8.
  * @param text  The Latin-1 text.
  */
