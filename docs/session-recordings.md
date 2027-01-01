@@ -19,8 +19,7 @@ connection.
   end, and the player can use it.
 
 A recording starts only when the program makes a `Recorder`. The file has no
-encryption. Put it in a directory that only the owner can open, and use
-`FileAccess::Owner`.
+encryption. Put it in a directory that only the owner can open.
 
 ## Record
 
@@ -32,15 +31,19 @@ encryption. Put it in a directory that only the owner can open, and use
   with VNC, RDP and Citrix sessions.
 
 The program gives the sound and the chat with `addSound()` and `addChat()`.
-`pause()` makes a pause, and the recording then has no data from that time. The
-file is an `OutputStream`, thus the program selects where it goes. If `write()`
-of the file fails, for example because the disk is full, the recording ends
-and the program gets a message.
+`pause()` makes a pause, and the recording then has no data from that time.
+
+`createRecording()` makes the file for the recorder. Only its owner can read it.
+The function does not replace a file. Windows uses the permissions of the
+directory. The name must end with `kFileExtension`, which is `.svr`. The recorder
+accepts all types of `OutputStream`, thus a program can also use a different
+destination. If `write()` fails, for example because the disk is full, the
+recording ends and the program gets a message.
 
 ## Play
 
-`Player` is a `Session`, thus a viewer shows a recording in the same window as
-a connection. It has more functions: `pause()`, `setSpeed()`, `seek()`,
+`openRecording()` opens a file for the player. `Player` is a `Session`, thus a
+viewer shows a recording in the same window as a connection. It has more functions: `pause()`, `setSpeed()`, `seek()`,
 `position()` and `duration()`. At the end of the file, it waits for `seek()` or
 `stop()`. There is sound only at the usual speed.
 
