@@ -4,7 +4,6 @@
 #include <VideoToolbox/VideoToolbox.h>
 #include <dlfcn.h>
 
-#include <cstdio>
 #include <utility>
 #include <vector>
 
@@ -322,9 +321,24 @@ public:
             // VideoToolbox changes the range of the values to kFormat, but not the matrix.
             colors_ = {values->colors.matrix, false};
         }
-        if (!sequence.empty() && !picture.empty() && !open(sequence, picture)) return false;
-        if (session_ == nullptr || data.empty()) return false;
+        const bool isStart = !sequence.empty() && !picture.empty();
+        if ((!isStart || open(sequence, picture)) && decodeUnits(data, target)) return true;
+        // On some computers, the decoder of the hardware fails at the start of a
+        // video. Then the decoder without hardware must do the work.
+        if (!isStart || !hardware_) return false;
+        hardware_ = false;
+        close();
+        return open(sequence, picture) && decodeUnits(data, target);
+    }
 
+private:
+    /**
+     * Decode the units of a frame.
+     * @param data    The units that have pixels, with their lengths.
+     * @param target  Receives the picture.
+     */
+    bool decodeUnits(std::vector<std::uint8_t>& data, const VideoTarget& target) {
+        if (session_ == nullptr || data.empty()) return false;
         Owned<CMBlockBufferRef> block;
         Owned<CMSampleBufferRef> sample;
         const std::size_t length = data.size();
@@ -338,16 +352,10 @@ public:
         done_ = false;
         // Without flags, the function calls receive() before its end.
         const OSStatus status = VTDecompressionSessionDecodeFrame(session_, sample.get(), 0, nullptr, nullptr);
-        std::fprintf(stderr, "TEMP decode %d done %d\n", static_cast<int>(status), done_);
-        if (!done_) {
-            const OSStatus waited = VTDecompressionSessionWaitForAsynchronousFrames(session_);
-            std::fprintf(stderr, "TEMP wait %d done %d\n", static_cast<int>(waited), done_);
-        }
         target_ = nullptr;
         return status == noErr && done_;
     }
 
-private:
     /**
      * Start a session, if the units are new.
      * @param sequence  The sequence unit.
@@ -358,19 +366,18 @@ private:
         const std::uint8_t* const sets[] = {sequence.data(), picture.data()};
         const std::size_t sizes[] = {sequence.size(), picture.size()};
         Owned<CMFormatDescriptionRef> format;
-        const OSStatus made = Library::get().makeFormat(nullptr, 2, sets, sizes, kLengthBytes, format.out());
-        std::fprintf(stderr, "TEMP format %d\n", static_cast<int>(made));
-        if (made != noErr) return false;
+        if (Library::get().makeFormat(nullptr, 2, sets, sizes, kLengthBytes, format.out()) != noErr) return false;
         if (session_ != nullptr && CMFormatDescriptionEqual(format.get(), format_.get())) return true;
         close();
         *format_.out() = format.release();
         const Owned<CFNumberRef> type(makeNumber(static_cast<int>(kFormat)));
         const Owned<CFDictionaryRef> output(makeProperties(kCVPixelBufferPixelFormatTypeKey, type.get()));
+        // This is kVTVideoDecoderSpecification_EnableHardwareAcceleratedVideoDecoder. Old systems ignore it.
+        const Owned<CFDictionaryRef> decoder(makeProperties(CFSTR("EnableHardwareAcceleratedVideoDecoder"),
+                                                            hardware_ ? kCFBooleanTrue : kCFBooleanFalse));
         const VTDecompressionOutputCallbackRecord callback{&Decoder::receive, this};
-        const OSStatus created =
-            VTDecompressionSessionCreate(nullptr, format_.get(), nullptr, output.get(), &callback, &session_);
-        std::fprintf(stderr, "TEMP session %d\n", static_cast<int>(created));
-        if (created != noErr) {
+        if (VTDecompressionSessionCreate(nullptr, format_.get(), decoder.get(), output.get(), &callback, &session_) !=
+            noErr) {
             session_ = nullptr;
             return false;
         }
@@ -390,10 +397,8 @@ private:
      * @param status   The result.
      * @param picture  The picture, or null.
      */
-    static void receive(void* self, void*, OSStatus status, VTDecodeInfoFlags flags, CVImageBufferRef picture, CMTime,
+    static void receive(void* self, void*, OSStatus status, VTDecodeInfoFlags, CVImageBufferRef picture, CMTime,
                         CMTime) {
-        std::fprintf(stderr, "TEMP receive %d flags %u picture %p\n", static_cast<int>(status),
-                     static_cast<unsigned>(flags), static_cast<const void*>(picture));
         if (status == noErr && picture != nullptr) static_cast<Decoder*>(self)->copy(picture);
     }
 
@@ -403,10 +408,6 @@ private:
      */
     void copy(CVPixelBufferRef picture) {
         const VideoTarget* const target = target_;
-        std::fprintf(stderr, "TEMP target %d size %zu %zu format %08x planes %zu\n", target != nullptr,
-                     CVPixelBufferGetWidth(picture), CVPixelBufferGetHeight(picture),
-                     static_cast<unsigned>(CVPixelBufferGetPixelFormatType(picture)),
-                     CVPixelBufferGetPlaneCount(picture));
         if (target == nullptr || CVPixelBufferGetWidth(picture) < static_cast<std::size_t>(target->size.width) ||
             CVPixelBufferGetHeight(picture) < static_cast<std::size_t>(target->size.height)) {
             return;
@@ -421,6 +422,7 @@ private:
     ColorRule colors_;
     Owned<CMFormatDescriptionRef> format_;
     VTDecompressionSessionRef session_ = nullptr;
+    bool hardware_ = true;  ///< Let the system use the decoder of the hardware.
     const VideoTarget* target_ = nullptr;  ///< The destination while decode() operates.
     bool done_ = false;
 };
