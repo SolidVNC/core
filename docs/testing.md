@@ -148,6 +148,9 @@ sudo apt-get install coturn iproute2 iptables
 sudo tests/interop/p2p.sh build/tools/p2pprobe
 ```
 
+To test the [gateway](gateway.md) also, add the path of the program
+`solidvnc-gateway` at the end. The CI of the gateway does this.
+
 ## Fuzz tests
 
 `fuzz_session` sends random server data to the VNC client, and `fuzz_ica` does

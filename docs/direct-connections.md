@@ -9,7 +9,7 @@ connection.
 
 | Service | Function | Who supplies it |
 | --- | --- | --- |
-| [Gateway](gateway.md) | Carries one short text in each direction before the connection | A SolidVNC program that you host. It does not exist yet. |
+| [Gateway](gateway.md) | Carries one short text in each direction before the connection | A [SolidVNC program](https://github.com/SolidVNC/gateway) that you host |
 | STUN server | Tells a computer its public address | You, or a public server |
 | TURN server | Forwards the data when there is no direct path | You, for example with [coturn](https://github.com/coturn/coturn) |
 

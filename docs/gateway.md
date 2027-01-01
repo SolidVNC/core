@@ -5,8 +5,8 @@ Two computers behind routers must exchange a short text before they can make a
 text. You host it on a computer that the two can reach.
 
 This library has the sides of the client and of the server computer. The
-gateway itself is a different program, which does not exist yet. It is not
-related to the gateways of RDP and of Citrix.
+gateway itself is a [different program](https://github.com/SolidVNC/gateway).
+It is not related to the gateways of RDP and of Citrix.
 
 ## Use the library
 
