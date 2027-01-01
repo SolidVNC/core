@@ -27,12 +27,14 @@ if(CLANG_RETRO_TRIPLE MATCHES "-apple-macosx10\\.4$")
   set(_mac_flags "-isysroot ${_mac_sdk}")
   # Mac OS X 10.4 has no thread-local variables.
   string(APPEND _mac_flags " -femulated-tls")
-  # The releases of clang-retro before 2027 have the C++ headers out of the SDK.
-  set(_mac_cxx_headers "${_mac_sdk}/usr/include/c++/v1")
-  if(NOT EXISTS "${_mac_cxx_headers}")
-    set(_mac_cxx_headers "${CLANG_RETRO_SYSROOT}/include/c++/v1")
+  # This directory has the C++ headers in include/c++/v1. The releases of
+  # clang-retro before 2027 have them out of the SDK.
+  set(_mac_cxx "${_mac_sdk}/usr")
+  if(NOT EXISTS "${_mac_cxx}/include/c++/v1")
+    set(_mac_cxx "${CLANG_RETRO_SYSROOT}")
   endif()
-  set(_mac_cxx_flags "-nostdinc++ -isystem ${_mac_cxx_headers}")
+  set(SOLIDVNC_MAC_CXX "${_mac_cxx}" CACHE INTERNAL "")
+  set(_mac_cxx_flags "-nostdinc++ -isystem ${_mac_cxx}/include/c++/v1")
   set(_mac_tool "${SOLIDVNC_CCTOOLS}/bin/powerpc-apple-darwin8-")
   # ld64 cannot read the symbol tables of llvm-ar.
   foreach(tool AR RANLIB STRIP LIPO INSTALL_NAME_TOOL OTOOL)
