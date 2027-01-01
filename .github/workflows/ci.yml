@@ -29,6 +29,7 @@ jobs:
     outputs:
       tests: ${{ steps.find.outputs.tests }}
       rfb: ${{ steps.find.outputs.rfb }}
+      fuzz: ${{ steps.find.outputs.fuzz }}
       rdp: ${{ steps.find.outputs.rdp }}
       all: ${{ steps.find.outputs.all }}
       retro: ${{ steps.find.outputs.retro }}
@@ -41,7 +42,7 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          rfb=false rdp=false all=false tls=false
+          rfb=false rdp=false ica=false tls=false all=false
           if [ -z "$BASE" ]; then
             all=true
           else
@@ -54,18 +55,25 @@ jobs:
             fi
             # The encryption uses functions of the operating system.
             if changed '^(src|include/solidvnc|tests)/tls/'; then tls=true; fi
-            if changed '^((src|include/solidvnc|tests)/rfb/|tests/(data|interop)/|tools/|fuzz/|bench/)'; then
+            if changed '^((src|include/solidvnc|tests)/rfb/|tests/data/|tests/interop/[^i]|tools/(vnc|probe|CMakeLists)|(fuzz|bench)/)'; then
               rfb=true
             fi
-            if changed '^((src|include/solidvnc|tests)/rdp/|third_party/freerdp/|tests/interop/|tools/)'; then
+            if changed '^((src|include/solidvnc|tests)/rdp/|third_party/freerdp/|tests/interop/[^i]|tools/(rdp|probe|CMakeLists))'; then
               rdp=true
+            fi
+            if changed '^((src|include/solidvnc|tests)/ica/|tests/interop/ica|tools/(ica|probe|CMakeLists)|fuzz/(CMake|make|viewer|fuzz_ica)|bench/(CMake|loads|bench_ica))'; then
+              ica=true
             fi
           fi
           tests=
-          if $all; then tests='base|'; fi
+          if $all; then tests='base|' ica=true; fi
           if $all || $tls; then tests+='tls|' rfb=true rdp=true all=true; fi
           if $rfb; then tests+='rfb|'; fi
           if $rdp; then tests+='rdp|'; fi
+          if $ica; then tests+='ica|'; fi
+          fuzz=
+          if $rfb; then fuzz='fuzz_session fuzz_server'; fi
+          if $ica; then fuzz+=' fuzz_ica'; fi
 
           # The systems that the change has an effect on. Only these have FreeRDP.
           retro='{"target":"winxp","sysroot":"win2k-xp","os":"windows-latest","rdp":true},
@@ -81,6 +89,7 @@ jobs:
             echo "tests=${tests%|}"
             echo "rfb=$rfb"
             echo "rdp=$rdp"
+            echo "fuzz=$fuzz"
             echo "all=$all"
             echo "retro=[$(tr -d '\n ' <<<"$retro")]"
             echo "native=[$native]"
@@ -113,10 +122,18 @@ jobs:
           cmake -B build -G Ninja -DSOLIDVNC_WERROR=ON \
             -DSOLIDVNC_RDP=${{ needs.changes.outputs.rdp }} ${{ matrix.options }}
           targets=$(sed 's/[^|]*/test_&/g; s/|/ /g' <<<"$TESTS")
-          [ "${{ matrix.name }}" != gcc ] || targets="$targets bench_decoders bench_encoders bench_tls"
+          if [ "${{ matrix.name }}" = gcc ]; then
+            [[ $TESTS != *rfb* ]] || targets="$targets bench_decoders bench_encoders bench_tls"
+            [[ $TESTS != *ica* ]] || targets="$targets bench_ica"
+          fi
           cmake --build build --target $targets
       - name: Test
         run: ctest --test-dir build --output-on-failure -R "^($TESTS)\$"
+      - name: Test icaprobe with a synthetic server
+        if: contains(needs.changes.outputs.tests, 'ica')
+        run: |
+          cmake --build build --target icaprobe
+          tests/interop/ica.py build/tools/icaprobe
 
   interop:
     needs: changes
@@ -164,9 +181,10 @@ jobs:
 
   fuzz:
     needs: changes
-    if: needs.changes.outputs.rfb == 'true'
+    if: needs.changes.outputs.fuzz != ''
     runs-on: ubuntu-24.04
     env:
+      FUZZ: ${{ needs.changes.outputs.fuzz }}
       CC: clang
       CXX: clang++
     steps:
@@ -178,21 +196,24 @@ jobs:
         run: |
           cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSOLIDVNC_FUZZ=ON \
             -DSOLIDVNC_SANITIZE=address,undefined -DSOLIDVNC_TESTS=OFF -DSOLIDVNC_TOOLS=OFF
-          cmake --build build
+          cmake --build build --target make_corpus $FUZZ
       # The inputs that the fuzzer found help the next run.
       - uses: actions/cache@v6
         with:
           path: corpus
-          key: corpora-${{ github.sha }}
-          restore-keys: corpora-
+          key: corpus-${{ github.sha }}
+          restore-keys: corpus-
       - name: Fuzz
         run: |
           build/fuzz/make_corpus corpus
-          cp fuzz/seeds/* corpus/client
+          cp fuzz/seeds/* corpus/fuzz_session
           options="-max_total_time=${{ github.event_name == 'push' && 300 || 60 }} -max_len=65536 -timeout=10"
-          build/fuzz/fuzz_session $options corpus/client &
-          build/fuzz/fuzz_server $options corpus/server || status=$?
-          wait $!
+          jobs=()
+          for name in $FUZZ; do
+            build/fuzz/$name $options corpus/$name &
+            jobs+=($!)
+          done
+          for job in "${jobs[@]}"; do wait "$job" || status=$?; done
           exit ${status:-0}
       - uses: actions/upload-artifact@v7
         if: failure()
@@ -252,7 +273,7 @@ jobs:
         if: matrix.target == 'win95'
         run: |
           tool=$(find ~/.local/opt/clang-retro -name check-imports.py | head -n 1)
-          python3 "$tool" build/tests/test_base.exe build/tests/test_tls.exe build/tests/test_rfb.exe build/tools/vncprobe.exe build/tools/vncdemo.exe
+          python3 "$tool" build/tests/test_base.exe build/tests/test_tls.exe build/tests/test_rfb.exe build/tests/test_ica.exe build/tools/vncprobe.exe build/tools/vncdemo.exe build/tools/icaprobe.exe
       - name: Examine the imports for Windows XP
         if: matrix.target == 'winxp'
         run: |

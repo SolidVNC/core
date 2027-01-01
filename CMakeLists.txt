@@ -34,11 +34,13 @@ solidvnc_library(base
   src/base/framebuffer.cpp
   src/base/identity.cpp
   src/base/recording.cpp
+  src/base/relay.cpp
   src/base/session.cpp
   src/base/socket.cpp
   src/base/tcp_listener.cpp
   src/base/tcp_stream.cpp
   src/base/text.cpp
+  src/base/udp_socket.cpp
   src/base/unicode.cpp)
 target_link_libraries(solidvnc_base PUBLIC Threads::Threads)
 if(solidvnc_dos)
@@ -77,6 +79,27 @@ solidvnc_library(rfb
   src/rfb/server_session.cpp
   src/rfb/server_sign_in.cpp)
 target_link_libraries(solidvnc_rfb PUBLIC solidvnc::base solidvnc::tls PRIVATE solidvnc_zlib)
+
+solidvnc_library(ica
+  src/ica/bitmap.cpp
+  src/ica/browser.cpp
+  src/ica/canvas.cpp
+  src/ica/client_session.cpp
+  src/ica/commands.cpp
+  src/ica/expander.cpp
+  src/ica/framing.cpp
+  src/ica/input.cpp
+  src/ica/layers.cpp
+  src/ica/modules.cpp
+  src/ica/object_cache.cpp
+  src/ica/thinwire.cpp
+  src/ica/thinwire_bitmaps.cpp
+  src/ica/thinwire_copies.cpp
+  src/ica/thinwire_lines.cpp
+  src/ica/thinwire_text.cpp
+  src/ica/transport.cpp
+  src/ica/wire_reader.cpp)
+target_link_libraries(solidvnc_ica PUBLIC solidvnc::base)
 
 if(SOLIDVNC_RDP)
   include(cmake/freerdp.cmake)

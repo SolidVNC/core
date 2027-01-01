@@ -22,6 +22,7 @@ struct ProbeOptions {
     std::string clipboard;  ///< Text for the clipboard.
     Size size;              ///< A new size for the remote screen.
     std::optional<Point> pointer;  ///< A position for the mouse pointer.
+    bool click = false;            ///< Click the left mouse button at the position.
     int minimumKeyBits = 0;
     int quietMilliseconds = 1000;
     int maxSeconds = 30;
@@ -62,6 +63,13 @@ bool readArguments(int count, char** values, ProbeOptions& options, ReadOther re
     }
     return !options.address.empty();
 }
+
+/**
+ * Write a picture as a binary PPM file.
+ * @param picture  The picture.
+ * @param path     The file.
+ */
+void writePicture(const Framebuffer& picture, const std::string& path);
 
 /** Prints the events, and keeps the last picture. */
 class Probe final : public SessionListener {

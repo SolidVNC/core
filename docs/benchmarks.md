@@ -59,6 +59,24 @@ This table shows Tight at level 2 with different block sizes:
 | 64 x 64 | 77 KB | 3.9 MB |
 | 128 x 128 | 73 KB | 4.0 MB |
 
+## Citrix
+
+`bench_ica` measures the time to decode the data of a Citrix server with a
+screen of 1024 x 768 pixels and 256 colors. The computer was a virtual machine
+with GCC 13. "Protected" data has the compression and the Basic encryption.
+
+| Load | Plain | Protected |
+| --- | --- | --- |
+| A page of text (6144 letters) | 7.4 KB, 1.1 ms | 1.6 KB, 1.3 ms |
+| 2000 areas | 18 KB, 3.0 ms | 14 KB, 3.2 ms |
+| Scroll by one line | 0.1 ms | 0.1 ms |
+| Photo with noise | 791 KB, 2.0 ms | 756 KB, 11 ms |
+| 1000 long lines | 11 KB, 10 ms | 8.5 KB, 10 ms |
+
+All of the loads are quicker than one update of a 60 Hz screen. The slowest
+part is the compression: it expands approximately 80 MB each second, which is
+much more than the networks of these servers can send.
+
 ## Decisions
 
 **The server uses zlib level 2.** Level 6 makes a text screen 14% smaller,
@@ -133,9 +151,10 @@ fewer. Thus we expect 1 second or more for the start of a connection, and
 
 ```sh
 cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSOLIDVNC_BENCH=ON
-cmake --build build --target bench_decoders bench_encoders bench_tls
+cmake --build build --target bench_decoders bench_encoders bench_ica bench_tls
 build/bench/bench_decoders
 build/bench/bench_encoders
+build/bench/bench_ica
 build/bench/bench_tls
 ```
 
