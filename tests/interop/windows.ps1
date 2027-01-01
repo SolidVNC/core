@@ -42,7 +42,11 @@ Connect to the server, and return the output of the program.
 #>
 function Connect-Probe([string[]] $Options) {
     $ErrorActionPreference = 'Continue'
-    & $Probe @Options '127.0.0.1::3389' 2>&1 | ForEach-Object { "$_" }
+    $all = & $Probe @Options '127.0.0.1::3389' 2>&1 | ForEach-Object { "$_" }
+    $all | Where-Object { $_ -match '^trace' } | ForEach-Object { $f = $_ -split ' '
+        [pscustomobject]@{ Kind = "$($f[1]) encoding $($f[3])"; Size = [int] $f[5] } } |
+        Group-Object Kind | ForEach-Object { Write-Host "  trace $($_.Name): $($_.Count), $(($_.Group | Measure-Object Size -Sum).Sum) bytes" }
+    $all | Where-Object { $_ -notmatch '^trace' }
 }
 
 <#

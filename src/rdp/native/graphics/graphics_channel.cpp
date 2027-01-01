@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-SolidVNC-Commercial
 #include "graphics_channel.h"
 
+#include <cstdio>
+
 namespace solidvnc::rdp {
 namespace {
 
@@ -104,6 +106,9 @@ void GraphicsChannel::useMessage(PduReader message) {
 }
 
 void GraphicsChannel::useCommand(Command command, PduReader in) {
+    std::fprintf(stderr, "trace %d encoding %d bytes %d\n", static_cast<int>(command),
+                 in.left() > 4 && command == Command::DrawPicture ? in.rest()[2] : 0,
+                 static_cast<int>(in.left()));
     switch (command) {
         case Command::DrawPicture: drawPicture(in); break;
         case Command::DrawProgressive: drawProgressive(in); break;
