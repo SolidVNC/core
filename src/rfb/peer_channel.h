@@ -15,12 +15,13 @@
 #include "solidvnc/base/byte_writer.h"
 #include "solidvnc/base/feature.h"
 #include "solidvnc/base/peer_listener.h"
+#include "sound_messages.h"
 
 namespace solidvnc::rfb {
 
 /** The features that use the channel. */
 inline constexpr Feature kPeerFeatures =
-    Feature::Chat | Feature::FilesToServer | Feature::FilesToClient;
+    Feature::Chat | Feature::FilesToServer | Feature::FilesToClient | Feature::Sound;
 
 /**
  * One side of the channel between two SolidVNC computers. The two sides use
@@ -39,11 +40,12 @@ public:
      * @param permitted  The features that this side permits.
      * @param listener   Receives the events. It must exist longer than the channel.
      * @param send       Sends the messages that wait, or starts a thread that does.
+     * @param bitRate    The bits for the sound in each second, or 0 for no compression.
      */
     PeerChannel(PeerSide side, Feature permitted, PeerListener& listener,
-                std::function<void()> send)
+                std::function<void()> send, int bitRate = kDefaultSoundBitRate)
         : side_(side), listener_(listener), send_(std::move(send)), files_(side, *this, listener),
-          permitted_(permitted & kPeerFeatures) {}
+          permitted_(permitted & kPeerFeatures), sound_(bitRate) {}
 
     /** Tell if this side permits a feature, thus if the channel is useful. */
     bool useful() const;
@@ -78,6 +80,14 @@ public:
     bool sendChat(std::string_view text, std::string_view sender);
 
     /**
+     * Send sound from the server to the client.
+     * @param format   The format.
+     * @param samples  The samples.
+     * @return False if the sound is not correct or not in use.
+     */
+    bool sendSound(const SoundFormat& format, std::span<const std::int16_t> samples);
+
+    /**
      * Read one message and use it.
      * @param reader  The data after the type of the VNC message.
      */
@@ -102,7 +112,7 @@ public:
 
 private:
     /** The parts of the channel. */
-    enum class Part : std::uint8_t { Control = 0, Chat = 1, Files = 2 };
+    enum class Part : std::uint8_t { Control = 0, Chat = 1, Files = 2, Sound = 3 };
 
     /** A part of a file that waits. */
     struct FilePart {
@@ -129,6 +139,12 @@ private:
      */
     void put(Part part, const ByteWriter& data);
 
+    /**
+     * Find the features that the two sides permit. The caller has the lock.
+     * @return True if they changed.
+     */
+    bool updateFeatures();
+
     /** Add the Features message to the list. The caller has the lock. */
     void putFeatures();
 
@@ -154,7 +170,9 @@ private:
     Feature other_ = Feature::None;  ///< The features that the other side permits.
     bool started_ = false;
     std::deque<ByteWriter> output_;
+    SoundSender sound_;
     std::deque<FilePart> parts_;
+    SoundReader soundReader_;  ///< For the thread of the session only.
 };
 
 }  // namespace solidvnc::rfb

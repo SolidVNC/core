@@ -232,6 +232,11 @@ public:
     void onBell() override {
         change([&] { EventLog::onBell(); });
     }
+    void onSound(const SoundFormat&, std::span<const std::int16_t> samples) override {
+        change([&] { sound.insert(sound.end(), samples.begin(), samples.end()); });
+    }
+
+    std::vector<std::int16_t> sound;
 };
 
 /** A server and a client with a connection in memory. */
@@ -683,6 +688,20 @@ TEST_CASE("Files go in the two directions while the picture changes") {
         CHECK_FALSE(clientFiles.stop(id, FileStop::Cancelled));
         CHECK(clientFiles.offer({"file", 5, 0}) == 0);
     }
+}
+
+TEST_CASE("The client plays the sound of the server") {
+    rfb::ServerScreen screen(kSize, "test");
+    rfb::ServerOptions server = openServer();
+    rfb::ClientOptions client;
+    server.features = client.features = Feature::Sound;
+    Link link(screen, server, client);
+    REQUIRE(link.serverLog.waitFor([&] { return link.serverLog.featureChanges == 1; }));
+    const std::vector<std::int16_t> samples(44100 / 50 * 2, 5);
+    CHECK(link.serverSession->sendSound({44100, 2}, samples));
+    CHECK(link.clientLog.waitFor([&] { return link.clientLog.sound == samples; }));
+    link.serverSession->permit(Feature::None);
+    CHECK_FALSE(link.serverSession->sendSound({44100, 2}, samples));
 }
 
 TEST_CASE("A client without encryption cannot use the SolidVNC channel") {

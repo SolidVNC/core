@@ -45,6 +45,30 @@ if(CMAKE_SIZEOF_VOID_P EQUAL 4 AND NOT MSVC)
     "SHELL:-include \"${CMAKE_CURRENT_LIST_DIR}/zstd_cpu.h\"")
 endif()
 
+# The fixed-point code of Opus does not need a floating-point unit, and it has
+# the same speed as the other code on new processors.
+FetchContent_Declare(opus
+  GIT_REPOSITORY https://github.com/xiph/opus.git
+  GIT_TAG 22244de5a79bd1d6d623c32e72bf1954b56235be # v1.6.1
+  SOURCE_SUBDIR solidvnc-not-used
+  EXCLUDE_FROM_ALL)
+FetchContent_MakeAvailable(opus)
+file(GLOB opus_files ${opus_SOURCE_DIR}/celt/*.c ${opus_SOURCE_DIR}/silk/*.c
+  ${opus_SOURCE_DIR}/silk/fixed/*.c)
+list(FILTER opus_files EXCLUDE REGEX "_demo\\.c$")
+foreach(file extensions opus opus_decoder opus_encoder repacketizer)
+  list(APPEND opus_files ${opus_SOURCE_DIR}/src/${file}.c)
+endforeach()
+add_library(solidvnc_opus STATIC ${opus_files})
+target_include_directories(solidvnc_opus SYSTEM PUBLIC ${opus_SOURCE_DIR}/include
+  PRIVATE ${opus_SOURCE_DIR} ${opus_SOURCE_DIR}/celt ${opus_SOURCE_DIR}/silk
+  ${opus_SOURCE_DIR}/silk/fixed)
+target_compile_definitions(solidvnc_opus PRIVATE OPUS_BUILD FIXED_POINT DISABLE_FLOAT_API
+  $<IF:$<BOOL:${MSVC}>,USE_ALLOCA,VAR_ARRAYS>)
+if(NOT MSVC)
+  target_compile_options(solidvnc_opus PRIVATE -w)
+endif()
+
 include(${CMAKE_CURRENT_LIST_DIR}/mbedtls.cmake)
 
 if(SOLIDVNC_TESTS)

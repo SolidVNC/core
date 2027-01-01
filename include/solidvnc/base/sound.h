@@ -3,6 +3,9 @@
 
 namespace solidvnc {
 
+/** The usual bits for compressed sound with two channels, in each second. */
+inline constexpr int kDefaultSoundBitRate = 128000;
+
 /**
  * The format of sound samples. Each sample is a signed 16-bit value. With two
  * channels, the sequence is left, right, left, right.

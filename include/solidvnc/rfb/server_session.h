@@ -67,6 +67,12 @@ struct ServerOptions {
      * ServerSession::permit() changes them for one client.
      */
     Feature features = Feature::None;
+
+    /**
+     * The bits for the sound with two channels, in each second. 0 sends the
+     * sound without compression, for a slow processor and a fast network.
+     */
+    int soundBitRate = kDefaultSoundBitRate;
 };
 
 /** The method that a client selected for the sign-in. */
@@ -241,6 +247,18 @@ public:
      * @return False if the client cannot get the text now.
      */
     bool sendChat(std::string_view text, std::string_view sender = {});
+
+    /**
+     * Send the sound of this computer. The function does not wait. If the
+     * network is too slow, the client does not get all of the sound.
+     * @param format   The format, with 8000 to 192000 samples in each second. Use
+     *                 48000 if possible, because there is no compression for some
+     *                 other values, for example 44100.
+     * @param samples  The samples. 10 to 20 ms for each call is best.
+     * @return False if the client does not get sound now. The program can then
+     *         stop to record it.
+     */
+    bool sendSound(const SoundFormat& format, std::span<const std::int16_t> samples);
 
     /**
      * Make a sound signal at the client. The function does not wait.
