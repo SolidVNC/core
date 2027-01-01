@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-SolidVNC-Commercial
 #pragma once
 
+#include <chrono>
 #include <cstddef>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -33,14 +35,19 @@ class ServerScreen {
 public:
     static constexpr int kMaxSide = 0xFFFF;
 
+    /** Gives the time. All threads can call it. */
+    using Clock = std::function<std::chrono::steady_clock::time_point()>;
+
     /**
      * Make a black picture.
      * @param size      The size.
      * @param name      The name of the computer as UTF-8 text.
      * @param monitors  The screens. An empty list is one screen with the full size.
+     * @param clock     Gives the time for the search for video. Only a test needs a different one.
      * @throws std::invalid_argument  The size is not from 1 to kMaxSide.
      */
-    ServerScreen(Size size, std::string name, std::vector<Monitor> monitors = {});
+    ServerScreen(Size size, std::string name, std::vector<Monitor> monitors = {},
+                 Clock clock = &std::chrono::steady_clock::now);
     ~ServerScreen();
     ServerScreen(const ServerScreen&) = delete;
     ServerScreen& operator=(const ServerScreen&) = delete;
@@ -166,6 +173,7 @@ private:
     std::shared_ptr<const CursorImage> cursor_;
     std::string name_;
     std::unique_ptr<VideoFinder> video_;
+    const Clock clock_;
 
     std::mutex observersMutex_;
     std::vector<Observer*> observers_;
