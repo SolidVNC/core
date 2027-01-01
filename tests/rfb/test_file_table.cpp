@@ -346,8 +346,10 @@ TEST_CASE("Incorrect messages about files are an error") {
     }
     SUBCASE("Messages that are not errors") {
         server.readFile(W().u8(8).u32(up));
-        for (std::uint8_t type : {3, 5, 6}) server.readFile(W().u8(type).u32(99).pad(20));
-        for (std::uint8_t type : {2, 4, 6, 7}) server.readFile(W().u8(type).u32(98).u32(0).u32(0).u32(1));
+        for (const std::uint8_t type : Bytes{3, 5, 6}) server.readFile(W().u8(type).u32(99).pad(20));
+        for (const std::uint8_t type : Bytes{2, 4, 6, 7}) {
+            server.readFile(W().u8(type).u32(98).u32(0).u32(0).u32(1));
+        }
         server.readFile(W().u8(6).u32(up).u8(200));
         CHECK(server.stopped[up] == FileStop::Other);
     }
