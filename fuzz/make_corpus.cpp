@@ -324,6 +324,48 @@ void saveRdpServers(const std::filesystem::path& directory) {
     pointers.send(rdp::PduWriter().le16(6).le16(0x16).le16(kRdpChannel)).activate({30, 30});
     put("pointers", 0, pointers.data());
 
+    // The functions, the start, a list with "Text", and the text "a".
+    RdpServer clipboard(kSize, 16);
+    clipboard.sendClipboard(7, 0, rdp::Bytes{1, 0, 0, 0, 1, 0, 12, 0, 2, 0, 0, 0, 2, 0, 0, 0});
+    clipboard.sendClipboard(1, 0, {}).sendClipboard(2, 0, rdp::Bytes{13, 0, 0, 0, 'T', 0, 0, 0});
+    clipboard.sendClipboard(5, 1, rdp::Bytes{'a', 0, 0, 0}).sendClipboard(4, 0, rdp::Bytes{13, 0, 0, 0});
+    clipboard.sendVirtual(kRdpClipboard, rdp::Bytes(40, 0), 10);
+    put("clipboard", 0, clipboard.data());
+
+    // The functions, the display channel, its functions in two parts, and the end.
+    RdpServer display(kSize, 16);
+    display.sendVirtual(kRdpDynamic, rdp::Bytes{0x58, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0});
+    rdp::PduWriter create;
+    create.add({0x10, 7}).text("Microsoft::Windows::RDS::DisplayControl").u8(0);
+    display.sendVirtual(kRdpDynamic, create.data());
+    display.sendVirtual(kRdpDynamic, rdp::Bytes{0x20, 7, 20, 5, 0, 0, 0, 20, 0, 0, 0});
+    display.sendVirtual(kRdpDynamic, rdp::Bytes{0x30, 7, 1, 0, 0, 0, 0, 16, 0, 0, 0, 16, 0, 0});
+    display.sendVirtual(kRdpDynamic, rdp::Bytes{0x40, 7});
+    put("display", 0, display.data());
+
+    // One format, the volume, and the same block in the two types of messages.
+    RdpServer sound(kSize, 16, true);
+    rdp::PduWriter formats;
+    formats.add({7, 0, 38, 0}).zeros(14).le16(1).zeros(1).le16(8).zeros(1);
+    formats.le16(1).le16(2).le32(44100).le32(176400).le16(4).le16(16).le16(0);
+    sound.sendVirtual(kRdpSound, formats.data());
+    sound.sendVirtual(kRdpSound, rdp::Bytes{3, 0, 4, 0, 0xFF, 0x7F, 0xFF, 0x7F});
+    sound.sendVirtual(kRdpSound, rdp::Bytes{2, 0, 16, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 2, 3, 4});
+    sound.sendVirtual(kRdpSound, rdp::Bytes{0, 0, 0, 0, 5, 6, 7, 8});
+    sound.sendVirtual(kRdpSound, rdp::Bytes{13, 0, 16, 0, 1, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4});
+    put("sound", 5, sound.data());
+
+    // The same format and a block of sound on the dynamic channel.
+    RdpServer dynamicSound(kSize, 16, true);
+    dynamicSound.sendVirtual(
+        kRdpDynamic, rdp::PduWriter().add({0x10, 9}).text("AUDIO_PLAYBACK_DVC").u8(0).data());
+    dynamicSound.sendVirtual(kRdpDynamic,
+                             rdp::PduWriter().add({0x30, 9}).add(formats.data()).data());
+    dynamicSound.sendVirtual(
+        kRdpDynamic,
+        rdp::PduWriter().add({0x30, 9, 13, 0, 16, 0, 1, 0, 0, 0, 2}).zeros(7).le32(4).data());
+    put("sound-dynamic", 5, dynamicSound.data());
+
     rdp::PduWriter challenge;
     challenge.text("NTLMSSP").u8(0);
     challenge.le32(2).le32(0).le32(0).le32(0xE28A8233).zeros(16).le16(4).le16(4).le32(48).zeros(4);

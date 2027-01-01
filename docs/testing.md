@@ -110,9 +110,10 @@ sudo tests/interop/xrdp.sh build/tools/nativeprobe native
 ```
 
 `tests/interop/windows.ps1` examines our own RDP client with the RDP server of
-Windows: the sign-in with NLA, the picture with 16, 24 and 32 bits, and the
-keyboard. **The script makes a user, permits remote connections and
-changes the desktop.** Use it only on a Windows Server computer for tests:
+Windows: the sign-in with NLA, the picture with 16, 24 and 32 bits, the
+keyboard, the clipboard, the sound and a new screen size. **The script makes a
+user, permits remote connections and changes the desktop.** Use it only on a
+Windows Server computer for tests:
 
 ```powershell
 tests/interop/windows.ps1 build/tools/Release/nativeprobe.exe

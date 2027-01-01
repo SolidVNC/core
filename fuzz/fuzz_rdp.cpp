@@ -54,6 +54,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
             default: {
                 rdp::ClientOptions options;
                 options.maxPixels = 256 * 256;  // A small limit keeps the test fast.
+                options.sound = data[0] == 5;
                 fuzzClient<test::PlainRdpSession>(input.data(), input.size(), options);
             }
         }

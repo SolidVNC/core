@@ -36,6 +36,7 @@ int main(int count, char** values) {
     }
     try {
         client.minimumKeyBits = options.minimumKeyBits;
+        client.sound = !options.sound.empty();
         const Endpoint server = parseEndpoint(options.address, rdp::kDefaultPort);
         Probe events;
         rdp::NativeSession session(TcpStream::connect(server), server.host, events, client);

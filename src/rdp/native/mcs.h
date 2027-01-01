@@ -6,11 +6,19 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
+#include <vector>
 
 #include "pdu.h"
 #include "solidvnc/rdp/options.h"
 
 namespace solidvnc::rdp {
+
+/** A virtual channel that the client asks for. */
+struct ChannelRequest {
+    std::string_view name;    ///< A maximum of 7 characters.
+    bool showsFlags = false;  ///< The program of the server gets the flags of each part.
+};
 
 /** The values that the client tells the server at the start. */
 struct ClientDescription {
@@ -18,6 +26,14 @@ struct ClientDescription {
     int colorBits = 32;
     std::uint32_t protocol = 0;  ///< The security method that the server selected.
     std::string name;            ///< The name of this computer.
+    std::vector<ChannelRequest> channels;  ///< The virtual channels.
+};
+
+/** The channels that the server gives to the client. */
+struct Channels {
+    std::uint16_t session = 0;
+    /** The virtual channels, in the sequence of ClientDescription::channels. 0 is a refused one. */
+    std::vector<std::uint16_t> others;
 };
 
 /**
@@ -28,10 +44,10 @@ Bytes makeConnectInitial(const ClientDescription& client);
 
 /**
  * Read the answer to the first message.
- * @param data  The message of the server.
- * @return The number of the channel for the session.
+ * @param data   The message of the server.
+ * @param count  The number of virtual channels that the client asked for.
  */
-std::uint16_t readConnectResponse(ByteView data);
+Channels readConnectResponse(ByteView data, std::size_t count);
 
 /** Make the message that selects the domain. It has no answer. */
 Bytes makeErectDomain();

@@ -44,6 +44,7 @@ const char kProbeHelp[] =
     "  -o FILE   write the last picture as a PPM file\n"
     "  -k TEXT   type this text\n"
     "  -c TEXT   send this clipboard text\n"
+    "  -a FILE   play the sound: write its samples to this file\n"
     "  -s WxH    ask for this desktop size\n"
     "  -m X,Y    move the mouse pointer to this position\n"
     "  -l X,Y    click the left mouse button at this position\n"
@@ -57,6 +58,7 @@ bool readOption(ProbeOptions& options, char letter, const std::string& value) {
     switch (letter) {
         case 'o': options.picture = value; return true;
         case 'k': options.type = value; return true;
+        case 'a': options.sound = value; return true;
         case 'c': options.clipboard = value; return true;
         case 'q': options.quietMilliseconds = std::atoi(value.c_str()); return true;
         case 't': options.maxSeconds = std::atoi(value.c_str()); return true;
@@ -135,6 +137,7 @@ void Probe::waitQuiet(std::chrono::milliseconds quiet, std::chrono::seconds limi
 }
 
 int operate(const char* program, Session& session, Probe& events, const ProbeOptions& options) {
+    if (!options.sound.empty()) events.writeSound(options.sound);
     SessionResult result;
     std::thread thread([&] { result = session.run(); });
 

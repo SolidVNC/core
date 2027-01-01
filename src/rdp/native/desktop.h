@@ -11,8 +11,11 @@
 
 #include "bitmap.h"
 #include "../input.h"
+#include "clipboard_channel.h"
+#include "display_channel.h"
 #include "pointers.h"
 #include "share.h"
+#include "sound_channel.h"
 #include "solidvnc/base/session.h"
 #include "transport.h"
 
@@ -57,10 +60,28 @@ public:
      */
     void sendPointer(Point position, std::uint8_t buttons);
 
+    /** Get the functions that operate now. Any thread can call this function. */
+    Feature features() const noexcept {
+        return (clipboard_.ready() ? Feature::Clipboard : Feature::None) |
+               (display_.ready() ? Feature::DesktopResize : Feature::None);
+    }
+
+    /**
+     * Send text for the remote clipboard. Any thread can call this function.
+     * @param text  The UTF-8 text.
+     */
+    void sendClipboard(std::string_view text) { clipboard_.offer(text); }
+
+    /**
+     * Ask for a new size of the remote screen. Any thread can call this function.
+     * @param size  The size.
+     */
+    void requestSize(Size size) { display_.requestSize(size); }
+
 private:
     using Clock = std::chrono::steady_clock;
 
-    /** Get the channel of the session. */
+    /** Get the channel of the session and the virtual channels. */
     void joinChannels();
 
     /**
@@ -138,6 +159,26 @@ private:
     ClientOptions options_;
     std::string name_;
     std::uint16_t channel_ = 0;
+    ClipboardChannel clipboard_;
+    DynamicChannels dynamic_;
+    DisplayChannel display_{dynamic_};
+
+    /** The channels for the sound. The server uses one of the first two. */
+    struct Sound {
+        /** The arguments are those of the channels. */
+        Sound(Transport& transport, DynamicChannels& channels,
+              const SoundPlayer::Receiver& receiver)
+            : usual(transport, receiver),
+              dynamic(channels, receiver),
+              devices(transport, "rdpdr") {}
+
+        SoundChannel usual;
+        DynamicSoundChannel dynamic;
+        UnusedChannel devices;  ///< Old versions of Windows send no sound without this channel.
+    };
+    std::optional<Sound> sound_;  ///< Empty if the user does not want the sound.
+
+    std::vector<VirtualChannel*> channels_;  ///< The channels that the client asks for.
     ShareSettings share_;
     bool active_ = false;  ///< The server accepts input.
     std::uint32_t errorInfo_ = 0;

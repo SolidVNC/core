@@ -212,10 +212,15 @@ target_link_libraries(solidvnc_ica PUBLIC solidvnc::base)
 solidvnc_library(rdp_native
   src/rdp/input.cpp
   src/rdp/pointer.cpp
+  src/rdp/samples.cpp
+  src/rdp/windows_text.cpp
   src/rdp/native/bitmap.cpp
+  src/rdp/native/clipboard_channel.cpp
   src/rdp/native/credssp.cpp
   src/rdp/native/der.cpp
   src/rdp/native/desktop.cpp
+  src/rdp/native/display_channel.cpp
+  src/rdp/native/dynamic_channels.cpp
   src/rdp/native/license.cpp
   src/rdp/native/mcs.cpp
   src/rdp/native/native_session.cpp
@@ -224,7 +229,9 @@ solidvnc_library(rdp_native
   src/rdp/native/pdu.cpp
   src/rdp/native/pointers.cpp
   src/rdp/native/share.cpp
-  src/rdp/native/transport.cpp)
+  src/rdp/native/sound_player.cpp
+  src/rdp/native/transport.cpp
+  src/rdp/native/virtual_channel.cpp)
 target_include_directories(solidvnc_rdp_native PRIVATE ${PROJECT_SOURCE_DIR}/src/rdp
   ${PROJECT_SOURCE_DIR}/src/tls)
 target_link_libraries(solidvnc_rdp_native PUBLIC solidvnc::base solidvnc::tls

@@ -89,7 +89,19 @@ constexpr int number(Enum value) {
 
 Desktop::Desktop(Transport& transport, SessionListener& listener, const ClientOptions& options,
                  std::string name)
-    : transport_(transport), listener_(listener), options_(options), name_(std::move(name)) {
+    : transport_(transport), listener_(listener), options_(options), name_(std::move(name)),
+      clipboard_(transport, [&listener](const std::string& text) { listener.onClipboard(text); },
+                 options.maxClipboard),
+      dynamic_(transport),
+      channels_{&clipboard_, &dynamic_} {
+    if (options.sound) {
+        const auto play = [&listener](const SoundFormat& format,
+                                      std::span<const std::int16_t> samples) {
+            listener.onSound(format, samples);
+        };
+        sound_.emplace(transport, dynamic_, play);
+        channels_.insert(channels_.end(), {&sound_->usual, &sound_->devices});
+    }
     share_.desktopSize = options.desktopSize;
 }
 
@@ -117,15 +129,26 @@ void Desktop::joinChannels() {
         if (packet.fast) throw ProtocolError("The RDP server sent a picture at an incorrect time.");
         return packet.data;
     };
-    transport_.send(makeConnectInitial(
-        {options_.desktopSize, options_.colorBits, transport_.protocol(), options_.clientName}));
-    channel_ = readConnectResponse(receive());
+    ClientDescription client{options_.desktopSize, options_.colorBits, transport_.protocol(),
+                             options_.clientName, {}};
+    for (const VirtualChannel* channel : channels_) client.channels.push_back(channel->request());
+    transport_.send(makeConnectInitial(client));
+    const Channels channels = readConnectResponse(receive(), channels_.size());
+    channel_ = channels.session;
     transport_.send(makeErectDomain());
     transport_.send(makeAttachUser());
     share_.user = readAttachUser(receive());
-    for (const std::uint16_t channel : {share_.user, channel_}) {
+    /** Join a channel. */
+    const auto join = [&](std::uint16_t channel) {
         transport_.send(makeJoin(share_.user, channel));
         checkJoin(receive(), channel);
+    };
+    join(share_.user);
+    join(channel_);
+    for (std::size_t i = 0; i < channels_.size(); ++i) {
+        const std::uint16_t channel = channels.others[i];
+        channels_[i]->open(share_.user, channel);
+        if (channel != 0) join(channel);
     }
 }
 
@@ -182,7 +205,10 @@ void Desktop::usePacket() {
     if (packet.fast) return useFastUpdates(PduReader(packet.data));
     const ChannelData message = readChannelData(packet.data);
     if (message.channel == 0) throw ServerClosedError("The server closed the connection.");
-    if (message.channel == channel_) useShares(PduReader(message.data));
+    if (message.channel == channel_) return useShares(PduReader(message.data));
+    for (VirtualChannel* const channel : channels_) {
+        if (channel->id() == message.channel) return channel->receive(PduReader(message.data));
+    }
 }
 
 void Desktop::useShares(PduReader in) {

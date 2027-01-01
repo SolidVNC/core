@@ -18,6 +18,23 @@ inline constexpr int kRdpColorBits[] = {8, 15, 16, 24, 32};
 /** The channel of the session of RdpServer. */
 inline constexpr std::uint16_t kRdpChannel = 1003;
 
+/** The first virtual channel of RdpServer, for the clipboard. */
+inline constexpr std::uint16_t kRdpClipboard = 1004;
+
+/** The next virtual channel of RdpServer. It carries the dynamic channels. */
+inline constexpr std::uint16_t kRdpDynamic = 1005;
+
+/** The virtual channel of RdpServer for the sound. */
+inline constexpr std::uint16_t kRdpSound = 1006;
+
+/**
+ * Get the messages that a client sent on a virtual channel.
+ * @param client   The data of a PlainRdpSession.
+ * @param channel  The channel.
+ * @throws std::logic_error  The parts of a message are not correct.
+ */
+std::vector<rdp::Bytes> virtualMessages(rdp::ByteView client, std::uint16_t channel);
+
 /**
  * Get a palette with 3 bits for red and green, and 2 bits for blue.
  */
@@ -48,8 +65,9 @@ public:
      * Start a session. The data contains the full handshake.
      * @param size       The size of the screen.
      * @param colorBits  The number of bits of the colors.
+     * @param sound      True if the client asks for the sound.
      */
-    RdpServer(Size size, int colorBits);
+    RdpServer(Size size, int colorBits, bool sound = false);
 
     /** Send the settings again, for example with a new size. */
     RdpServer& activate(Size size);
@@ -59,6 +77,22 @@ public:
      * @param message  The message.
      */
     RdpServer& send(const rdp::PduWriter& message);
+
+    /**
+     * Send a message on a virtual channel.
+     * @param channel  The channel.
+     * @param message  The message.
+     * @param part     The maximum size of a part.
+     */
+    RdpServer& sendVirtual(std::uint16_t channel, rdp::ByteView message, std::size_t part = 1600);
+
+    /**
+     * Send a message of the clipboard.
+     * @param type      The type.
+     * @param flags     The flags.
+     * @param contents  The contents.
+     */
+    RdpServer& sendClipboard(std::uint16_t type, std::uint16_t flags, rdp::ByteView contents);
 
     /**
      * Send a data message.
@@ -87,6 +121,13 @@ public:
 
 private:
     /**
+     * Add data of a channel.
+     * @param channel  The channel.
+     * @param data     The data.
+     */
+    void addData(std::uint16_t channel, rdp::ByteView data);
+
+    /**
      * Add a message in the long format.
      * @param message  The MCS message.
      */
@@ -111,7 +152,7 @@ public:
           transport_(std::move(stream)),
           desktop_(transport_, listener, options, "server") {}
 
-    Feature features() const noexcept override { return Feature::None; }
+    Feature features() const noexcept override { return desktop_.features(); }
 
 protected:
     void open() override { desktop_.open({"DOMAIN\\user", "password"}); }
@@ -121,6 +162,8 @@ protected:
     void doSendPointer(Point position, std::uint8_t buttons) override {
         desktop_.sendPointer(position, buttons);
     }
+    void doSendClipboard(std::string_view text) override { desktop_.sendClipboard(text); }
+    void doRequestDesktopSize(Size size) override { desktop_.requestSize(size); }
 
 private:
     rdp::Transport transport_;

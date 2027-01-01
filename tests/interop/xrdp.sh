@@ -97,7 +97,7 @@ expect() {
 
 # Connect to the session. All connections have the same session.
 #   $1     the name of the log
-#   $2...  the options of rdpprobe
+#   $2...  the options of the program
 connect() {
   local log=$work/$1.log
   shift
@@ -114,8 +114,8 @@ finish() {
   exit $failed
 }
 
-# Our own client does not have the clipboard, the sound or a new size yet. Each
-# number of color bits has its own compression. Xvnc cannot use 8 or 15 bits.
+# Each number of color bits has its own compression in our own client. Xvnc
+# cannot use 8 or 15 bits.
 if [ "$client" = native ]; then
   for bits in 16 24 32; do
     connect "bits$bits" -d "$bits" -g 900x700 -o "$work/$bits.ppm"
@@ -125,10 +125,6 @@ if [ "$client" = native ]; then
     echo "bits $bits: color $color" >>"$work/all.log"
     expect "picture-$bits" [ "$color" = "$expected" ]
   done
-  connect keys -g 900x700 -q 2000 -m 100,100 -k 'echo "typed ~#{}" >typed
-'
-  expect keyboard grep -qxF 'typed ~#{}' "$home/typed"
-  finish
 fi
 
 connect resize -s 900x700 -o "$work/client.ppm"

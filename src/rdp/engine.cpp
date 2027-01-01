@@ -27,6 +27,7 @@
 
 #include "errors.h"
 #include "pointer.h"
+#include "screen_limits.h"
 #include "solidvnc/base/approval.h"
 #include "solidvnc/base/text.h"
 #include "solidvnc/tls/tls_stream.h"
@@ -38,8 +39,6 @@ constexpr UINT32 kUsKeyboard = 0x0409;
 constexpr UINT32 kTlsOnly = 1;           ///< The selected protocol: TLS without NLA.
 constexpr DWORD kMaxWait = 1000;         ///< Milliseconds.
 constexpr int kMaxPointerSide = 384;     ///< The largest pointer of the protocol.
-constexpr Size kMinDesktop{200, 200};    ///< The limits of the display channel.
-constexpr Size kMaxDesktop{8192, 8192};
 
 // The cipher list of OpenSSL has no effect on TLS 1.3, where a server can
 // always select AES-128. Thus the 256-bit setting uses TLS 1.2.
@@ -542,11 +541,9 @@ void ClientSession::Engine::requestDesktopSize(Size size) {
     if (display_ == nullptr) return;
     DISPLAY_CONTROL_MONITOR_LAYOUT layout{};
     layout.Flags = DISPLAY_CONTROL_MONITOR_PRIMARY;
-    // The protocol wants an even width.
-    layout.Width = static_cast<UINT32>(
-        std::clamp(size.width, kMinDesktop.width, kMaxDesktop.width) & ~1);
-    layout.Height = static_cast<UINT32>(
-        std::clamp(size.height, kMinDesktop.height, kMaxDesktop.height));
+    const Size used = permittedDesktop(size);
+    layout.Width = static_cast<UINT32>(used.width);
+    layout.Height = static_cast<UINT32>(used.height);
     layout.DesktopScaleFactor = 100;
     layout.DeviceScaleFactor = 100;
     resizing_ = display_->SendMonitorLayout(display_, 1, &layout) == CHANNEL_RC_OK;

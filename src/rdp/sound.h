@@ -6,9 +6,8 @@
 #include <cstdint>
 #include <functional>
 #include <span>
-#include <vector>
 
-#include "solidvnc/base/sound.h"
+#include "samples.h"
 
 namespace solidvnc::rdp {
 
@@ -74,8 +73,7 @@ private:
 
     Receiver receiver_;
     SoundFormat format_;
-    UINT32 volume_ = 0xFFFFFFFF;  ///< 16 bits for the right channel, then 16 for the left.
-    std::vector<std::int16_t> samples_;
+    SampleReader samples_;
 };
 
 }  // namespace solidvnc::rdp

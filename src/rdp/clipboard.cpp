@@ -3,54 +3,9 @@
 
 #include <winpr/user.h>
 
-#include "solidvnc/base/unicode.h"
+#include "windows_text.h"
 
 namespace solidvnc::rdp {
-namespace {
-
-/**
- * Add one UTF-16 unit, with the low byte first.
- * @param out   The destination.
- * @param unit  The unit.
- */
-void putUnit(std::vector<std::uint8_t>& out, char32_t unit) {
-    out.push_back(static_cast<std::uint8_t>(unit));
-    out.push_back(static_cast<std::uint8_t>(unit >> 8));
-}
-
-}  // namespace
-
-std::vector<std::uint8_t> toWindowsText(std::string_view text) {
-    std::vector<std::uint8_t> out;
-    out.reserve(text.size() * 2 + 2);
-    char32_t last = 0;
-    for (const wchar_t wide : utf8ToWide(text)) {
-        const char32_t c = static_cast<char32_t>(wide);
-        if (c == U'\n' && last != U'\r') putUnit(out, U'\r');
-        if (c >= 0x10000) {
-            putUnit(out, 0xD800 + ((c - 0x10000) >> 10));
-            putUnit(out, 0xDC00 + ((c - 0x10000) & 0x3FF));
-        } else {
-            putUnit(out, c);
-        }
-        last = c;
-    }
-    putUnit(out, 0);
-    return out;
-}
-
-std::string fromWindowsText(const std::uint8_t* data, std::size_t size) {
-    std::wstring text;
-    text.reserve(size / 2);
-    for (std::size_t i = 0; i + 1 < size; i += 2) {
-        const auto unit = static_cast<wchar_t>(data[i] | data[i + 1] << 8);
-        if (unit == 0) break;
-        if (unit == L'\n' && !text.empty() && text.back() == L'\r') text.pop_back();
-        text += unit;
-    }
-    return wideToUtf8(text);
-}
-
 void Clipboard::attach(CliprdrClientContext* channel) noexcept {
     channel_ = channel;
     ready_ = false;
@@ -128,7 +83,7 @@ UINT Clipboard::onData(CliprdrClientContext* channel, const CLIPRDR_FORMAT_DATA_
                          data->requestedFormatData != nullptr;
     // Large text is not an attack. Ignore it and keep the connection.
     if (correct && data->common.dataLen <= self.maxBytes_) {
-        self.receiver_(fromWindowsText(data->requestedFormatData, data->common.dataLen));
+        self.receiver_(fromWindowsText({data->requestedFormatData, data->common.dataLen}));
     }
     return CHANNEL_RC_OK;
 }

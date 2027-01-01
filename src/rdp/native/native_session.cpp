@@ -36,6 +36,8 @@ NativeSession::NativeSession(std::unique_ptr<Stream> stream, std::string name,
 
 NativeSession::~NativeSession() = default;
 
+Feature NativeSession::features() const noexcept { return parts_->desktop.features(); }
+
 void NativeSession::open() {
     setState(SessionState::Authenticating);
     Credentials credentials = parts_->transport.secure(listener(), parts_->options);
@@ -54,5 +56,11 @@ void NativeSession::doSendKey(std::uint32_t keysym, bool down) {
 void NativeSession::doSendPointer(Point position, std::uint8_t buttons) {
     parts_->desktop.sendPointer(position, buttons);
 }
+
+void NativeSession::doSendClipboard(std::string_view text) {
+    parts_->desktop.sendClipboard(text);
+}
+
+void NativeSession::doRequestDesktopSize(Size size) { parts_->desktop.requestSize(size); }
 
 }  // namespace solidvnc::rdp

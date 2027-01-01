@@ -4,28 +4,9 @@
 #include <freerdp/channels/wtsvc.h>
 #include <freerdp/codec/audio.h>
 
-#include <cstring>
 #include <new>
 
 namespace solidvnc::rdp {
-namespace {
-
-constexpr UINT16 kSampleBits = 16;
-constexpr UINT32 kMinRate = 4000;
-constexpr UINT32 kMaxRate = 192000;
-constexpr UINT32 kFullVolume = 0xFFFF;
-
-/**
- * Tell if the rate and the channels of a format are usual.
- * @param format  The format.
- */
-bool isUsual(const AUDIO_FORMAT& format) {
-    return (format.nChannels == 1 || format.nChannels == 2) &&
-           format.nSamplesPerSec >= kMinRate && format.nSamplesPerSec <= kMaxRate;
-}
-
-}  // namespace
-
 UINT Sound::attach(const FREERDP_RDPSND_DEVICE_ENTRY_POINTS& channel) noexcept {
     auto* const device = new (std::nothrow) Device{};
     if (device == nullptr) return CHANNEL_RC_NO_MEMORY;
@@ -44,8 +25,8 @@ UINT Sound::attach(const FREERDP_RDPSND_DEVICE_ENTRY_POINTS& channel) noexcept {
 void Sound::onFree(rdpsndDevicePlugin* device) { delete reinterpret_cast<Device*>(device); }
 
 BOOL Sound::onFormatSupported(rdpsndDevicePlugin*, const AUDIO_FORMAT* format) {
-    return format->wFormatTag == WAVE_FORMAT_PCM && format->wBitsPerSample == kSampleBits &&
-           isUsual(*format);
+    return isPlayable(format->wFormatTag, format->nChannels, format->nSamplesPerSec,
+                      format->wBitsPerSample);
 }
 
 BOOL Sound::onDefaultFormat(rdpsndDevicePlugin*, const AUDIO_FORMAT* wanted,
@@ -67,10 +48,10 @@ BOOL Sound::onOpen(rdpsndDevicePlugin* device, const AUDIO_FORMAT* format, UINT3
     return TRUE;
 }
 
-UINT32 Sound::onGetVolume(rdpsndDevicePlugin* device) { return of(device).volume_; }
+UINT32 Sound::onGetVolume(rdpsndDevicePlugin* device) { return of(device).samples_.volume(); }
 
 BOOL Sound::onSetVolume(rdpsndDevicePlugin* device, UINT32 volume) {
-    of(device).volume_ = volume;
+    of(device).samples_.setVolume(volume);
     return TRUE;
 }
 
@@ -84,21 +65,8 @@ UINT Sound::onPlay(rdpsndDevicePlugin* device, const BYTE* data, size_t size) {
 }
 
 void Sound::play(const BYTE* data, std::size_t size) {
-    const auto channels = static_cast<std::size_t>(format_.channels);
-    const std::size_t frames = size / (channels * sizeof(std::int16_t));
-    if (frames == 0) return;
-    // The data is little-endian, as the processors of all our systems. It can
-    // have an address that is not correct for 16-bit values.
-    samples_.resize(frames * channels);
-    std::memcpy(samples_.data(), data, samples_.size() * sizeof(std::int16_t));
-    if (volume_ != 0xFFFFFFFF) {
-        for (std::size_t i = 0; i < samples_.size(); ++i) {
-            const UINT32 volume = i % channels == 0 ? volume_ & kFullVolume : volume_ >> 16;
-            samples_[i] = static_cast<std::int16_t>(
-                std::int64_t{samples_[i]} * volume / kFullVolume);
-        }
-    }
-    receiver_(format_, samples_);
+    const std::span<const std::int16_t> samples = samples_.read({data, size}, format_.channels);
+    if (!samples.empty()) receiver_(format_, samples);
 }
 
 }  // namespace solidvnc::rdp

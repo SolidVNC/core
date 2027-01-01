@@ -3,6 +3,7 @@
 
 #include <memory>
 #include <string>
+#include <string_view>
 
 #include "solidvnc/base/session.h"
 #include "solidvnc/base/stream.h"
@@ -29,7 +30,7 @@ public:
                   const ClientOptions& options = {});
     ~NativeSession() override;
 
-    Feature features() const noexcept override { return Feature::None; }
+    Feature features() const noexcept override;
 
 protected:
     void open() override;
@@ -37,6 +38,8 @@ protected:
     void interrupt() noexcept override;
     void doSendKey(std::uint32_t keysym, bool down) override;
     void doSendPointer(Point position, std::uint8_t buttons) override;
+    void doSendClipboard(std::string_view text) override;
+    void doRequestDesktopSize(Size size) override;
 
 private:
     struct Parts;
