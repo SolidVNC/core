@@ -9,7 +9,6 @@
 
 #include "solidvnc/base/disk_file.h"
 #include "solidvnc/base/files.h"
-#include "system.h"
 #include "task_thread.h"
 
 namespace solidvnc {

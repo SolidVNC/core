@@ -32,7 +32,7 @@ using Condition = std::condition_variable_any;
 /** The message for a computer without a source. */
 constexpr const char* kNoRandomNumbers =
     "This computer has no source of secure random numbers. "
-#ifdef SOLIDVNC_USER_RANDOM
+#ifdef SOLIDVNC_SIMPLE_SYSTEM
     "Start SolidVNC one time and connect, to make them.";
 #else
     "On Windows 95, install Internet Explorer 3.02 or later.";
@@ -116,7 +116,7 @@ void check(int result, const char* action) {
     throw EncryptionError(std::string("Cannot ") + action + ": " + text);
 }
 
-#ifndef SOLIDVNC_USER_RANDOM  // Refer to random_user.cpp.
+#ifndef SOLIDVNC_SIMPLE_SYSTEM  // Refer to random_user.cpp.
 bool randomReady() { return true; }
 
 double addRandomEvent(std::uint32_t) { return 1; }
@@ -157,7 +157,7 @@ bool systemRandom(std::span<unsigned char> out) {
     return done;
 }
 
-#elif !defined(SOLIDVNC_USER_RANDOM)
+#elif !defined(SOLIDVNC_SIMPLE_SYSTEM)
 
 bool systemRandom(std::span<unsigned char> out) {
     const int file = open("/dev/urandom", O_RDONLY | O_CLOEXEC);

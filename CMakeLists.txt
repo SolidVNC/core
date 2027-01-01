@@ -23,7 +23,8 @@ endif()
 string(REGEX MATCH "-msdos" solidvnc_dos "${CLANG_RETRO_TRIPLE}")
 string(REGEX MATCH "-apple-macos9?$" solidvnc_classic_mac "${CLANG_RETRO_TRIPLE}")
 if(solidvnc_dos OR solidvnc_classic_mac)
-  set(solidvnc_simple_system ON)  # It has no accounts, and no random numbers.
+  # It has no accounts, no random numbers, and threads that operate until they wait.
+  set(solidvnc_simple_system ON)
 endif()
 
 find_package(Threads REQUIRED)
@@ -58,9 +59,13 @@ target_include_directories(solidvnc_heap PUBLIC src/base)
 solidvnc_options(solidvnc_heap)
 if(solidvnc_simple_system)
   add_library(solidvnc_malloc STATIC src/base/malloc.cpp)
+  if(solidvnc_classic_mac)
+    target_compile_definitions(solidvnc_malloc PRIVATE SOLIDVNC_CLASSIC_MAC)
+  endif()
   target_link_libraries(solidvnc_malloc PRIVATE solidvnc_heap)
   solidvnc_options(solidvnc_malloc)
   target_link_libraries(solidvnc_base PUBLIC solidvnc_malloc)
+  target_compile_definitions(solidvnc_base PUBLIC SOLIDVNC_SIMPLE_SYSTEM)
 endif()
 if(solidvnc_dos)
   # On DOS, the network functions are not a part of the C library.
@@ -71,7 +76,7 @@ if(solidvnc_classic_mac)
   # Without this, the compiler makes from fabs() a function that calls itself.
   set_source_files_properties(src/base/classic_math.cpp PROPERTIES COMPILE_OPTIONS -fno-builtin)
   # std::thread calls this function of classic_mac.cpp, which gives a larger stack.
-  target_compile_definitions(solidvnc_base PUBLIC pthread_create=solidvnc_create_thread)
+  target_compile_definitions(solidvnc_base PUBLIC SOLIDVNC_CLASSIC_MAC pthread_create=solidvnc_create_thread)
 endif()
 if(WIN32)
   target_link_libraries(solidvnc_base PRIVATE wsock32)

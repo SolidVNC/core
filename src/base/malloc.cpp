@@ -7,7 +7,6 @@
 #include <cstring>
 
 #include "block_heap.h"
-#include "system.h"
 
 #ifdef SOLIDVNC_CLASSIC_MAC
 #include <Memory.h>
