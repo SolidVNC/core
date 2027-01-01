@@ -81,6 +81,7 @@ solidvnc_library(rfb
   src/rfb/server_screen.cpp
   src/rfb/server_session.cpp
   src/rfb/server_sign_in.cpp
+  src/rfb/sound_messages.cpp
   src/rfb/zstd_codec.cpp)
 target_link_libraries(solidvnc_rfb PUBLIC solidvnc::base solidvnc::tls PRIVATE solidvnc_zlib
   solidvnc_zstd)

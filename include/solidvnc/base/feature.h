@@ -16,6 +16,7 @@ enum class Feature : std::uint32_t {
     Chat = 1U << 2,           ///< The two sides can send chat messages.
     FilesToServer = 1U << 3,  ///< The client can offer files to the server.
     FilesToClient = 1U << 4,  ///< The server can offer files to the client.
+    Sound = 1U << 5,          ///< The client gets the sound of the server.
 };
 
 /** The longest chat message, in bytes of UTF-8 text. */

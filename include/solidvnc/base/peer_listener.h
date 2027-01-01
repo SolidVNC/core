@@ -6,6 +6,7 @@
 #include <string>
 
 #include "solidvnc/base/peer_files.h"
+#include "solidvnc/base/sound.h"
 
 namespace solidvnc {
 
@@ -33,6 +34,18 @@ public:
     virtual void onChat(const std::string& text, const std::string& sender) {
         static_cast<void>(text);
         static_cast<void>(sender);
+    }
+
+    /**
+     * The remote computer plays sound. Only a client gets this event, and an
+     * RDP session also has it. Put the samples in a buffer and return immediately,
+     * because the picture waits. The format can change at each call.
+     * @param format   The format.
+     * @param samples  The samples. They are not valid after the call.
+     */
+    virtual void onSound(const SoundFormat& format, std::span<const std::int16_t> samples) {
+        static_cast<void>(format);
+        static_cast<void>(samples);
     }
 
     // The events of the file transfers. Do not wait for the disk or for a person

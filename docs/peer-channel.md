@@ -10,7 +10,7 @@ The third column tells what the core has now.
 | --- | --- | --- |
 | Chat | The two directions | Ready |
 | Files | The two directions, each with its own permission | Ready |
-| Sound | From the server to the client | Design only |
+| Sound | From the server to the client | Ready, without compression |
 | Printing | From the server to the client | Has a number, no design |
 
 ## Rules
@@ -180,11 +180,18 @@ mouse message thus waits for one part and not for the full file.
 | Method | Data |
 | --- | --- |
 | 0 | Signed 16-bit samples, little-endian, left and then right |
-| 1 | One Opus packet |
+| 1 | One Opus packet. This method is a design only. |
+
+The format has 1 or 2 channels, and 8000 to 192000 samples in each second.
 
 A new format message can come at each time, for example when a person selects a
 different sound device.
 
-The server removes sound that is older than 200 ms, because late sound does
-not help. The client can play the sound with the same function that it uses for
-RDP.
+The server keeps not more than 200 ms of sound that waits. If the network is
+too slow, it removes the oldest sound, because late sound does not help. Sound
+goes before the parts of files. The server program gives the sound to
+`ServerSession::sendSound()`, and the client gets it with `onSound()`, which is
+also the event for the sound of RDP.
+
+The server sends the format again when the sound starts again after a change of
+the permission. The client ignores the sound of a method that it does not know.

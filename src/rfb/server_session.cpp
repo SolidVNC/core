@@ -350,6 +350,10 @@ bool ServerSession::sendChat(std::string_view text, std::string_view sender) {
     return state() == SessionState::Connected && !stopping() && peer_->sendChat(text, sender);
 }
 
+bool ServerSession::sendSound(const SoundFormat& format, std::span<const std::int16_t> samples) {
+    return peer_->sendSound(format, samples);
+}
+
 bool ServerSession::sendBell() {
     if (state() != SessionState::Connected || stopping()) return false;
     {
@@ -437,8 +441,10 @@ void ServerSession::sendChanges() {
             Update update = takeUpdate();
             lock.unlock();
             send(update);
-            // Only one message, so that the next update of the picture does not wait.
-            if (ByteWriter message; peer_->take(message)) connection_->send(message);
+            ByteWriter message;
+            while (peer_->takeMessage(message)) connection_->send(message);
+            // Only one part of a file, so that the next update of the picture does not wait.
+            if (peer_->take(message)) connection_->send(message);
             lock.lock();
         }
     } catch (const NetworkError&) {

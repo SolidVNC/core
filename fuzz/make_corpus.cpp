@@ -162,6 +162,8 @@ void savePeers(const std::filesystem::path& directory) {
         put(ByteWriter().u8(4).u32(ours).u32(0).u32(50000));
         put(ByteWriter().u8(7).u32(ours));
         put(ByteWriter().u8(6).u32(theirs).u8(1));
+        data.u8(3).u16(7).u8(1).u8(0).u8(2).u32(44100);
+        data.u8(3).u16(9).u8(2).pad(8);
         save(directory / ("file-" + std::to_string(side)), data.data());
     }
 }
