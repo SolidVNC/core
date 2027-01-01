@@ -52,7 +52,9 @@ Bytes readAll(InputStream& in, std::size_t size) {
 
 TEST_CASE("Two sides connect with real sockets and send data") {
     Pair pair;
+#ifndef macintosh  // The simulator of this system has no address in a local network.
     CHECK(pair.client.path() == DirectPath::Local);
+#endif
     Bytes data(5'000'000);
     std::iota(data.begin(), data.end(), std::uint8_t{0});
     std::thread writer([&] { pair.server.write(data); });

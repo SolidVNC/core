@@ -21,6 +21,11 @@ if(SOLIDVNC_FUZZ)
 endif()
 
 string(REGEX MATCH "-msdos" solidvnc_dos "${CLANG_RETRO_TRIPLE}")
+string(REGEX MATCH "^(m68k|powerpc)-apple-macos9?$" solidvnc_classic_mac "${CLANG_RETRO_TRIPLE}")
+if(solidvnc_dos OR solidvnc_classic_mac)
+  # It has no accounts, no random numbers, and threads that operate until they wait.
+  set(solidvnc_simple_system ON)
+endif()
 
 find_package(Threads REQUIRED)
 include(cmake/dependencies.cmake)
@@ -47,9 +52,31 @@ solidvnc_library(base
   src/base/udp_socket.cpp
   src/base/unicode.cpp)
 target_link_libraries(solidvnc_base PUBLIC Threads::Threads)
+
+# The memory functions for old systems. The other systems build the heap for the tests.
+add_library(solidvnc_heap STATIC EXCLUDE_FROM_ALL src/base/block_heap.cpp)
+target_include_directories(solidvnc_heap PUBLIC src/base)
+solidvnc_options(solidvnc_heap)
+if(solidvnc_simple_system)
+  add_library(solidvnc_malloc STATIC src/base/malloc.cpp)
+  if(solidvnc_classic_mac)
+    target_compile_definitions(solidvnc_malloc PRIVATE SOLIDVNC_CLASSIC_MAC)
+  endif()
+  target_link_libraries(solidvnc_malloc PRIVATE solidvnc_heap)
+  solidvnc_options(solidvnc_malloc)
+  target_link_libraries(solidvnc_base PUBLIC solidvnc_malloc)
+  target_compile_definitions(solidvnc_base PUBLIC SOLIDVNC_SIMPLE_SYSTEM)
+endif()
 if(solidvnc_dos)
   # On DOS, the network functions are not a part of the C library.
   target_link_libraries(solidvnc_base PUBLIC socket)
+endif()
+if(solidvnc_classic_mac)
+  target_sources(solidvnc_base PRIVATE src/base/classic_mac.cpp src/base/classic_math.cpp)
+  # Without this, the compiler makes from fabs() a function that calls itself.
+  set_source_files_properties(src/base/classic_math.cpp PROPERTIES COMPILE_OPTIONS -fno-builtin)
+  # std::thread calls this function of classic_mac.cpp, which gives a larger stack.
+  target_compile_definitions(solidvnc_base PUBLIC SOLIDVNC_CLASSIC_MAC pthread_create=solidvnc_create_thread)
 endif()
 if(WIN32)
   target_link_libraries(solidvnc_base PRIVATE wsock32)
@@ -64,13 +91,14 @@ endif()
 solidvnc_library(files
   src/files/file_exchange.cpp
   src/files/local_files.cpp)
+target_include_directories(solidvnc_files PRIVATE ${PROJECT_SOURCE_DIR}/src/base)
 target_link_libraries(solidvnc_files PUBLIC solidvnc::base)
 
 # Single sign-on: the tokens for the sign-in.
 if(WIN32)
   set(solidvnc_kerberos sspi)
   set(solidvnc_http windows)
-elseif(solidvnc_dos)
+elseif(solidvnc_simple_system)
   set(solidvnc_kerberos none)
   set(solidvnc_http none)
 else()
@@ -95,8 +123,9 @@ solidvnc_library(tls
   src/tls/platform.cpp
   src/tls/tls_stream.cpp)
 target_link_libraries(solidvnc_tls PUBLIC solidvnc::base PRIVATE solidvnc_mbedtls)
-if(solidvnc_dos)
-  target_sources(solidvnc_tls PRIVATE src/tls/random_dos.cpp)
+target_include_directories(solidvnc_tls PRIVATE ${PROJECT_SOURCE_DIR}/src/base)
+if(solidvnc_simple_system)
+  target_sources(solidvnc_tls PRIVATE src/tls/random_user.cpp)
 endif()
 
 # Direct connections between two computers that are behind routers.

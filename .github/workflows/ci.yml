@@ -50,7 +50,7 @@ jobs:
             echo "$files"
             changed() { grep -qE "$1" <<<"$files"; }
             # base is a part of all libraries, and tls is a part of rfb and rdp.
-            if changed '^(CMakeLists.txt|cmake/|\.github/|(src|include/solidvnc|tests)/base/|tests/(support/|CMakeLists|main))'; then
+            if changed '^(CMakeLists.txt|cmake/|\.github/|(src|include/solidvnc|tests)/base/|tests/(classic/|support/|CMakeLists|main))'; then
               all=true
             fi
             # The encryption uses functions of the operating system.
@@ -401,6 +401,65 @@ jobs:
           path: build/tools/vncprobe.exe
           retention-days: 7
 
+  # The Macs before macOS 11, with the clang-retro compiler. A simulator runs
+  # the programs for the classic Mac OS. There is none for Mac OS X 10.4.
+  old-mac:
+    needs: changes
+    if: needs.changes.outputs.all == 'true'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: m68k-apple-macos, sysroot: macos-classic }
+          - { target: powerpc-apple-macos9, sysroot: macos-classic }
+          - { target: powerpc-apple-macosx10.4, sysroot: macosx10.4 }
+          - { target: i386-apple-macosx10.4, sysroot: macosx10.4 }
+    name: old Mac (${{ matrix.target }})
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/prepare
+        with:
+          name: old-mac-${{ matrix.target }}
+          packages: ${{ matrix.sysroot == 'macosx10.4' && 'automake autoconf libtool uuid-dev libssl-dev' || '' }}
+      # The key changes when clang-retro has a new nightly release.
+      - name: Find the clang-retro release
+        id: release
+        run: |
+          curl -fsSL --retry 3 -o sums \
+            https://github.com/clang-retro/toolchain/releases/download/nightly/SHA256SUMS
+          echo "key=$(sha256sum sums | cut -c1-16)" >>"$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        id: toolchain
+        with:
+          path: ~/.local/opt/clang-retro
+          key: clang-retro-${{ matrix.sysroot }}-${{ steps.release.outputs.key }}
+      - name: Install clang-retro
+        if: steps.toolchain.outputs.cache-hit != 'true'
+        run: curl -fsSL --retry 3 https://clang-retro.github.io/install.sh | sh -s -- ${{ matrix.sysroot }}
+      - uses: actions/cache@v6
+        id: cctools
+        if: matrix.sysroot == 'macosx10.4'
+        with:
+          path: ~/.local/opt/cctools-ppc
+          key: cctools-ppc-${{ hashFiles('cmake/build-cctools.sh') }}
+      - name: Build the linker for Mac OS X 10.4
+        if: matrix.sysroot == 'macosx10.4' && steps.cctools.outputs.cache-hit != 'true'
+        run: cmake/build-cctools.sh ~/.local/opt/cctools-ppc
+      - name: Build
+        run: |
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSOLIDVNC_WERROR=ON \
+            -DCMAKE_TOOLCHAIN_FILE=cmake/old-mac.cmake -DCLANG_RETRO_TARGET=${{ matrix.target }} \
+            -DSOLIDVNC_CCTOOLS="$HOME/.local/opt/cctools-ppc"
+          cmake --build build
+      - name: Test
+        if: matrix.sysroot == 'macos-classic'
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install -q unicorn==2.1.4
+          .venv/bin/python tests/classic/run.py --sysroot ~/.local/opt/clang-retro/sysroots/macos-classic \
+            --data tests/data --timeout 900 build/tests/test_*.bin
+
   # Visual Studio has no FreeRDP here. The clang-retro jobs have it for Windows.
   native:
     needs: changes
@@ -524,7 +583,7 @@ jobs:
   # found no free computer.
   result:
     if: always()
-    needs: [changes, linux, interop, interop-rdp, fuzz, retro, retro-test, dos, native, freerdp, mobile]
+    needs: [changes, linux, interop, interop-rdp, fuzz, retro, retro-test, dos, old-mac, native, freerdp, mobile]
     runs-on: ubuntu-24.04
     steps:
       - name: Examine the results
