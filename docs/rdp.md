@@ -23,7 +23,7 @@ the same `rdp::ClientOptions`.
 | Keyboard, mouse and mouse pointer | Yes | Yes |
 | License from a server | Yes | Yes |
 | Screen size that the server changes | Yes | Yes |
-| Screen size that the client changes | Yes | Yes |
+| Screen size that the client changes | xrdp, and not Windows | Yes |
 | Clipboard, for text | Yes | Yes |
 | Sound | Without compression | Yes |
 | RemoteFX, NSCodec, ClearCodec and the graphics pipeline | No | Yes |
@@ -35,6 +35,10 @@ more data than the new encodings.
 
 The client tells the server that it has no drawing commands and no compression
 of the data stream. It refuses a server that uses them anyway.
+
+Windows Server does not open the channel for the screen size to this client. The
+probable cause is the graphics pipeline, which the client does not have. Thus the
+size stays the same during a session with Windows.
 
 ## Use it
 
@@ -70,7 +74,7 @@ The files are in `src/rdp/native`.
 | `clipboard_channel` | The clipboard, for text | MS-RDPECLIP |
 | `dynamic_channels` | The channels that the server opens during the session | MS-RDPEDYC |
 | `display_channel` | The request for a new size of the screen | MS-RDPEDISP |
-| `sound_channel` | The sound, without compression | MS-RDPEA |
+| `sound_channel`, `sound_player` | The sound, without compression | MS-RDPEA |
 | `pointers` | The shapes of the mouse pointer | MS-RDPBCGR |
 
 `input`, `pointer`, `windows_text` and `samples` in `src/rdp` change the keys,

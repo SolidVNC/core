@@ -93,13 +93,15 @@ Desktop::Desktop(Transport& transport, SessionListener& listener, const ClientOp
       clipboard_(transport, [&listener](const std::string& text) { listener.onClipboard(text); },
                  options.maxClipboard),
       dynamic_(transport),
-      sound_(transport,
-             [&listener](const SoundFormat& format, std::span<const std::int16_t> samples) {
-                 listener.onSound(format, samples);
-             }),
-      devices_(transport, "rdpdr"),
       channels_{&clipboard_, &dynamic_} {
-    if (options.sound) channels_.insert(channels_.end(), {&sound_, &devices_});
+    if (options.sound) {
+        const auto play = [&listener](const SoundFormat& format,
+                                      std::span<const std::int16_t> samples) {
+            listener.onSound(format, samples);
+        };
+        sound_.emplace(transport, dynamic_, play);
+        channels_.insert(channels_.end(), {&sound_->usual, &sound_->devices});
+    }
     share_.desktopSize = options.desktopSize;
 }
 

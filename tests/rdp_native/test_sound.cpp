@@ -120,6 +120,31 @@ TEST_CASE("An RDP client plays the two types of sound blocks and confirms them")
     CHECK(result->answers[3] == Bytes{5, 0, 4, 0, 0xE9, 3, 8, 0});
 }
 
+TEST_CASE("An RDP client plays the sound of a dynamic channel") {
+    RdpServer server({10, 10}, 32, true);
+    /** Send a message on the dynamic channel 5. */
+    const auto send = [&](std::uint8_t command, ByteView contents) {
+        server.sendVirtual(kRdpDynamic, PduWriter().add({command, 5}).add(contents).data());
+    };
+    PduWriter name;
+    name.text("AUDIO_PLAYBACK_DVC").u8(0);
+    send(0x10, name.data());
+    send(0x30, makeFormats().data());
+    send(0x30, makeMessage(13, PduWriter().le16(1).le16(1).add({9, 0, 0, 0}).le32(5).le16(77)).data());
+    auto stream = std::make_unique<ReplayStream>(server.data());
+    const ReplayStream& replay = *stream;
+    ClientOptions options;
+    options.sound = true;
+    Viewer viewer;
+    PlainRdpSession session(std::move(stream), viewer, options);
+    CHECK(session.run().reason == EndReason::ServerClosed);
+    CHECK(viewer.sound == std::vector<std::int16_t>{77});
+    const std::vector<Bytes> answers = virtualMessages(replay.written(), kRdpDynamic);
+    REQUIRE(answers.size() == 4);
+    CHECK(answers[0] == Bytes{0x12, 5, 0, 0, 0, 0, 0, 0, 0});
+    CHECK(answers[3] == Bytes{0x32, 5, 0, 0, 0, 5, 0, 4, 0, 1, 0, 9, 0});
+}
+
 TEST_CASE("An RDP client uses the volume of each sound channel") {
     SampleReader reader;
     const Bytes data{0x00, 0x80, 0x00, 0x80, 0x55};

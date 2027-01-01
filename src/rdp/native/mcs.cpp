@@ -2,7 +2,6 @@
 #include "mcs.h"
 
 #include <algorithm>
-#include <cstdlib>
 #include <initializer_list>
 
 #include "der.h"
@@ -122,10 +121,8 @@ PduWriter describeClient(const ClientDescription& client) {
     core.le32(4).le32(0).le32(12).zeros(64);  // A keyboard with 12 function keys.
     core.le16(kOldColors).le16(1).le32(0);
     core.le16(static_cast<std::uint32_t>(client.colorBits == 32 ? 24 : client.colorBits));
-    const char* const early = std::getenv("PROBE_EARLY");  // TEMPORARY
-    const std::uint32_t more = early != nullptr ? static_cast<std::uint32_t>(std::atoi(early)) : 0;
-    core.le16(kAllColors).le16(kErrorInfo | (client.colorBits == 32 ? k32Bits : 0) | more);
-    core.zeros(64).add({static_cast<std::uint8_t>(more & 0x20 ? 6 : 0), 0}).le32(client.protocol);
+    core.le16(kAllColors).le16(kErrorInfo | (client.colorBits == 32 ? k32Bits : 0));
+    core.zeros(64).zeros(2).le32(client.protocol);
 
     PduWriter cluster;
     cluster.le32(0x0D).le32(0);  // The server can tell the client to use a different computer.

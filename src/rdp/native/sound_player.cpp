@@ -1,20 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-SolidVNC-Commercial
-#include "sound_channel.h"
-
-#include <utility>
+#include "sound_player.h"
 
 namespace solidvnc::rdp {
 namespace {
 
-/** The largest message: a 16-bit length and a header. */
-constexpr std::size_t kMaxMessage = 0xFFFF + 16;
 constexpr std::uint16_t kVersion = 6;  ///< The version with the message for the quality.
 constexpr std::size_t kStartSize = 4;  ///< The bytes of a block that come in its first message.
 
 }  // namespace
 
 /** The types of the messages (MS-RDPEA 2.2.1). */
-enum class SoundChannel::Type : std::uint8_t {
+enum class SoundPlayer::Type : std::uint8_t {
     Block = 2,
     Volume = 3,
     Confirm = 5,
@@ -24,10 +20,7 @@ enum class SoundChannel::Type : std::uint8_t {
     FullBlock = 13,
 };
 
-SoundChannel::SoundChannel(Transport& transport, Receiver receiver)
-    : VirtualChannel(transport, "rdpsnd", kMaxMessage), receiver_(std::move(receiver)) {}
-
-void SoundChannel::useMessage(PduReader in) {
+void SoundPlayer::useMessage(PduReader in) {
     if (waiting_) {
         waiting_ = false;
         in.skip(kStartSize);  // The protocol has zeros in place of the first bytes.
@@ -61,14 +54,14 @@ void SoundChannel::useMessage(PduReader in) {
     }
 }
 
-void SoundChannel::sendMessage(Type type, const PduWriter& contents) {
+void SoundPlayer::sendMessage(Type type, const PduWriter& contents) {
     PduWriter out;
     out.add({static_cast<std::uint8_t>(type), 0});
     out.le16(static_cast<std::uint32_t>(contents.size())).add(contents.data());
-    send(out.data());
+    sender_(out.data());
 }
 
-void SoundChannel::selectFormats(PduReader in) {
+void SoundPlayer::selectFormats(PduReader in) {
     constexpr std::uint32_t kPlays = 1;
     constexpr std::uint32_t kHasVolume = 2;
     constexpr std::uint32_t kHighQuality = 2;
@@ -98,7 +91,7 @@ void SoundChannel::selectFormats(PduReader in) {
     if (version >= kVersion) sendMessage(Type::Quality, PduWriter().le16(kHighQuality).le16(0));
 }
 
-SoundChannel::Block SoundChannel::readBlock(PduReader& in) {
+SoundPlayer::Block SoundPlayer::readBlock(PduReader& in) {
     Block block;
     block.time = in.u16();
     block.format = in.u16();
@@ -107,7 +100,7 @@ SoundChannel::Block SoundChannel::readBlock(PduReader& in) {
     return block;
 }
 
-void SoundChannel::play(const Block& block, ByteView data) {
+void SoundPlayer::play(const Block& block, ByteView data) {
     if (block.format >= formats_.size()) {
         throw ProtocolError("The RDP server used a refused sound format.");
     }

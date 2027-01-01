@@ -162,8 +162,22 @@ private:
     ClipboardChannel clipboard_;
     DynamicChannels dynamic_;
     DisplayChannel display_{dynamic_};
-    SoundChannel sound_;
-    UnusedChannel devices_;  ///< Windows sends no sound to a client without this channel.
+
+    /** The channels for the sound. The server uses one of the first two. */
+    struct Sound {
+        /** The arguments are those of the channels. */
+        Sound(Transport& transport, DynamicChannels& channels,
+              const SoundPlayer::Receiver& receiver)
+            : usual(transport, receiver),
+              dynamic(channels, receiver),
+              devices(transport, "rdpdr") {}
+
+        SoundChannel usual;
+        DynamicSoundChannel dynamic;
+        UnusedChannel devices;  ///< Old versions of Windows send no sound without this channel.
+    };
+    std::optional<Sound> sound_;  ///< Empty if the user does not want the sound.
+
     std::vector<VirtualChannel*> channels_;  ///< The channels that the client asks for.
     ShareSettings share_;
     bool active_ = false;  ///< The server accepts input.

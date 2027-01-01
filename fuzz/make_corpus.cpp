@@ -355,6 +355,17 @@ void saveRdpServers(const std::filesystem::path& directory) {
     sound.sendVirtual(kRdpSound, rdp::Bytes{13, 0, 16, 0, 1, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4});
     put("sound", 5, sound.data());
 
+    // The same format and a block of sound on the dynamic channel.
+    RdpServer dynamicSound(kSize, 16, true);
+    dynamicSound.sendVirtual(
+        kRdpDynamic, rdp::PduWriter().add({0x10, 9}).text("AUDIO_PLAYBACK_DVC").u8(0).data());
+    dynamicSound.sendVirtual(kRdpDynamic,
+                             rdp::PduWriter().add({0x30, 9}).add(formats.data()).data());
+    dynamicSound.sendVirtual(
+        kRdpDynamic,
+        rdp::PduWriter().add({0x30, 9, 13, 0, 16, 0, 1, 0, 0, 0, 2}).zeros(7).le32(4).data());
+    put("sound-dynamic", 5, dynamicSound.data());
+
     rdp::PduWriter challenge;
     challenge.text("NTLMSSP").u8(0);
     challenge.le32(2).le32(0).le32(0).le32(0xE28A8233).zeros(16).le16(4).le16(4).le32(48).zeros(4);

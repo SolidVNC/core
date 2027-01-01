@@ -7,7 +7,7 @@ namespace solidvnc::rdp {
 namespace {
 
 /** The largest message that the client joins from its parts. */
-constexpr std::size_t kMaxMessage = 64 * 1024;
+constexpr std::size_t kMaxMessage = 128 * 1024;
 
 /** The largest message that the client sends. It fits in one part. */
 constexpr std::size_t kMaxSend = 1024;
