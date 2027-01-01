@@ -78,10 +78,12 @@ try {
         Show-Result "picture-$bits ($count colors)" ($count -ge 2) $log
         $quiet = 4000
     }
-    $log = Connect-Probe '-g', '1000x700', '-q', '5000', '-m', '100,100', '-o',
+    # Windows does not always make the command window active after a new
+    # connection, thus click on its title.
+    $log = Connect-Probe '-g', '1000x700', '-q', '5000', '-l', '200,68', '-o',
         (Join-Path $work 'typed.ppm'), '-k', "echo typed {}~#>$typed`n"
     $text = if (Test-Path $typed) { Get-Content $typed -Raw } else { '' }
-    Show-Result 'keyboard' ($text.Trim() -eq 'typed {}~#') ($log + $text)
+    Show-Result 'mouse-and-keyboard' ($text.Trim() -eq 'typed {}~#') ($log + $text)
 
     $env:PROBE_PASSWORD = 'wrong'
     $log = Connect-Probe '-t', '20'
