@@ -308,7 +308,7 @@ const char* const kIssuer = std::getenv("SOLIDVNC_OPENID_ISSUER");
 
 TEST_CASE("The web client of the system gets the keys of a real service" * doctest::skip(kIssuer == nullptr)) {
     const auto http = sso::makeHttpClient();
-    REQUIRE(http);
+    REQUIRE((http != nullptr));
     sso::OpenIdVerifier verifier(*http, {TokenType::OpenIdConnect, kIssuer, "solidvnc", {}, {}});
     const std::string token = toBase64Url(bytesOf(R"({"alg": "RS256"})")) + ".e30.AAAA";
     CHECK_THROWS_WITH(verifier.check(bytesOf(token), {}), "The signature of the ID token is not correct.");

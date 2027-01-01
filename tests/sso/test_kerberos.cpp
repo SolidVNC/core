@@ -40,14 +40,14 @@ TEST_CASE("The server refuses data that is not a ticket") {
 }
 
 TEST_CASE("There are no tokens without a ticket for the server") {
-    CHECK(sso::makeKerberosTokens("unknown.invalid", {}) == nullptr);
+    CHECK((sso::makeKerberosTokens("unknown.invalid", {}) == nullptr));
 }
 
 TEST_CASE("A ticket of a real Kerberos server" * doctest::skip(kUser == nullptr)) {
     CHECK(sso::canCheckKerberos());
     const SignInBinding binding{1, 2, 3};
     const auto client = sso::makeKerberosTokens("localhost", binding);
-    REQUIRE(client);
+    REQUIRE((client != nullptr));
     CHECK(client->type() == TokenType::Kerberos);
     int rounds = 0;
     SUBCASE("The same connection") {
