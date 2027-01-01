@@ -23,7 +23,10 @@ The client uses `GatewayClient`. Call `connect()` with the code, and start the
 usual session in the result.
 
 `GatewayOptions::trust` examines the certificate of the gateway. Use
-`KnownServers` for it, as for a VNC server.
+`KnownServers` for it, as for a VNC server. Do not wait for a person in
+`trust`, because the gateway closes a connection that has no first message
+after 10 seconds. If the gateway is new, give `false`, ask the person, and
+connect again.
 
 | Code | Form | Life |
 | --- | --- | --- |
