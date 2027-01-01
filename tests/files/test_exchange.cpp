@@ -317,3 +317,36 @@ TEST_CASE("The user can stop a transfer") {
     // The desk deletes the part a moment later.
     CHECK(eventually([&] { return listDirectory(test.serverDirectory.path).empty(); }));
 }
+
+TEST_CASE("A print job goes to its own directory without a question") {
+    Computers test;
+    TemporaryDirectory prints("prints");
+    Side<ClientEvents> client{std::make_unique<LocalFiles>(test.clientDirectory.path, prints.path), "the server"};
+    const std::string data = makeData(200'000);
+    writeFile(test.files.file("spool"), data);
+    for (int i = 0; i < 4; ++i) writeFile(test.files.file(std::string("file") + char('0' + i)), "1");
+    Link link(client, test.server, false);
+
+    // The client does not answer the files, thus they use all of their places.
+    for (int i = 0; i < 4; ++i) test.server.send(test.files.file(std::string("file") + char('0' + i)));
+    const PrintJob job{"A / B: C", PrintFormat::Pdf, PrintSides::TwoLongEdge, true, 2};
+    test.server.exchange.send(1, {test.files.file("spool"), "", job});
+    test.server.exchange.send(1, {test.files.file("spool"), "", job});
+    REQUIRE(client.waitFor([](const auto& list) { return list.size() == 4; }));
+    CHECK(client.printJobs().empty());
+
+    // The jobs wait for a printer.
+    Printer printer;
+    printer.name = "Office";
+    printer.pdf = true;
+    link.client().setPrinter(printer);
+    REQUIRE(eventually([&] { return client.printJobs().size() == 2; }));
+    for (const FileTransfer& received : client.printJobs()) {
+        CHECK(received.name == job.title);
+        CHECK(received.print == job);
+        CHECK(readFile(received.path) == data);
+    }
+    CHECK(listDirectory(prints.path).size() == 2);
+    CHECK(listDirectory(test.clientDirectory.path).empty());
+    CHECK(test.server.waitFor([](const auto& list) { return list.back().step == TransferStep::Done; }));
+}

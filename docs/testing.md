@@ -3,7 +3,7 @@
 ## Unit tests
 
 There is one test program for each library: `test_base`, `test_tls`,
-`test_rfb`, `test_rdp`, `test_record`, `test_files` and `test_ica`.
+`test_rfb`, `test_rdp`, `test_record`, `test_print`, `test_files` and `test_ica`.
 Refer to [Build](building.md).
 
 `tests/support` has a simple encoder for each encoding. The decoder tests
@@ -137,7 +137,8 @@ VNC server, and `fuzz_peer` sends random messages to the
 [channel](peer-channel.md) between two SolidVNC computers. `fuzz_sign_in` does
 the same for their [sign-in](sign-in.md), and `fuzz_open_id` examines random ID
 tokens and keys.
-`fuzz_record` opens random session recordings. They need clang.
+`fuzz_record` opens random session recordings, and `fuzz_print` opens random
+print jobs. They need clang.
 
 ```sh
 cmake -B build-fuzz -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER=clang \
@@ -153,6 +154,7 @@ build-fuzz/fuzz/fuzz_sign_in -max_total_time=60 corpus/fuzz_sign_in
 build-fuzz/fuzz/fuzz_open_id -max_total_time=60 corpus/fuzz_open_id
 build-fuzz/fuzz/fuzz_ica -max_total_time=60 corpus/fuzz_ica
 build-fuzz/fuzz/fuzz_record -max_total_time=60 corpus/fuzz_record
+build-fuzz/fuzz/fuzz_print -max_total_time=60 corpus/fuzz_print
 ```
 
 `fuzz/seeds` has the first part of three encrypted sessions with TigerVNC.
@@ -166,10 +168,11 @@ libraries that use them:
 
 | Change | Jobs |
 | --- | --- |
-| `rfb`, or its tests | Tests of `rfb`, `record` and `files` on Linux, TigerVNC and x11vnc, fuzz tests |
+| `rfb`, or its tests | Tests of `rfb`, `record`, `print` and `files` on Linux, TigerVNC and x11vnc, fuzz tests |
 | `rdp`, or its tests | Tests of `rdp` on Linux, macOS and Windows, FreeRDP and xrdp |
 | `ica`, or its tests | Tests of `ica` on Linux, fuzz test |
 | `record`, or its tests | Tests of `record` on Linux, fuzz test |
+| `print`, or its tests | Tests of `print` on Linux, fuzz test |
 | `sso`, or its tests | Tests of `sso` on Linux, with a real Kerberos server, fuzz test |
 | `files`, or its tests | Tests of `files` on Linux |
 | `tls`, or its tests | Tests of `tls`, `rfb` and `rdp` on all systems, the real servers, fuzz tests |

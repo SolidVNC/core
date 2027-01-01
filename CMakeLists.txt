@@ -30,6 +30,7 @@ solidvnc_library(base
   src/base/approval.cpp
   src/base/byte_reader.cpp
   src/base/disk_file.cpp
+  src/base/disk_stream.cpp
   src/base/endpoint.cpp
   src/base/files.cpp
   src/base/framebuffer.cpp
@@ -128,6 +129,13 @@ solidvnc_library(record
 # The recordings use the encodings of VNC.
 target_include_directories(solidvnc_record PRIVATE ${PROJECT_SOURCE_DIR}/src/rfb)
 target_link_libraries(solidvnc_record PUBLIC solidvnc::rfb)
+
+# The pages of a print job as pictures.
+solidvnc_library(print
+  src/print/page_images.cpp)
+# The pages use the zstd functions of VNC.
+target_include_directories(solidvnc_print PRIVATE ${PROJECT_SOURCE_DIR}/src/rfb)
+target_link_libraries(solidvnc_print PUBLIC solidvnc::rfb)
 
 solidvnc_library(ica
   src/ica/bitmap.cpp

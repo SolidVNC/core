@@ -364,6 +364,8 @@ RecordingNotice ClientSession::announceRecording(bool on) {
     return peer_->announceRecording(on);
 }
 
+void ClientSession::setPrinter(Printer printer) { peer_->setPrinter(std::move(printer)); }
+
 bool ClientSession::doSendChat(std::string_view text) { return peer_->sendChat(text, {}); }
 
 void ClientSession::doSendKey(std::uint32_t keysym, bool down) {

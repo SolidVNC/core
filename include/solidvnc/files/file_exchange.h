@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <utility>
@@ -33,7 +34,8 @@ struct FileTransfer {
     TransferNumber number = 0;
     PeerNumber peer = 0;
     bool outgoing = false;  ///< This computer sends the file.
-    std::string name;       ///< The name, with folders.
+    std::string name;       ///< The name, with folders. For a print job, it is the title.
+    std::optional<PrintJob> print = {};  ///< The settings, if this is a print job.
     std::string path;       ///< The full path on this computer. It is empty before a received file is complete.
     std::uint64_t size = 0;
     std::uint64_t position = 0;  ///< The number of bytes that are on the disk of the receiver.
@@ -53,6 +55,14 @@ public:
      * exchange, and not more than 10 times in one second.
      */
     virtual void onTransfersChanged() = 0;
+
+    /**
+     * A print job from the other computer is on the disk. Give it to the
+     * printer, and then delete the file. The call comes one time for each job,
+     * from the thread of the exchange. Do not print in this function.
+     * @param job  The transfer. Its path is the file, and its print has the settings.
+     */
+    virtual void onPrintJob(const FileTransfer& job) { static_cast<void>(job); }
 };
 
 /**
@@ -60,7 +70,8 @@ public:
  *
  * The class connects the disk (FileDesk) with the connections (PeerFiles). It
  * has the list of the transfers, and sends kMaxFileTransfers files at the same
- * time to each connection. The other files wait.
+ * time to each connection. The other files wait. Print jobs do not wait for
+ * files, and need no question: the program permits them with Feature::Printing.
  *
  * The class has its own thread, which waits for the network if necessary. All
  * other functions, but not leave(), return immediately. All threads can call
@@ -107,6 +118,7 @@ public:
 
     /**
      * Send a file. If the other computer does not permit files now, the file waits.
+     * A print job waits until the client has a printer for its format.
      * @param peer  The connection.
      * @param file  The file. Refer to filesToSend().
      */
@@ -132,7 +144,7 @@ public:
 
     // The events of a session. FileExchangeEvents calls these functions.
 
-    /** The functions that the other computer permits changed. */
+    /** The functions that the other computer permits, or its printer, changed. */
     void onFeaturesChanged(PeerNumber peer);
     /** Refer to PeerListener::onFileOffered(). */
     void onFileOffered(PeerNumber peer, FileId id, const FileInfo& info);
@@ -164,6 +176,9 @@ template <class Listener>
 class FileExchangeEvents : public Listener {
 public:
     void onFeaturesChanged() override {
+        if (exchange_ != nullptr) exchange_->onFeaturesChanged(peer_);
+    }
+    void onPrinterChanged(const Printer&) override {
         if (exchange_ != nullptr) exchange_->onFeaturesChanged(peer_);
     }
     void onFileOffered(FileId id, const FileInfo& info) override {

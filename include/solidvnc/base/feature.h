@@ -17,8 +17,8 @@ enum class Feature : std::uint32_t {
     FilesToServer = 1U << 3,  ///< The client can offer files to the server.
     FilesToClient = 1U << 4,  ///< The server can offer files to the client.
     Sound = 1U << 5,          ///< The client gets the sound of the server.
-    // 1 << 6 is for printing.
-    Recording = 1U << 7,  ///< The client can record the session.
+    Printing = 1U << 6,       ///< The server can send print jobs to the client.
+    Recording = 1U << 7,      ///< The client can record the session.
 };
 
 /** The result of a function that tells the other people about a recording. */

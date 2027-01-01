@@ -81,6 +81,7 @@ public:
     Feature features() const noexcept override;
     PeerFiles* files() noexcept override;
     RecordingNotice announceRecording(bool on) override;
+    void setPrinter(Printer printer) override;
 
 protected:
     void open() override;

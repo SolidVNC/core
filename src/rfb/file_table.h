@@ -26,6 +26,12 @@ public:
     virtual Feature features() const noexcept = 0;
 
     /**
+     * Tell if the printer of the client can print a format.
+     * @param format  The format.
+     */
+    virtual bool canPrint(PrintFormat format) const = 0;
+
+    /**
      * Send a message about a file soon.
      * @param message  The message.
      */
@@ -105,6 +111,18 @@ private:
         std::uint64_t confirmed = 0;  ///< The bytes that are on the disk of the receiver.
         std::uint32_t limit = 0;      ///< The largest difference of the two values.
         Step step = Step::Offered;
+        bool print = false;  ///< This is a print job.
+
+        /**
+         * Start after the offer.
+         * @param start   The first byte to send.
+         * @param window  The limit.
+         */
+        void activate(std::uint64_t start, std::uint32_t window) {
+            position = confirmed = start;
+            limit = window;
+            step = Step::Active;
+        }
     };
     using Transfers = std::map<FileId, Transfer>;
 
@@ -130,16 +148,18 @@ private:
     bool isOutgoing(FileId id) const { return (id % 2 != 0) == (side_ == PeerSide::Client); }
 
     /**
-     * Tell if the two sides permit files in a direction.
+     * Tell if the two sides permit files or print jobs in a direction.
      * @param outgoing  True for the files that this side sends.
+     * @param print     True for print jobs.
      */
-    bool permits(bool outgoing) const;
+    bool permits(bool outgoing, bool print) const;
 
     /**
-     * Count the transfers in one direction. The caller has the lock.
+     * Tell if there is a place for one more transfer. The caller has the lock.
      * @param outgoing  True for the files that this side sends.
+     * @param print     True for print jobs.
      */
-    int count(bool outgoing) const;
+    bool hasPlace(bool outgoing, bool print) const;
 
     /**
      * Find a transfer in a step. The caller has the lock.
@@ -158,12 +178,21 @@ private:
 
     // Each function uses one type of message. `data` is the part after the number.
     void readOffer(FileId id, std::span<const std::uint8_t> data);
+    void readPrintOffer(FileId id, std::span<const std::uint8_t> data);
     void readAccept(FileId id, std::span<const std::uint8_t> data);
     void readData(FileId id, std::span<const std::uint8_t> data);
     void readReceived(FileId id, std::span<const std::uint8_t> data);
     void readEnd(FileId id);
     void readSaved(FileId id);
     void readStop(FileId id, std::span<const std::uint8_t> data);
+
+    /**
+     * Add an offer of the other side, and tell the program.
+     * @param id      The transfer.
+     * @param info    The properties.
+     * @param wanted  False to refuse the offer.
+     */
+    void addOffer(FileId id, const FileInfo& info, bool wanted);
 
     const PeerSide side_;
     FileOutput& output_;

@@ -6,6 +6,7 @@
 #include <string>
 
 #include "solidvnc/base/peer_files.h"
+#include "solidvnc/base/printing.h"
 #include "solidvnc/base/sound.h"
 
 namespace solidvnc {
@@ -55,6 +56,12 @@ public:
      */
     virtual void onRecordingChanged(bool on) { static_cast<void>(on); }
 
+    /**
+     * The client has a different printer now. Only a server gets this event.
+     * @param printer  The printer. Its name is empty if there is none.
+     */
+    virtual void onPrinterChanged(const Printer& printer) { static_cast<void>(printer); }
+
     // The events of the file transfers. Do not wait for the disk or for a person
     // in these functions, because the picture waits. An event can also come
     // immediately after a different thread stopped the transfer.
@@ -62,7 +69,8 @@ public:
     /**
      * The other side offers a file. Call accept() or stop() now or later.
      * @param id    The transfer.
-     * @param info  The properties. The name is safe.
+     * @param info  The properties. The name is safe. FileInfo::print tells if
+     *              this is a print job.
      */
     virtual void onFileOffered(FileId id, const FileInfo& info) {
         static_cast<void>(id);

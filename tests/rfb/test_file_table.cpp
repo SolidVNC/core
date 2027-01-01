@@ -33,6 +33,7 @@ public:
     explicit Side(PeerSide side, Feature permitted = kAll)
         : channel(side, permitted, *this, [] {}) {}
 
+    void onPrinterChanged(const Printer& changed) override { printers.push_back(changed); }
     void onFileOffered(FileId id, const FileInfo& info) override { offers[id] = info; }
     void onFileAccepted(FileId, std::uint64_t position) override { accepted = position; }
     void onFileData(FileId id, std::span<const std::uint8_t> data) override {
@@ -68,6 +69,7 @@ public:
 
     PeerFiles& files() { return channel.files(); }
 
+    std::vector<Printer> printers;
     std::map<FileId, FileInfo> offers;
     std::map<FileId, Bytes> received;
     std::map<FileId, FileStop> stopped;
@@ -78,7 +80,12 @@ public:
 
 /** A client and a server that permit files. */
 struct Pair {
-    Pair() {
+    /**
+     * Start the channel.
+     * @param permitted  The features that the two sides permit.
+     */
+    explicit Pair(Feature permitted = kAll)
+        : client(PeerSide::Client, permitted), server(PeerSide::Server, permitted) {
         server.channel.start();
         exchange();
     }
@@ -101,8 +108,8 @@ struct Pair {
         return true;
     }
 
-    Side client{PeerSide::Client};
-    Side server{PeerSide::Server};
+    Side client;
+    Side server;
 };
 
 /**
@@ -353,4 +360,158 @@ TEST_CASE("Incorrect messages about files are an error") {
         server.readFile(W().u8(6).u32(up).u8(200));
         CHECK(server.stopped[up] == FileStop::Other);
     }
+}
+
+// --- Print jobs ---
+
+namespace {
+
+/** A printer for PDF files. */
+Printer makePrinter() {
+    Printer printer;
+    printer.name = "Office \xC3\xBC";
+    printer.pdf = printer.twoSides = true;
+    printer.dpi = 600;
+    printer.paperWidth = 2159;
+    printer.paperHeight = 2794;
+    return printer;
+}
+
+/**
+ * Make a print job.
+ * @param format  The format.
+ */
+FileInfo makeJob(PrintFormat format) {
+    return {"", 100, 7, PrintJob{"http://a/b?c: \xC3\xBC", format, PrintSides::TwoShortEdge, false, 3}};
+}
+
+}  // namespace
+
+TEST_CASE("The server knows the printer while printing is permitted") {
+    Pair pair(Feature::Printing);
+    CHECK(pair.server.printers.empty());
+    CHECK(pair.server.files().offer(makeJob(PrintFormat::PageImages)) == 0);
+    Printer printer = makePrinter();
+    pair.client.channel.setPrinter(printer);
+    pair.client.channel.setPrinter(printer);
+    pair.exchange();
+    REQUIRE(pair.server.printers.size() == 1);
+    CHECK(pair.server.printers.back() == printer);
+
+    pair.server.channel.permit(Feature::None);
+    pair.exchange();
+    printer.name = "secret";
+    pair.client.channel.setPrinter(printer);
+    CHECK_FALSE(pair.client.channel.hasOutput());
+    pair.server.channel.permit(Feature::Printing);
+    pair.exchange();
+    REQUIRE(pair.server.printers.size() == 2);
+    CHECK(pair.server.printers.back() == printer);
+
+    // A change of the client sends its permission before its printer.
+    pair.client.channel.permit(Feature::None);
+    printer.name = std::string(300, 'a');
+    printer.dpi = -5;
+    printer.paperWidth = 1'000'000;
+    pair.client.channel.setPrinter(printer);
+    pair.client.channel.permit(Feature::Printing);
+    pair.exchange();
+    REQUIRE(pair.server.printers.size() == 3);
+    CHECK(pair.server.printers.back().name == std::string(255, 'a'));
+    CHECK(pair.server.printers.back().dpi == 0);
+    CHECK(pair.server.printers.back().paperWidth == 65535);
+}
+
+TEST_CASE("A print job goes to the client with its settings") {
+    Pair pair(kAll | Feature::Printing);
+    pair.client.channel.setPrinter(makePrinter());
+    pair.exchange();
+    Side& client = pair.client;
+    Side& server = pair.server;
+    const FileInfo job = makeJob(PrintFormat::Pdf);
+
+    SUBCASE("The steps are the same as for a file") {
+        const FileId id = server.files().offer(job);
+        REQUIRE(id != 0);
+        pair.exchange();
+        REQUIRE(client.offers.contains(id));
+        CHECK(client.offers[id].print == job.print);
+        CHECK(client.offers[id].name == "print.pdf");
+        CHECK(client.offers[id].size == 100);
+        CHECK(client.offers[id].modified == 7);
+        REQUIRE(client.files().accept(id));
+        pair.exchange();
+        const Bytes data = makeFile(100);
+        REQUIRE(server.files().send(id, data));
+        REQUIRE(server.files().end(id));
+        pair.exchange();
+        CHECK(client.received[id] == data);
+        REQUIRE(client.files().saved(id));
+        pair.exchange();
+        CHECK(server.saved == std::vector{id});
+    }
+    SUBCASE("The server does not send what the client cannot print") {
+        CHECK(server.files().offer(makeJob(PrintFormat::Xps)) == 0);
+        CHECK(server.files().offer(makeJob(PrintFormat::PageImages)) != 0);
+        FileInfo copies = job;
+        for (const int count : {0, 1000}) {
+            copies.print->copies = count;
+            CHECK(server.files().offer(copies) == 0);
+        }
+        CHECK(client.files().offer(job) == 0);
+    }
+    SUBCASE("Files and print jobs have different limits") {
+        for (int i = 0; i < kMaxFileTransfers; ++i) CHECK(server.files().offer({"a", 1, 0}) != 0);
+        for (int i = 0; i < kMaxFileTransfers; ++i) CHECK(server.files().offer(job) != 0);
+        CHECK(server.files().offer({"a", 1, 0}) == 0);
+        CHECK(server.files().offer(job) == 0);
+        pair.exchange();
+        CHECK(client.offers.size() == 8);
+    }
+    SUBCASE("The end of the permission stops only the print jobs") {
+        const FileId file = server.files().offer({"a", 1, 0});
+        const FileId print = server.files().offer(job);
+        pair.exchange();
+        server.channel.permit(kAll);
+        pair.exchange();
+        CHECK(client.stopped.contains(print));
+        CHECK_FALSE(client.stopped.contains(file));
+        CHECK(client.files().accept(file));
+    }
+}
+
+TEST_CASE("The client examines a print job") {
+    Side client(PeerSide::Client, Feature::Printing);
+    client.channel.setPrinter(makePrinter());
+    client.read(W().u8(0x53).u8(0).u16(5).u8(1).u32(0xFF).data());
+    for (ByteWriter message; client.channel.take(message);) {}
+    const auto offer = [](FileId id, std::uint8_t format, std::uint8_t sides, std::uint16_t copies) {
+        return W().u8(8).u32(id).pad(16).u8(format).u8(sides).u8(1).u16(copies).text("\xFFt");
+    };
+    const auto refuses = [&](const ByteWriter& data) {
+        client.readFile(data);
+        ByteWriter answer;
+        REQUIRE(client.channel.take(answer));
+        CHECK(answer.data()[4] == 6);
+    };
+    client.readFile(offer(2, 1, 9, 1));  // Other sides are possible in a new version.
+    REQUIRE(client.offers.contains(2));
+    CHECK(client.offers[2].print->title == "\xEF\xBF\xBDt");
+    CHECK(client.offers[2].print->sides == PrintSides::One);
+    refuses(offer(4, 2, 0, 1));   // The client cannot print XPS.
+    refuses(offer(4, 77, 0, 1));
+    refuses(offer(4, 1, 0, 0));
+    refuses(offer(4, 1, 0, 1000));
+    CHECK(client.offers.size() == 1);
+    CHECK_THROWS_AS(client.readFile(offer(2, 1, 0, 1)), ProtocolError);
+    CHECK_THROWS_AS(client.readFile(W().u8(8).u32(4).pad(20)), ProtocolError);
+    client.readFile(W().u8(1).u32(6).pad(16).text("a"));  // Files are not permitted.
+    CHECK(client.offers.size() == 1);
+
+    Side server(PeerSide::Server, Feature::Printing);
+    server.read(W().u8(0x53).u8(4).u16(3).u8(1).u16(0).data());  // Not in use.
+    server.read(W().u8(0x53).u8(0).u16(5).u8(1).u32(0xFF).data());
+    CHECK_THROWS_AS(server.read(W().u8(0x53).u8(4).u16(7).u8(1).pad(6).data()), ProtocolError);
+    server.readFile(offer(1, 0, 0, 1));
+    CHECK(server.offers.empty());
 }

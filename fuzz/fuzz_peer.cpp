@@ -15,10 +15,15 @@ using namespace solidvnc;
 
 namespace {
 
-/** A program that accepts some files and sends files. */
+/** A program that accepts some files and sends files and print jobs. */
 class Program : public PeerListener {
 public:
     void onFeaturesChanged() override { files->offer({"file", 100000, 0}); }
+    void onPrinterChanged(const Printer& printer) override {
+        for (const PrintFormat format : {PrintFormat::PageImages, PrintFormat::Pdf}) {
+            files->offer({"", 50000, 0, PrintJob{printer.name, format}});
+        }
+    }
     void onFileOffered(FileId id, const FileInfo& info) override {
         // The program uses the name for a path on the disk.
         if (!isSafeFileName(info.name)) std::abort();
@@ -61,6 +66,10 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     rfb::PeerChannel channel(data[0] % 2 == 0 ? rfb::PeerSide::Server : rfb::PeerSide::Client,
                              rfb::kPeerFeatures, program, [] {});
     program.files = &channel.files();
+    Printer printer;
+    printer.name = "printer";
+    printer.pdf = true;
+    channel.setPrinter(printer);
     ReplayStream stream(std::vector<std::uint8_t>(data + 1, data + size));
     ByteReader reader(stream);
     try {

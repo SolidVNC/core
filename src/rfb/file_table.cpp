@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "messages.h"
+#include "peer_text.h"
 #include "solidvnc/base/error.h"
 
 namespace solidvnc::rfb {
@@ -22,6 +23,7 @@ enum Type : std::uint8_t {
     kEnd = 5,
     kStop = 6,
     kSaved = 7,
+    kPrintOffer = 8,
 };
 
 /**
@@ -30,6 +32,46 @@ enum Type : std::uint8_t {
  * @param id    The transfer.
  */
 ByteWriter makeMessage(Type type, FileId id) { return std::move(ByteWriter().u8(type).u32(id)); }
+
+/**
+ * Make a message that offers a file or a print job.
+ * @param id    The transfer.
+ * @param info  The properties.
+ */
+ByteWriter makeOffer(FileId id, const FileInfo& info) {
+    ByteWriter message = makeMessage(info.print ? kPrintOffer : kOffer, id);
+    message.u64(info.size);
+    message.u64(static_cast<std::uint64_t>(info.modified));
+    if (!info.print) return std::move(message.text(info.name));
+    const PrintJob& job = *info.print;
+    message.u8(static_cast<std::uint8_t>(job.format)).u8(static_cast<std::uint8_t>(job.sides));
+    message.u8(job.color ? 1 : 0).u16(static_cast<std::uint16_t>(job.copies));
+    return std::move(message.text(std::string_view(job.title).substr(0, kMaxPrintTitle)));
+}
+
+/**
+ * Read the values that all offers have.
+ * @param data  The data after the number. It has 16 bytes or more.
+ * @return The size and the time.
+ */
+FileInfo readSizeAndTime(std::span<const std::uint8_t> data) {
+    FileInfo info;
+    info.size = readNumber(data.first(8));
+    info.modified = static_cast<std::int64_t>(readNumber(data.subspan(8, 8)));
+    return info;
+}
+
+/**
+ * Get a file name for a print job. The title is not safe for a file name.
+ * @param format  The format.
+ */
+const char* printFileName(PrintFormat format) {
+    switch (format) {
+        case PrintFormat::Pdf: return "print.pdf";
+        case PrintFormat::Xps: return "print.xps";
+        default: return "print.svp";
+    }
+}
 
 /** Stop because the other side does not obey the protocol. */
 [[noreturn]] void failTransfer() {
@@ -48,14 +90,16 @@ void require(bool condition) {
 
 // --- Functions of the program ---
 
-bool FileTable::permits(bool outgoing) const {
+bool FileTable::permits(bool outgoing, bool print) const {
     const bool toServer = outgoing == (side_ == PeerSide::Client);
+    if (print) return !toServer && has(output_.features(), Feature::Printing);
     return has(output_.features(), toServer ? Feature::FilesToServer : Feature::FilesToClient);
 }
 
-int FileTable::count(bool outgoing) const {
-    return static_cast<int>(std::ranges::count_if(
-        transfers_, [&](const auto& item) { return isOutgoing(item.first) == outgoing; }));
+bool FileTable::hasPlace(bool outgoing, bool print) const {
+    return std::ranges::count_if(transfers_, [&](const auto& item) {
+               return isOutgoing(item.first) == outgoing && item.second.print == print;
+           }) < kMaxFileTransfers;
 }
 
 FileTable::Transfer* FileTable::find(FileId id, bool outgoing, Step step) {
@@ -82,16 +126,19 @@ auto FileTable::change(Action action) {
 }
 
 FileId FileTable::offer(const FileInfo& info) {
-    if (!isSafeFileName(info.name)) return 0;
+    const bool print = info.print.has_value();
+    if (print ? info.print->copies < 1 || info.print->copies > kMaxPrintCopies : !isSafeFileName(info.name)) {
+        return 0;
+    }
     return change([&]() -> FileId {
-        if (!permits(true) || count(true) >= kMaxFileTransfers) return 0;
+        if (!permits(true, print) || !hasPlace(true, print)) return 0;
+        if (print && !output_.canPrint(info.print->format)) return 0;
         const FileId id = nextId_;
         nextId_ += 2;
-        transfers_[id].size = info.size;
-        ByteWriter message = makeMessage(kOffer, id);
-        message.u64(info.size);
-        message.u64(static_cast<std::uint64_t>(info.modified));
-        output_.sendFileMessage(message.text(info.name));
+        Transfer& transfer = transfers_[id];
+        transfer.size = info.size;
+        transfer.print = print;
+        output_.sendFileMessage(makeOffer(id, info));
         return id;
     });
 }
@@ -132,7 +179,7 @@ bool FileTable::accept(FileId id, std::uint64_t position, std::uint32_t limit) {
     return change([&] {
         Transfer* const transfer = find(id, false, Step::Offered);
         if (transfer == nullptr || position > transfer->size || limit == 0) return false;
-        *transfer = {transfer->size, position, position, limit, Step::Active};
+        transfer->activate(position, limit);
         ByteWriter message = makeMessage(kAccept, id);
         message.u64(position);
         output_.sendFileMessage(message.u32(limit));
@@ -182,7 +229,7 @@ std::vector<FileId> FileTable::close() {
     const std::scoped_lock lock(mutex_);
     std::vector<FileId> closed;
     for (const auto& [id, transfer] : transfers_) {
-        if (!permits(isOutgoing(id))) closed.push_back(id);
+        if (!permits(isOutgoing(id), transfer.print)) closed.push_back(id);
     }
     // The stop messages are necessary if a side permits the files again before
     // the other side knows that they were not permitted.
@@ -198,13 +245,16 @@ void FileTable::clear() {
 // --- Messages of the other side ---
 
 void FileTable::read(std::uint8_t type, std::span<const std::uint8_t> data) {
-    if (type < kOffer || type > kSaved) return;
+    if (type < kOffer || type > kPrintOffer) return;
     require(data.size() >= 4);
     const auto id = static_cast<FileId>(readNumber(data.first(4)));
     data = data.subspan(4);
-    if (!permits(isOutgoing(id))) return;
+    // Without a permission, there are no transfers. Thus only the offers need this check.
+    const bool print = type == kPrintOffer;
+    if ((print || type == kOffer) && !permits(isOutgoing(id), print)) return;
     switch (type) {
         case kOffer: return readOffer(id, data);
+        case kPrintOffer: return readPrintOffer(id, data);
         case kAccept: return readAccept(id, data);
         case kData: return readData(id, data);
         case kReceived: return readReceived(id, data);
@@ -218,19 +268,43 @@ void FileTable::read(std::uint8_t type, std::span<const std::uint8_t> data) {
 // for a transfer that is not in the table is not an error.
 
 void FileTable::readOffer(FileId id, std::span<const std::uint8_t> data) {
-    require(data.size() >= 16 && !isOutgoing(id) && id != 0);
-    FileInfo info;
-    info.size = readNumber(data.first(8));
-    info.modified = static_cast<std::int64_t>(readNumber(data.subspan(8, 8)));
+    require(data.size() >= 16);
+    FileInfo info = readSizeAndTime(data);
     info.name.assign(data.begin() + 16, data.end());
+    addOffer(id, info, isSafeFileName(info.name));
+}
+
+void FileTable::readPrintOffer(FileId id, std::span<const std::uint8_t> data) {
+    require(data.size() >= 21);
+    FileInfo info = readSizeAndTime(data);
+    data = data.subspan(16);
+    const std::uint8_t sides = data[1];
+    PrintJob job;
+    job.format = static_cast<PrintFormat>(data[0]);
+    // A newer version can have more values.
+    if (sides <= static_cast<std::uint8_t>(PrintSides::TwoShortEdge)) job.sides = static_cast<PrintSides>(sides);
+    job.color = data[2] != 0;
+    job.copies = static_cast<int>(readNumber(data.subspan(3, 2)));
+    job.title = readText(data.subspan(5, std::min(data.size() - 5, kMaxPrintTitle)));
+    info.name = printFileName(job.format);
+    const bool wanted = job.copies >= 1 && job.copies <= kMaxPrintCopies && output_.canPrint(job.format);
+    info.print = std::move(job);
+    addOffer(id, info, wanted);
+}
+
+void FileTable::addOffer(FileId id, const FileInfo& info, bool wanted) {
+    require(!isOutgoing(id) && id != 0);
     {
+        const bool print = info.print.has_value();
         const std::scoped_lock lock(mutex_);
-        require(count(false) < kMaxFileTransfers && !transfers_.contains(id));
-        if (!isSafeFileName(info.name)) {
+        require(hasPlace(false, print) && !transfers_.contains(id));
+        if (!wanted) {
             return output_.sendFileMessage(
                 makeMessage(kStop, id).u8(static_cast<std::uint8_t>(FileStop::Refused)));
         }
-        transfers_[id].size = info.size;
+        Transfer& transfer = transfers_[id];
+        transfer.size = info.size;
+        transfer.print = print;
     }
     listener_.onFileOffered(id, info);
 }
@@ -244,7 +318,7 @@ void FileTable::readAccept(FileId id, std::span<const std::uint8_t> data) {
         if (!transfers_.contains(id)) return;
         Transfer* const transfer = find(id, true, Step::Offered);
         require(transfer != nullptr && position <= transfer->size && limit != 0);
-        *transfer = {transfer->size, position, position, limit, Step::Active};
+        transfer->activate(position, limit);
     }
     listener_.onFileAccepted(id, position);
 }
