@@ -141,7 +141,7 @@ Only `DirectConnection` has a thread, sockets and a clock. The tests use the
 other classes in a simulated network, where one hour needs less than one
 second.
 
-We examined two libraries before we wrote this one. libjuice does STUN and
+We considered two libraries, but we did not test them. libjuice does STUN and
 TURN, but it has no reliable stream. ngtcp2 supplies the stream, but it
 needs a different encryption library than Mbed TLS.
 
