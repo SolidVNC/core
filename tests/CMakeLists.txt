@@ -39,3 +39,6 @@ if(SOLIDVNC_RDP)
   target_include_directories(test_rdp PRIVATE ${PROJECT_SOURCE_DIR}/src/rdp)
   target_link_libraries(test_rdp PRIVATE solidvnc::rdp solidvnc_freerdp)
 endif()
+
+solidvnc_test(files files/test_exchange.cpp files/test_local_files.cpp)
+target_link_libraries(test_files PRIVATE solidvnc::files)

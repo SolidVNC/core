@@ -61,9 +61,10 @@ void PeerChannel::close() {
         updateFeatures();
         started_ = false;
     }
-    files_.close();
+    files_.clear();
     const std::scoped_lock lock(mutex_);
     output_.clear();
+    parts_.clear();
 }
 
 bool PeerChannel::sendChat(std::string_view text, std::string_view sender) {

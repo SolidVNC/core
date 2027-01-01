@@ -160,6 +160,12 @@ TcpStream::~TcpStream() { closeHandle(static_cast<Handle>(handle_)); }
 void TcpStream::waitAfter(int code, net::Event event) const {
     if (interrupted(code)) return;
     if (!inProgress(code)) throw NetworkError(errorText(code));
+#ifdef __MSDOS__
+    // The network of DOS can tell that the socket is ready, although it has no
+    // memory for the data. Then wait() returns immediately, and the thread that
+    // must read the data would get no time.
+    std::this_thread::yield();
+#endif
     const auto socket = static_cast<Handle>(handle_);
     wait({&socket, 1}, event, kWaitStep);
 }

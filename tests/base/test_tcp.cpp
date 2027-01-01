@@ -77,6 +77,21 @@ TEST_CASE("TcpStream::shutdown stops a write in a different thread") {
     CHECK_THROWS_AS(waiting.get(), NetworkError);
 }
 
+TEST_CASE("TcpStream sends many small parts to a slow reader") {
+    Pair pair;
+    constexpr std::size_t kParts = 5000;
+    auto sender = std::async(std::launch::async, [&] {
+        const std::array<std::uint8_t, 50> part{};
+        for (std::size_t i = 0; i < kParts; ++i) pair.client->write(part);
+        pair.client.reset();
+    });
+    std::array<std::uint8_t, 1000> data{};
+    std::size_t total = 0;
+    while (const std::size_t count = pair.server->readSome(data)) total += count;
+    CHECK(total == kParts * 50);
+    sender.get();
+}
+
 TEST_CASE("TcpListener gives the address of the client") {
     Pair pair;
     CHECK(pair.server->remote().host == "127.0.0.1");

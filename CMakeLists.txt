@@ -29,6 +29,7 @@ include(cmake/targets.cmake)
 solidvnc_library(base
   src/base/approval.cpp
   src/base/byte_reader.cpp
+  src/base/disk_file.cpp
   src/base/endpoint.cpp
   src/base/files.cpp
   src/base/framebuffer.cpp
@@ -52,10 +53,16 @@ if(WIN32)
   target_link_libraries(solidvnc_base PRIVATE wsock32)
   # Windows 95 has no Unicode functions. All other systems use them.
   if(NOT CLANG_RETRO_TARGET STREQUAL "win95")
-    set_source_files_properties(src/base/files.cpp PROPERTIES
+    set_source_files_properties(src/base/disk_file.cpp src/base/files.cpp PROPERTIES
       COMPILE_DEFINITIONS "UNICODE;_UNICODE")
   endif()
 endif()
+
+# The file transfers between two SolidVNC computers, without the network.
+solidvnc_library(files
+  src/files/file_exchange.cpp
+  src/files/local_files.cpp)
+target_link_libraries(solidvnc_files PUBLIC solidvnc::base)
 
 solidvnc_library(tls
   src/tls/identity.cpp

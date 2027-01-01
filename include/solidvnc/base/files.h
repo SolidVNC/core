@@ -58,6 +58,14 @@ void makeDirectory(const std::string& path);
 std::string settingsDirectory();
 
 /**
+ * Get the directory of the user for files from other computers, and make it
+ * if necessary. This is the download directory of the system, "My Documents"
+ * on older Windows versions, and "DOWNLOAD" in the directory of the program on
+ * DOS.
+ */
+std::string downloadsDirectory();
+
+/**
  * Join a directory and a file name.
  * @param directory  The directory.
  * @param name       The name in the directory.

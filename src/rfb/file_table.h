@@ -89,6 +89,12 @@ public:
      */
     std::vector<FileId> close();
 
+    /**
+     * Remove all transfers without a message, because the connection ends. The
+     * other side must not think that a person refused the files.
+     */
+    void clear();
+
 private:
     enum class Step { Offered, Active, Ended };
 

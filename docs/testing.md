@@ -3,12 +3,13 @@
 ## Unit tests
 
 There is one test program for each library: `test_base`, `test_tls`,
-`test_rfb`, `test_rdp`, `test_record` and `test_ica`.
+`test_rfb`, `test_rdp`, `test_record`, `test_files` and `test_ica`.
 Refer to [Build](building.md).
 
 `tests/support` has a simple encoder for each encoding. The decoder tests
 encode synthetic screens, decode them, and compare the pictures. The server
-tests connect the server to our client in memory.
+tests connect the server to our client in memory. `tests/support/file_link.h`
+does the same for two sides that send files.
 
 `tests/support/ica_server.h` makes the data of a Citrix server, with the
 encryption, the compression and all of the older drawing commands.
@@ -22,7 +23,7 @@ window. The tests of `rfb` read the recordings from `DATA`. Refer to
 
 ```sh
 sudo apt-get install dosbox-x
-tests/dos/run.sh build-dos/tests/test_base.exe build-dos/tests/test_tls.exe
+tests/dos/run.sh build-dos/tests/test_base.exe build-dos/tests/test_tls.exe build-dos/tests/test_files.exe
 DATA=tests/data tests/dos/run.sh build-dos/tests/test_rfb.exe
 ```
 
@@ -161,10 +162,11 @@ libraries that use them:
 
 | Change | Jobs |
 | --- | --- |
-| `rfb`, or its tests | Tests of `rfb` and `record` on Linux, TigerVNC and x11vnc, fuzz tests |
+| `rfb`, or its tests | Tests of `rfb`, `record` and `files` on Linux, TigerVNC and x11vnc, fuzz tests |
 | `rdp`, or its tests | Tests of `rdp` on Linux, macOS and Windows, FreeRDP and xrdp |
 | `ica`, or its tests | Tests of `ica` on Linux, fuzz test |
 | `record`, or its tests | Tests of `record` on Linux, fuzz test |
+| `files`, or its tests | Tests of `files` on Linux |
 | `tls`, or its tests | Tests of `tls`, `rfb` and `rdp` on all systems, the real servers, fuzz tests |
 | `base`, or the build files | All tests on all systems |
 | `third_party/freerdp` | The jobs for `rdp`, and FreeRDP for the Linux and macOS packages |

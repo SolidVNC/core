@@ -46,7 +46,8 @@ TEST.EXE > OUTPUT.TXT
 if not errorlevel 1 echo good > GOOD.TXT
 exit
 END
-    SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy timeout "${TIMEOUT:-300}" \
+    # The emulator ignores the first signal, because it asks before it stops a program.
+    SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy timeout -k 5 "${TIMEOUT:-300}" \
         dosbox-x -conf "$work/dosbox.conf" -nomenu -fastlaunch -exit >"$work/log.txt" 2>&1
     tr -d '\r' <"$drive/OUTPUT.TXT"
     [ -e "$drive/GOOD.TXT" ]
