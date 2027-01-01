@@ -26,7 +26,8 @@ system or its hardware supplies:
 | Linux, BSD | GStreamer 1.16 or later | The first elements of these lists that operate |
 | Windows 7 and later | Media Foundation | The hardware encoders first, then the encoder and the decoder of Windows |
 | macOS, iOS | VideoToolbox | The system selects the hardware if possible |
-| All others | None yet | No video |
+| Android 8 and later | MediaCodec | The decoder only. The system selects the hardware if possible. |
+| All others | None | No video |
 
 On Linux, the elements that encode are `vah264lpenc`, `vah264enc`, `nvh264enc`,
 `qsvh264enc`, `openh264enc`. The elements that decode: `vah264dec`,
@@ -39,6 +40,10 @@ package `gstreamer1.0-plugins-bad` has the `openh264` elements.
 
 `x264enc` is not in the list. Its license does not permit the commercial
 version of SolidVNC.
+
+The test `tests/data/gradient.h264` shows if a system uses the correct colors.
+`openh264enc` made it. `tests/android/run.sh` does the test in the Android
+emulator.
 
 To add a system, derive classes from `VideoCodec`, `VideoEncoder` and
 `VideoDecoder`, and return the codec in `systemCodec()`. Each picture must give

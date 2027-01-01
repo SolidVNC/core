@@ -116,7 +116,9 @@ target_include_directories(solidvnc_p2p PRIVATE ${PROJECT_SOURCE_DIR}/src/base $
 target_link_libraries(solidvnc_p2p PUBLIC solidvnc::base PRIVATE solidvnc::tls solidvnc_mbedtls)
 
 # The H.264 functions of the operating system.
-if(CMAKE_SYSTEM_NAME MATCHES "Linux|BSD" AND NOT solidvnc_dos)
+if(ANDROID)
+  set(solidvnc_video android)
+elseif(CMAKE_SYSTEM_NAME MATCHES "Linux|BSD" AND NOT solidvnc_dos)
   set(solidvnc_video gstreamer)
 elseif(WIN32 AND NOT CLANG_RETRO_TARGET STREQUAL "win95")
   set(solidvnc_video windows)
@@ -138,6 +140,8 @@ solidvnc_library(video
 target_link_libraries(solidvnc_video PUBLIC solidvnc::base)
 if(solidvnc_video STREQUAL "gstreamer")
   target_link_libraries(solidvnc_video PRIVATE ${CMAKE_DL_LIBS})
+elseif(solidvnc_video STREQUAL "android")
+  target_link_libraries(solidvnc_video PRIVATE mediandk)
 elseif(solidvnc_video STREQUAL "apple")
   target_link_libraries(solidvnc_video PRIVATE "-framework VideoToolbox" "-framework CoreMedia"
     "-framework CoreVideo" "-framework CoreFoundation")

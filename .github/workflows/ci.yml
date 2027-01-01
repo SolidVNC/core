@@ -35,6 +35,7 @@ jobs:
       retro: ${{ steps.find.outputs.retro }}
       native: ${{ steps.find.outputs.native }}
       freerdp: ${{ steps.find.outputs.freerdp }}
+      android: ${{ steps.find.outputs.android }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -43,9 +44,9 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          rfb=false rdp=false ica=false record=false print=false files=false sso=false p2p=false tls=false all=false freerdp=false
+          rfb=false rdp=false ica=false record=false print=false files=false sso=false p2p=false tls=false all=false freerdp=false android=false
           if [ -z "$BASE" ]; then
-            all=true freerdp=true
+            all=true freerdp=true android=true
           else
             files=$(git diff --name-only "$BASE...HEAD")
             echo "$files"
@@ -69,6 +70,7 @@ jobs:
             if changed '^((src|include/solidvnc|tests)/p2p/|tests/interop/p2p|tools/p2p|fuzz/(CMake|make|fuzz_p2p)|bench/(CMake|bench_p2p))'; then
               p2p=true
             fi
+            if changed '^((src|include/solidvnc|tests)/video/|tests/(android|data)/|\.github/)'; then android=true; fi
             # These functions are different on each operating system.
             if changed '^src/(p2p/datagram_sockets|video/system_)'; then all=true; fi
             if changed '^((src|include/solidvnc|tests)/sso/|tests/interop/kerberos|fuzz/fuzz_open_id)'; then sso=true; fi
@@ -118,6 +120,7 @@ jobs:
             echo "retro=[$(tr -d '\n ' <<<"$retro")]"
             echo "native=[$native]"
             echo "freerdp=$freerdp"
+            echo "android=$android"
           } | tee -a "$GITHUB_OUTPUT"
 
   linux:
@@ -516,12 +519,34 @@ jobs:
             -DSOLIDVNC_TESTS=OFF -DSOLIDVNC_TOOLS=OFF ${{ matrix.options }}
           cmake --build build --config Release --parallel
 
+  # The video decoder of Android, in the emulator.
+  android-test:
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
+    name: run Android
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/prepare
+        with:
+          name: android-test
+      - name: Build
+        run: |
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSOLIDVNC_TOOLS=OFF \
+            -DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK_LATEST_HOME/build/cmake/android.toolchain.cmake \
+            -DANDROID_ABI=x86_64 -DANDROID_PLATFORM=android-26 -DANDROID_STL=c++_static
+          cmake --build build --target test_video
+      - name: Test
+        run: |
+          sudo chmod 666 /dev/kvm
+          DATA=tests/data tests/android/run.sh build/tests/test_video
+
   # One result for the branch rules. A job that was not necessary is not a
   # failure. The step shows each result, because GitHub can stop a job that
   # found no free computer.
   result:
     if: always()
-    needs: [changes, linux, interop, interop-rdp, fuzz, retro, retro-test, dos, native, freerdp, mobile]
+    needs: [changes, linux, interop, interop-rdp, fuzz, retro, retro-test, dos, native, freerdp, mobile, android-test]
     runs-on: ubuntu-24.04
     steps:
       - name: Examine the results

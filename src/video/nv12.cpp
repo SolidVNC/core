@@ -91,7 +91,7 @@ void toNv12(const Pixel* pixels, std::ptrdiff_t stride, Size size, ColorRule col
     for (int y = 0; y < size.height; y += 2) {
         const Pixel* const row = pixels + y * stride;
         const Pixel* const next = row + stride;
-        std::uint8_t* const to = out.chroma + y / 2 * out.stride;
+        std::uint8_t* const to = out.chroma + y / 2 * out.chromaStride;
         for (int x = 0; x < size.width / 2; ++x) {
             const Pixel a = row[2 * x], b = row[2 * x + 1], c = next[2 * x], d = next[2 * x + 1];
             const int red = part(a, 16) + part(b, 16) + part(c, 16) + part(d, 16);
@@ -109,7 +109,7 @@ void fromNv12(const Nv12<const std::uint8_t>& in, ColorRule colors, Pixel* pixel
     const Factors f(colors);
     for (int y = 0; y < size.height; ++y) {
         const std::uint8_t* const luma = in.luma + y * in.stride;
-        const std::uint8_t* const chroma = in.chroma + y / 2 * in.stride;
+        const std::uint8_t* const chroma = in.chroma + y / 2 * in.chromaStride;
         Pixel* const to = pixels + y * stride;
         for (int x = 0; x < size.width; ++x) {
             const int light = (luma[x] - f.black) * f.light;

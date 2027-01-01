@@ -2,6 +2,9 @@
 #include <doctest/doctest.h>
 
 #include <cstdlib>
+#include <fstream>
+#include <iterator>
+#include <string>
 
 #include "h264.h"
 #include "screens.h"
@@ -32,6 +35,15 @@ double difference(const Framebuffer& a, const Framebuffer& b, int x) {
     return sum / static_cast<double>(a.size().area() * 3);
 }
 
+/**
+ * Tell if this computer must have a function.
+ * @param name  The name of the variable of the environment.
+ */
+bool isNeeded(const char* name) {
+    const char* const value = std::getenv(name);
+    return value != nullptr && *value != '\0';
+}
+
 }  // namespace
 
 // Set SOLIDVNC_NEEDS_VIDEO on a computer that must have the functions.
@@ -42,8 +54,7 @@ TEST_CASE("The system encodes and decodes video") {
     auto decoder = codec != nullptr && codec->canDecode() ? codec->makeDecoder(size) : nullptr;
     if (!encoder || !decoder) {
         MESSAGE("This computer cannot do this. Encoder: " << (encoder != nullptr) << ", decoder: " << (decoder != nullptr));
-        const char* needed = std::getenv("SOLIDVNC_NEEDS_VIDEO");
-        CHECK((needed == nullptr || *needed == '\0'));
+        CHECK(!isNeeded("SOLIDVNC_NEEDS_VIDEO"));
         return;
     }
     const Framebuffer wide = gradientScreen({size.width + 64, size.height});
@@ -67,5 +78,33 @@ TEST_CASE("The system encodes and decodes video") {
         // The value 40 is a good quality (32 dB).
         CHECK(difference(part, wide, i * 4) < 40);
         CHECK(shown.row(0)[size.width] == 0);
+    }
+}
+
+// The data is from openh264. Each system must show the same colors. Android has
+// only a decoder, thus SOLIDVNC_NEEDS_DECODER is for this test.
+TEST_CASE("The system decodes the video of a different computer") {
+    constexpr Size kSize{320, 180};
+    const char* const other = std::getenv("SOLIDVNC_TEST_DATA");
+    std::ifstream file(std::string(other != nullptr ? other : TEST_DATA_DIR) + "/gradient.h264", std::ios::binary);
+    const std::vector<char> text{std::istreambuf_iterator<char>(file), {}};
+    const std::vector<std::uint8_t> data(text.begin(), text.end());
+    const auto frames = video::frames(data);
+    REQUIRE(frames.size() == 12);
+
+    const video::VideoCodec* codec = video::systemCodec();
+    const auto decoder = codec != nullptr && codec->canDecode() ? codec->makeDecoder(kSize) : nullptr;
+    if (!decoder) {
+        CHECK(!isNeeded("SOLIDVNC_NEEDS_VIDEO"));
+        CHECK(!isNeeded("SOLIDVNC_NEEDS_DECODER"));
+        return;
+    }
+    const Framebuffer wide = gradientScreen({kSize.width + 64, kSize.height});
+    Framebuffer shown;
+    shown.resize(kSize);
+    for (int i = 0; i < 12; ++i) {
+        CAPTURE(i);
+        REQUIRE(decoder->decode(frames[static_cast<std::size_t>(i)], {shown.row(0), kSize.width, kSize}));
+        CHECK(difference(shown, wide, i * 4) < 40);
     }
 }

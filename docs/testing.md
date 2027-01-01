@@ -199,6 +199,7 @@ libraries that use them:
 | Change | Jobs |
 | --- | --- |
 | `rfb` or `video`, or their tests | Tests of `rfb`, `video`, `record`, `print` and `files` on Linux, TigerVNC and x11vnc, fuzz tests |
+| `video`, or its tests | Also all systems, and the decoder of Android in an emulator |
 | `rdp`, or its tests | Tests of `rdp` on Linux, macOS and Windows, FreeRDP and xrdp |
 | `ica`, or its tests | Tests of `ica` on Linux, fuzz test |
 | `record`, or its tests | Tests of `record` on Linux, fuzz test |

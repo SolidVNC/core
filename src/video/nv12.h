@@ -20,7 +20,8 @@ template <class Byte>
 struct Nv12 {
     Byte* luma = nullptr;       ///< The brightness.
     Byte* chroma = nullptr;     ///< The color values.
-    std::ptrdiff_t stride = 0;  ///< The number of bytes from one row to the next in the two parts.
+    std::ptrdiff_t stride = 0;  ///< The number of bytes from one row of the brightness to the next.
+    std::ptrdiff_t chromaStride = stride;  ///< The same number for the color values.
 };
 
 /**

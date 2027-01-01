@@ -4,10 +4,10 @@
 #include <VideoToolbox/VideoToolbox.h>
 #include <dlfcn.h>
 
-#include <algorithm>
 #include <utility>
+#include <vector>
 
-#include "h264.h"
+#include "nv12.h"
 #include "solidvnc/video/video_codec.h"
 
 namespace solidvnc::video {
@@ -122,7 +122,10 @@ CFDictionaryRef makeProperties(CFStringRef name, CFTypeRef value) {
                               &kCFTypeDictionaryValueCallBacks);
 }
 
-/** Gives the pixels of a picture while it exists. */
+/** The format of all pictures. SolidVNC does the color change, because VideoToolbox did not use the correct matrix. */
+constexpr OSType kFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
+
+/** Gives the pixels of a picture in NV12 format while it exists. */
 class Locked {
 public:
     /**
@@ -132,9 +135,12 @@ public:
      */
     Locked(CVPixelBufferRef picture, unsigned flags) : picture_(picture), flags_(flags) {
         if (call(&CVPixelBufferLockBaseAddress) != kCVReturnSuccess) return;
-        data = static_cast<std::uint8_t*>(CVPixelBufferGetBaseAddress(picture));
-        stride = static_cast<std::ptrdiff_t>(CVPixelBufferGetBytesPerRow(picture));
         locked_ = true;
+        if (CVPixelBufferGetPlaneCount(picture) != 2) return;
+        parts.luma = static_cast<std::uint8_t*>(CVPixelBufferGetBaseAddressOfPlane(picture, 0));
+        parts.chroma = static_cast<std::uint8_t*>(CVPixelBufferGetBaseAddressOfPlane(picture, 1));
+        parts.stride = static_cast<std::ptrdiff_t>(CVPixelBufferGetBytesPerRowOfPlane(picture, 0));
+        parts.chromaStride = static_cast<std::ptrdiff_t>(CVPixelBufferGetBytesPerRowOfPlane(picture, 1));
     }
     ~Locked() {
         if (locked_) call(&CVPixelBufferUnlockBaseAddress);
@@ -144,8 +150,7 @@ public:
 
     static constexpr unsigned kReadOnly = 1;
 
-    std::uint8_t* data = nullptr;
-    std::ptrdiff_t stride = 0;  ///< The number of bytes from one row to the next.
+    Nv12<std::uint8_t> parts;  ///< The pointers are null if there is an error.
 
 private:
     /**
@@ -170,7 +175,7 @@ public:
      * Make the encoder. Call working() before you use it.
      * @param format  The properties of the video.
      */
-    explicit Encoder(const VideoFormat& format) : size_(format.size) {
+    explicit Encoder(const VideoFormat& format) : size_(format.size), colors_(usualColors(format.size)) {
         if (VTCompressionSessionCreate(nullptr, size_.width, size_.height, kCMVideoCodecType_H264, nullptr, nullptr,
                                        nullptr, &Encoder::receive, this, &session_) != noErr) {
             session_ = nullptr;
@@ -179,7 +184,7 @@ public:
         set(Library::get().realTime, kCFBooleanTrue);
         set(kVTCompressionPropertyKey_AllowFrameReordering, kCFBooleanFalse);
         set(kVTCompressionPropertyKey_ProfileLevel, Library::get().baseline);
-        set(kVTCompressionPropertyKey_YCbCrMatrix, usualColors(size_).matrix == ColorMatrix::Bt709
+        set(kVTCompressionPropertyKey_YCbCrMatrix, colors_.matrix == ColorMatrix::Bt709
                                                        ? kCVImageBufferYCbCrMatrix_ITU_R_709_2
                                                        : kCVImageBufferYCbCrMatrix_ITU_R_601_4);
         const Owned<CFNumberRef> rate(makeNumber(format.bitRate));
@@ -202,15 +207,13 @@ public:
     bool encode(const Pixel* pixels, std::ptrdiff_t stride, bool keyFrame, std::vector<std::uint8_t>& out) override {
         Owned<CVPixelBufferRef> picture;
         if (CVPixelBufferCreate(nullptr, static_cast<std::size_t>(size_.width), static_cast<std::size_t>(size_.height),
-                                kCVPixelFormatType_32BGRA, nullptr, picture.out()) != kCVReturnSuccess) {
+                                kFormat, nullptr, picture.out()) != kCVReturnSuccess) {
             return false;
         }
         {
             const Locked target(picture.get(), 0);
-            if (target.data == nullptr) return false;
-            for (int y = 0; y < size_.height; ++y) {
-                std::copy_n(pixels + y * stride, size_.width, reinterpret_cast<Pixel*>(target.data + y * target.stride));
-            }
+            if (target.parts.chroma == nullptr) return false;
+            toNv12(pixels, stride, size_, colors_, target.parts);
         }
         const Owned<CFDictionaryRef> options(
             keyFrame ? makeProperties(kVTEncodeFrameOptionKey_ForceKeyFrame, kCFBooleanTrue) : nullptr);
@@ -291,6 +294,7 @@ private:
     }
 
     Size size_;
+    ColorRule colors_;
     VTCompressionSessionRef session_ = nullptr;
     std::vector<std::uint8_t> frame_;
     std::int64_t count_ = 0;
@@ -312,6 +316,10 @@ public:
                 data.push_back(static_cast<std::uint8_t>(unit.data.size() >> shift));
             }
             data.insert(data.end(), unit.data.begin(), unit.data.end());
+        }
+        if (const std::optional<Sequence> values = readSequence(sequence)) {
+            // VideoToolbox changes the range of the values to kFormat, but not the matrix.
+            colors_ = {values->colors.matrix, false};
         }
         if (!sequence.empty() && !picture.empty() && !open(sequence, picture)) return false;
         if (session_ == nullptr || data.empty()) return false;
@@ -348,7 +356,7 @@ private:
         if (session_ != nullptr && CMFormatDescriptionEqual(format.get(), format_.get())) return true;
         close();
         *format_.out() = format.release();
-        const Owned<CFNumberRef> type(makeNumber(static_cast<int>(kCVPixelFormatType_32BGRA)));
+        const Owned<CFNumberRef> type(makeNumber(static_cast<int>(kFormat)));
         const Owned<CFDictionaryRef> output(makeProperties(kCVPixelBufferPixelFormatTypeKey, type.get()));
         const VTDecompressionOutputCallbackRecord callback{&Decoder::receive, this};
         if (VTDecompressionSessionCreate(nullptr, format_.get(), nullptr, output.get(), &callback, &session_) != noErr) {
@@ -387,15 +395,13 @@ private:
             return;
         }
         const Locked source(picture, Locked::kReadOnly);
-        if (source.data == nullptr) return;
-        for (int y = 0; y < target->size.height; ++y) {
-            const auto* const from = reinterpret_cast<const Pixel*>(source.data + y * source.stride);
-            std::transform(from, from + target->size.width, target->pixels + y * target->stride,
-                           [](Pixel pixel) { return pixel & 0x00FFFFFF; });
-        }
+        const auto& [luma, chroma, stride, chromaStride] = source.parts;
+        if (chroma == nullptr) return;
+        fromNv12({luma, chroma, stride, chromaStride}, colors_, target->pixels, target->stride, target->size);
         done_ = true;
     }
 
+    ColorRule colors_;
     Owned<CMFormatDescriptionRef> format_;
     VTDecompressionSessionRef session_ = nullptr;
     const VideoTarget* target_ = nullptr;  ///< The destination while decode() operates.
