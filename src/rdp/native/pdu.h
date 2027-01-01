@@ -93,6 +93,15 @@ private:
 class PduWriter : public ByteWriter {
 public:
     /**
+     * Add one byte.
+     * @param value  The byte.
+     */
+    PduWriter& u8(std::uint8_t value) {
+        ByteWriter::u8(value);
+        return *this;
+    }
+
+    /**
      * Add a little-endian 16-bit value.
      * @param value  The value.
      */

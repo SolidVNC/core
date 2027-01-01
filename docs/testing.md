@@ -93,7 +93,8 @@ tests/interop/ica.py build/tools/icaprobe
 ```
 
 `tests/interop/rdp.sh` examines the RDP client with the shadow server of
-FreeRDP. The pictures can have small differences, because the server uses
+FreeRDP, also with each encoding that this server has in the graphics pipeline.
+The pictures can have small differences, because the server uses
 lossy encodings:
 
 ```sh
@@ -101,6 +102,10 @@ sudo apt-get install freerdp3-shadow-x11
 tests/interop/rdp.sh build/tools/rdpprobe
 tests/interop/rdp.sh build/tools/nativeprobe
 ```
+
+`tests/rdp/test_graphics.cpp` decodes the same data with our own decoders and
+with FreeRDP, and compares the pictures. The encoders for these tests are in
+`tests/support`.
 
 `tests/interop/xrdp.sh` examines it with xrdp: the sign-in, the keyboard, the
 clipboard, a new screen size and the sound. **The script makes a user and removes it.**
@@ -115,7 +120,7 @@ sudo tests/interop/xrdp.sh build/tools/nativeprobe native
 
 `tests/interop/windows.ps1` examines our own RDP client with the RDP server of
 Windows: the sign-in with NLA, the picture with 16, 24 and 32 bits, the
-keyboard, the clipboard, the sound and a new screen size. **The script makes a
+keyboard, the clipboard, a photo, the sound and a new screen size. **The script makes a
 user, permits remote connections and changes the desktop.** Use it only on a
 Windows Server computer for tests:
 

@@ -13,8 +13,6 @@
 namespace solidvnc::rdp {
 namespace {
 
-constexpr auto kMaxDelay = std::chrono::milliseconds(40);
-
 /** The picture messages. The short packets have the same numbers for these. */
 enum class UpdateType : std::uint16_t { Orders = 0, Bitmap = 1, Palette = 2, Synchronize = 3 };
 
@@ -90,10 +88,13 @@ constexpr int number(Enum value) {
 Desktop::Desktop(Transport& transport, SessionListener& listener, const ClientOptions& options,
                  std::string name)
     : transport_(transport), listener_(listener), options_(options), name_(std::move(name)),
+      screen_(listener, options.maxPixels),
       clipboard_(transport, [&listener](const std::string& text) { listener.onClipboard(text); },
                  options.maxClipboard),
       dynamic_(transport),
       channels_{&clipboard_, &dynamic_} {
+    constexpr int kAllColors = 32;  // The graphics pipeline has no other colors.
+    if (options.colorBits == kAllColors) graphics_.emplace(dynamic_, screen_, options.maxPixels);
     if (options.sound) {
         const auto play = [&listener](const SoundFormat& format,
                                       std::span<const std::int16_t> samples) {
@@ -129,8 +130,8 @@ void Desktop::joinChannels() {
         if (packet.fast) throw ProtocolError("The RDP server sent a picture at an incorrect time.");
         return packet.data;
     };
-    ClientDescription client{options_.desktopSize, options_.colorBits, transport_.protocol(),
-                             options_.clientName, {}};
+    ClientDescription client{options_.desktopSize, options_.colorBits, graphics_.has_value(),
+                             transport_.protocol(), options_.clientName, {}};
     for (const VirtualChannel* channel : channels_) client.channels.push_back(channel->request());
     transport_.send(makeConnectInitial(client));
     const Channels channels = readConnectResponse(receive(), channels_.size());
@@ -183,12 +184,12 @@ void Desktop::step() {
     try {
         usePacket();
     } catch (const ServerClosedError&) {
-        update();  // The user must see the last picture, which can have a message.
+        screen_.update();  // The user must see the last picture, which can have a message.
         explainEnd();
         throw;
     }
     // A server that always draws must not delay the picture.
-    if (!transport_.buffered() || Clock::now() - lastUpdate_ > kMaxDelay) update();
+    if (!transport_.buffered() || screen_.late()) screen_.update();
 }
 
 void Desktop::explainEnd() const {
@@ -257,19 +258,12 @@ void Desktop::activate(PduReader in) {
             fastInput = (item.u16() & kFastInput) != 0;
         }
     }
-    const Size size = share_.desktopSize;
-    if (size.area() == 0 || size.area() > options_.maxPixels) {
-        throw LimitError("The screen of the server is too large.");
-    }
     if (!fastInput) throw UnsupportedError("The RDP server is too old.");
 
     send(makeConfirmActive(share_));
     for (const Bytes& message : makeStart(share_)) send(message);
     fragments_.clear();
-    if (size == picture_.size()) return;
-    damage_.clear();  // The areas are for the old size.
-    picture_.resize(size);
-    listener_.onLayoutChanged(size, {});
+    screen_.resize(share_.desktopSize);
 }
 
 void Desktop::useData(PduReader in) {
@@ -367,7 +361,7 @@ void Desktop::drawBitmaps(PduReader& in) {
     constexpr int kCompressed = 1;
     constexpr int kNoHeader = 0x400;
     constexpr int kMaxPadding = 64;  ///< A bitmap can be a little larger than its area.
-    const Size screen = picture_.size();
+    const Size screen = screen_.size();
     for (int count = in.u16(); count > 0; --count) {
         const int left = in.u16();
         const int top = in.u16();
@@ -393,11 +387,7 @@ void Desktop::drawBitmaps(PduReader& in) {
                               .intersect({0, 0, screen.width, screen.height});
         if (area.empty()) continue;
         const std::vector<Pixel>& pixels = decoder_.decode(bitmap, palette_);
-        for (int y = 0; y < area.height; ++y) {
-            std::copy_n(pixels.begin() + static_cast<std::ptrdiff_t>(y) * bitmap.size.width,
-                        area.width, picture_.row(area.y + y) + area.x);
-        }
-        damage_.push_back(area);
+        screen_.draw(pixels.data(), bitmap.size.width, area);
     }
 }
 
@@ -418,13 +408,6 @@ void Desktop::usePointer(PduReader in) {
             break;
         default: break;
     }
-}
-
-void Desktop::update() {
-    if (damage_.empty()) return;
-    listener_.onUpdate(picture_, damage_);
-    damage_.clear();
-    lastUpdate_ = Clock::now();
 }
 
 void Desktop::sendKey(std::uint32_t keysym, bool down) {

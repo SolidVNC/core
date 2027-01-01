@@ -31,6 +31,12 @@ public:
      */
     void open(std::uint32_t id) noexcept { id_ = id; }
 
+    /** Get the size of the largest message that the client accepts. */
+    std::size_t maxMessage() const noexcept { return maxMessage_; }
+
+    /** The server knows that the channel is open. The client can send the first message now. */
+    virtual void opened() {}
+
     /** The server closed the channel. */
     virtual void close() noexcept = 0;
 
@@ -41,13 +47,18 @@ public:
     virtual void useMessage(PduReader in) = 0;
 
 protected:
+    /** The usual size of the largest message that the client joins from its parts. */
+    static constexpr std::size_t kUsualMessage = 128 * 1024;
+
     /**
      * Make a channel, and tell the other object about it.
-     * @param channels  The object that carries the messages. It must exist
-     *                  longer than this object.
-     * @param name      The name.
+     * @param channels    The object that carries the messages. It must exist
+     *                    longer than this object.
+     * @param name        The name.
+     * @param maxMessage  The size of the largest message that the client accepts.
      */
-    DynamicChannel(DynamicChannels& channels, std::string_view name);
+    DynamicChannel(DynamicChannels& channels, std::string_view name,
+                   std::size_t maxMessage = kUsualMessage);
 
     /**
      * Send a message. Any thread can call this function.
@@ -58,6 +69,7 @@ protected:
 private:
     DynamicChannels& channels_;
     std::string_view name_;
+    std::size_t maxMessage_;
     std::atomic<std::uint32_t> id_{0};
 };
 

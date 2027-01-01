@@ -5,24 +5,21 @@
 #include <atomic>
 #include <cstdint>
 
+#include "bit_writer.h"
 #include "solidvnc/video/video_codec.h"
 
 namespace solidvnc::test {
 
-/** Writes bits, with the most important bit first. */
-class BitWriter {
+/** Writes the data of H.264. */
+class UnitWriter : private BitWriter {
 public:
     /**
      * Add a number.
      * @param value  The number.
      * @param count  The number of bits.
      */
-    BitWriter& bits(std::uint32_t value, int count) {
-        for (int i = count - 1; i >= 0; --i) {
-            if (used_ % 8 == 0) bytes_.push_back(0);
-            bytes_.back() = static_cast<std::uint8_t>(bytes_.back() | (value >> i & 1U) << (7 - used_ % 8));
-            ++used_;
-        }
+    UnitWriter& bits(std::uint32_t value, int count) {
+        put(value, count);
         return *this;
     }
 
@@ -30,7 +27,7 @@ public:
      * Add a number with a variable length (ue).
      * @param value  The number.
      */
-    BitWriter& number(std::uint32_t value) {
+    UnitWriter& number(std::uint32_t value) {
         int length = 0;
         while ((value + 1) >> (length + 1) != 0) ++length;
         return bits(0, length).bits(value + 1, length + 1);
@@ -41,7 +38,7 @@ public:
         bits(1, 1);
         std::vector<std::uint8_t> result;
         int zeros = 0;
-        for (const std::uint8_t byte : bytes_) {
+        for (const std::uint8_t byte : data()) {
             if (zeros == 2 && byte <= 3) {
                 result.push_back(3);
                 zeros = 0;
@@ -51,10 +48,6 @@ public:
         }
         return result;
     }
-
-private:
-    std::vector<std::uint8_t> bytes_;
-    int used_ = 0;
 };
 
 /**
@@ -64,7 +57,7 @@ private:
 inline std::vector<std::uint8_t> sequenceUnit(Size size) {
     const auto blocks = [](int side) { return static_cast<std::uint32_t>((side + 15) / 16); };
     const auto rest = [&](int side) { return blocks(side) * 8 - static_cast<std::uint32_t>(side) / 2; };
-    BitWriter writer;
+    UnitWriter writer;
     writer.bits(66, 8).bits(0, 8).bits(40, 8).number(0).number(0).number(2).number(1).bits(0, 1);
     writer.number(blocks(size.width) - 1).number(blocks(size.height) - 1).bits(1, 1).bits(1, 1).bits(1, 1);
     writer.number(0).number(rest(size.width)).number(0).number(rest(size.height)).bits(0, 1);

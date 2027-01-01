@@ -6,8 +6,8 @@
 namespace solidvnc::rdp {
 namespace {
 
-/** The largest message that the client joins from its parts. */
-constexpr std::size_t kMaxMessage = 128 * 1024;
+/** The largest message of the virtual channel. It is a part of a message of a dynamic channel. */
+constexpr std::size_t kMaxPart = 128 * 1024;
 
 /** The largest message that the client sends. It fits in one part. */
 constexpr std::size_t kMaxSend = 1024;
@@ -36,8 +36,9 @@ enum class DynamicChannels::Command : std::uint8_t {
     Functions = 5,
 };
 
-DynamicChannel::DynamicChannel(DynamicChannels& channels, std::string_view name)
-    : channels_(channels), name_(name) {
+DynamicChannel::DynamicChannel(DynamicChannels& channels, std::string_view name,
+                               std::size_t maxMessage)
+    : channels_(channels), name_(name), maxMessage_(maxMessage) {
     channels.known_.push_back(this);
 }
 
@@ -47,7 +48,7 @@ void DynamicChannel::send(ByteView message) {
 }
 
 DynamicChannels::DynamicChannels(Transport& transport)
-    : VirtualChannel(transport, "drdynvc", kMaxMessage) {}
+    : VirtualChannel(transport, "drdynvc", kMaxPart) {}
 
 void DynamicChannels::useMessage(PduReader in) {
     const int header = in.u8();
@@ -113,6 +114,7 @@ void DynamicChannels::create(std::uint32_t id, PduReader in) {
     }
     sendCommand(Command::Create, id,
                 PduWriter().le32(found != known_.end() ? kSuccess : kNotAvailable).data());
+    if (found != known_.end()) (*found)->opened();
 }
 
 void DynamicChannels::useData(std::uint32_t id, std::size_t total, ByteView data) {
@@ -121,7 +123,9 @@ void DynamicChannels::useData(std::uint32_t id, std::size_t total, ByteView data
     Open& open = found->second;
     if (total == 0 && open.left == 0) return open.channel->useMessage(PduReader(data));
     if (total > 0) {
-        if (total > kMaxMessage) throw LimitError("A message of the RDP server is too large.");
+        if (total > open.channel->maxMessage()) {
+            throw LimitError("A message of the RDP server is too large.");
+        }
         open.parts.clear();
         open.left = total;
     }

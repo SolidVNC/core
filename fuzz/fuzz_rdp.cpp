@@ -3,12 +3,41 @@
 // A fuzz test for all of the data that an RDP server can send to our own RDP
 // client. The first byte selects the part of the connection, because the
 // encryption and the random values stop a fuzz test of a full connection.
+#include <array>
+
 #include "credssp.h"
+#include "graphics/clear_codec.h"
+#include "graphics/progressive.h"
+#include "graphics/remote_fx.h"
+#include "graphics/simple_decoders.h"
 #include "license.h"
 #include "rdp_server.h"
 #include "viewer.h"
 
 using namespace solidvnc;
+
+namespace {
+
+/**
+ * Draw two pictures on a surface. The second one can use data of the first one.
+ * @param data  The number of the encoding, the size of the first picture, and the pictures.
+ */
+void drawPictures(rdp::PduReader data) {
+    constexpr Rect kArea{3, 5, 90, 66};
+    rdp::ClearCodecDecoder clear;
+    rdp::ProgressiveDecoder progressive;
+    rdp::RemoteFxDecoder remoteFx;
+    rdp::PlanarSurfaceDecoder planar;
+    const std::array<rdp::SurfaceDecoder*, 4> decoders{&clear, &progressive, &remoteFx, &planar};
+    rdp::SurfaceDecoder& decoder = *decoders[data.u8() % decoders.size()];
+    Framebuffer surface;
+    surface.resize({100, 80});
+    std::vector<Rect> damage;
+    decoder.draw(data.take(data.u16()), kArea, surface, damage);
+    decoder.draw(data.rest(), kArea, surface, damage);
+}
+
+}  // namespace
 
 /**
  * Do one test.
@@ -51,6 +80,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                 transport.secure(viewer, {});
                 break;
             }
+            case 6: drawPictures(rdp::PduReader(input)); break;
             default: {
                 rdp::ClientOptions options;
                 options.maxPixels = 256 * 256;  // A small limit keeps the test fast.

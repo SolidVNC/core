@@ -282,6 +282,15 @@ solidvnc_library(rdp_native
   src/rdp/native/desktop.cpp
   src/rdp/native/display_channel.cpp
   src/rdp/native/dynamic_channels.cpp
+  src/rdp/native/graphics/bulk.cpp
+  src/rdp/native/graphics/clear_codec.cpp
+  src/rdp/native/graphics/graphics_channel.cpp
+  src/rdp/native/graphics/nscodec.cpp
+  src/rdp/native/graphics/planar.cpp
+  src/rdp/native/graphics/progressive.cpp
+  src/rdp/native/graphics/remote_fx.cpp
+  src/rdp/native/graphics/tiles.cpp
+  src/rdp/native/graphics/wavelet.cpp
   src/rdp/native/license.cpp
   src/rdp/native/mcs.cpp
   src/rdp/native/native_session.cpp

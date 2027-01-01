@@ -24,6 +24,7 @@ struct ChannelRequest {
 struct ClientDescription {
     Size desktopSize;
     int colorBits = 32;
+    bool graphics = false;       ///< The client has the graphics pipeline.
     std::uint32_t protocol = 0;  ///< The security method that the server selected.
     std::string name;            ///< The name of this computer.
     std::vector<ChannelRequest> channels;  ///< The virtual channels.

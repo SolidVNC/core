@@ -73,8 +73,16 @@ echo "sam:::3b1b47e42e0463276e3ded6cef349f93:::" >"$work/sam"
 serve 5981 /sec:nla "/sam-file:$work/sam"
 serve 5982 /sec:tls -auth
 
+# These servers have a smaller number of encodings in the graphics pipeline.
+serve 5983 /sec:tls -auth -gfx-avc420 -gfx-avc444 -gfx-rfx -gfx-planar
+serve 5984 /sec:tls -auth -gfx-avc420 -gfx-avc444 -gfx-rfx -gfx-progressive
+serve 5985 /sec:tls -auth -gfx-avc420 -gfx-avc444 -gfx-rfx -gfx-progressive -gfx-planar
+
 check nla 5981
 check nla-256-bit 5981 -b 256
 check tls 5982
+check graphics-progressive 5983
+check graphics-planar 5984
+check graphics-plain 5985
 PROBE_PASSWORD=wrong refuse nla-wrong-password 5981 "did not accept the user name"
 exit $failed

@@ -2,7 +2,6 @@
 #pragma once
 
 #include <array>
-#include <chrono>
 #include <cstdint>
 #include <mutex>
 #include <optional>
@@ -13,7 +12,9 @@
 #include "../input.h"
 #include "clipboard_channel.h"
 #include "display_channel.h"
+#include "graphics/graphics_channel.h"
 #include "pointers.h"
+#include "screen.h"
 #include "share.h"
 #include "sound_channel.h"
 #include "solidvnc/base/session.h"
@@ -79,8 +80,6 @@ public:
     void requestSize(Size size) { display_.requestSize(size); }
 
 private:
-    using Clock = std::chrono::steady_clock;
-
     /** Get the channel of the session and the virtual channels. */
     void joinChannels();
 
@@ -148,9 +147,6 @@ private:
      */
     void usePointer(PduReader in);
 
-    /** Give the changes of the picture to the listener. */
-    void update();
-
     /** Throw the cause of the end, if the server told it. */
     void explainEnd() const;
 
@@ -159,9 +155,11 @@ private:
     ClientOptions options_;
     std::string name_;
     std::uint16_t channel_ = 0;
+    Screen screen_;
     ClipboardChannel clipboard_;
     DynamicChannels dynamic_;
     DisplayChannel display_{dynamic_};
+    std::optional<GraphicsChannel> graphics_;  ///< Empty if the user wants less colors.
 
     /** The channels for the sound. The server uses one of the first two. */
     struct Sound {
@@ -183,9 +181,6 @@ private:
     bool active_ = false;  ///< The server accepts input.
     std::uint32_t errorInfo_ = 0;
 
-    Framebuffer picture_;
-    std::vector<Rect> damage_;
-    Clock::time_point lastUpdate_;
     BitmapDecoder decoder_;
     Palette palette_{};
     PointerCache pointers_;

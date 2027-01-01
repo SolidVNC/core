@@ -112,6 +112,7 @@ PduWriter describeClient(const ClientDescription& client) {
     constexpr std::uint32_t kAllColors = 0x0F;    ///< 24, 16, 15 and 32 bits.
     constexpr std::uint32_t kErrorInfo = 1;       ///< The server tells why it stops.
     constexpr std::uint32_t k32Bits = 2;
+    constexpr std::uint32_t kGraphics = 0x100;
     PduWriter core;
     core.le32(0x00080004);  // The version: RDP 5 and later.
     core.le16(static_cast<std::uint32_t>(client.desktopSize.width));
@@ -121,7 +122,8 @@ PduWriter describeClient(const ClientDescription& client) {
     core.le32(4).le32(0).le32(12).zeros(64);  // A keyboard with 12 function keys.
     core.le16(kOldColors).le16(1).le32(0);
     core.le16(static_cast<std::uint32_t>(client.colorBits == 32 ? 24 : client.colorBits));
-    core.le16(kAllColors).le16(kErrorInfo | (client.colorBits == 32 ? k32Bits : 0));
+    core.le16(kAllColors).le16(kErrorInfo | (client.colorBits == 32 ? k32Bits : 0) |
+                               (client.graphics ? kGraphics : 0));
     core.zeros(64).zeros(2).le32(client.protocol);
 
     PduWriter cluster;
