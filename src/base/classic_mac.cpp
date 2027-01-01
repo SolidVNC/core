@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-SolidVNC-Commercial
 #include "classic_mac.h"
 
+#include <Files.h>
 #include <Folders.h>
 #include <Memory.h>
 #include <pthread.h>
 
 // The C library makes the path of a folder with this function.
 extern "C" char* __mac_folder_path(short volume, long folder, char* buffer, size_t size);
+
+// The C library changes a path to a Mac path with this function. The result is negative after a failure.
+extern "C" int __mac_path(const char* path, unsigned char* result);
 
 namespace solidvnc::mac {
 namespace {
@@ -44,6 +48,14 @@ std::string folder(OSType type) {
 std::string preferencesFolder() { return folder(kPreferencesFolderType); }
 
 std::string desktopFolder() { return folder(kDesktopFolderType); }
+
+bool renameFile(const std::string& from, const std::string& to) {
+    Str255 source, target;
+    if (__mac_path(from.c_str(), source) < 0 || __mac_path(to.c_str(), target) < 0) return false;
+    OSErr error = Rename(source, 0, target);
+    if (error == dupFNErr && FSDelete(target, 0) == noErr) error = Rename(source, 0, target);
+    return error == noErr;
+}
 
 }  // namespace solidvnc::mac
 

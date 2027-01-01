@@ -126,7 +126,7 @@ std::FILE* createFile(const std::string& path, FileAccess access) {
  * @return False if the function failed.
  */
 bool replaceFile(const std::string& from, const std::string& to) {
-    return std::rename(from.c_str(), to.c_str()) == 0;
+    return renameFile(from, to);
 }
 
 /** Get the directory of the system for the settings of all programs. */

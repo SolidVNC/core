@@ -211,6 +211,9 @@ def simulate(tools, program, files, timeout, screen=None):
     # not at each instruction, makes the simulator 50 times faster.
     sim68k = patched(tools / "sim68k.py", "sim68k", [
         *TIME,
+        # The real system does not accept a full old name with a new name that has no folder.
+        ("                new = folder + \":\" + new\n            if n not in self.files:\n",
+         "                err = -37\n            elif n not in self.files:\n"),
         ("    uc.hook_add(UC_HOOK_CODE, on_code)\n",
          "    uc.hook_add(UC_HOOK_CODE, on_code, begin=THREAD_END, end=MEM_SIZE)\n"),
         ("        pc = uc.reg_read(UC_M68K_REG_PC)\n        print(f\"sim68k: CPU",

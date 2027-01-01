@@ -21,6 +21,7 @@
 #endif
 
 #include "solidvnc/base/files.h"
+#include "system.h"
 
 namespace solidvnc {
 
@@ -243,7 +244,7 @@ bool renameToNewFile(const std::string& from, const std::string& to) {
     if (errno == EEXIST) return false;
     // Some disks have no links, for example a USB disk.
 #endif
-    return diskEntry(to, false).type == DiskEntryType::None && std::rename(from.c_str(), to.c_str()) == 0;
+    return diskEntry(to, false).type == DiskEntryType::None && renameFile(from, to);
 }
 
 void setModified(const std::string& path, std::int64_t modified) {
