@@ -5,6 +5,7 @@ The files in `cmake` give the exact commit or the hash of each dependency.
 | Name | Version | License | Used in |
 | --- | --- | --- | --- |
 | [zlib](https://zlib.net) | 1.4 | zlib | `solidvnc::rfb` |
+| [zstd](https://github.com/facebook/zstd) | 1.5.7 | BSD-3-Clause | `solidvnc::rfb` |
 | [Mbed TLS](https://github.com/Mbed-TLS/mbedtls) | 4.1.2 | Apache-2.0 | `solidvnc::tls` |
 | [EFF large word list](https://www.eff.org/dice) | 2016 | CC BY 4.0 | `solidvnc::tls`, for the catchphrase |
 | [FreeRDP](https://www.freerdp.com) | 3 | Apache-2.0 | `solidvnc::rdp`, which is optional |

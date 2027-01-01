@@ -8,6 +8,7 @@
 #include "pixel_format.h"
 #include "solidvnc/base/byte_writer.h"
 #include "solidvnc/base/geometry.h"
+#include "zstd_codec.h"
 
 namespace solidvnc::rfb {
 
@@ -29,11 +30,15 @@ struct PixelBlock {
     }
 };
 
+/** The settings of the compression. */
+struct Compression {
+    int level = 2;                      ///< From 0 to 9. A high level is small and slow.
+    int windowLog = kDefaultWindowLog;  ///< The zstd window, as a power of 2.
+};
+
 /** Writes the rectangles of one encoding. */
 class Encoder {
 public:
-    static constexpr int kDefaultLevel = 2;
-
     virtual ~Encoder() = default;
 
     /** Get the encoding number. */
@@ -44,13 +49,13 @@ public:
 
     /**
      * Encode one rectangle, without its header.
-     * @param block   The pixels. The size is from 1 x 1 to maxBlock().
-     * @param format  The pixel format of the client.
-     * @param level   The zlib level, from 0 to 9.
-     * @param out     The destination.
+     * @param block        The pixels. The size is from 1 x 1 to maxBlock().
+     * @param format       The pixel format of the client.
+     * @param compression  The settings. They can change from block to block.
+     * @param out          The destination.
      */
-    virtual void encode(const PixelBlock& block, const PixelFormat& format, int level,
-                        ByteWriter& out) = 0;
+    virtual void encode(const PixelBlock& block, const PixelFormat& format,
+                        const Compression& compression, ByteWriter& out) = 0;
 };
 
 /**

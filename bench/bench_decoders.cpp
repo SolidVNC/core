@@ -47,7 +47,7 @@ Result measure(const Load& load, std::int32_t number, TightFilter filter, int ro
     Framebuffer picture;
     picture.resize(kScreen);
     for (int round = 0; round < rounds; ++round) {
-        // A new decoder has new zlib streams.
+        // A new decoder has new compressed streams.
         auto decoders = rfb::makeDecoders();
         const auto decoder = std::find_if(decoders.begin(), decoders.end(), [&](const auto& item) {
             return item->encoding() == number;
@@ -87,17 +87,18 @@ int main(int count, char** values) {
         {"zlib", enc::kZlib, TightFilter::Automatic},
         {"trle", enc::kTrle, TightFilter::Automatic},
         {"zrle", enc::kZrle, TightFilter::Automatic},
+        {"zstd", enc::kZstd, TightFilter::Automatic},
         {"tight", enc::kTight, TightFilter::Automatic},
         {"tight-gradient", enc::kTight, TightFilter::Gradient},
     };
     const int rounds = count > 1 ? std::max(1, std::atoi(values[1])) : 15;
     const std::string wanted = count > 2 ? values[2] : "";
-    std::printf("%-12s %-15s %12s %12s\n", "load", "encoding", "KB/update", "ms/update");
+    std::printf("%-14s %-15s %12s %12s\n", "load", "encoding", "KB/update", "ms/update");
     for (const Load& load : makeLoads()) {
         for (const Item& item : kItems) {
             if (std::string(item.name).find(wanted) == std::string::npos) continue;
             const Result result = measure(load, item.number, item.filter, rounds);
-            std::printf("%-12s %-15s %12.1f %12.3f\n", load.name, item.name,
+            std::printf("%-14s %-15s %12.1f %12.3f\n", load.name, item.name,
                         static_cast<double>(result.bytes) / 1000, result.milliseconds);
         }
     }

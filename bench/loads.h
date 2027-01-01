@@ -44,6 +44,13 @@ inline std::vector<Load> makeLoads() {
     for (int i = 0; i < 5; ++i) scroll.updates.push_back({textScreen(kScreen, 3 * i), full});
     loads.push_back(std::move(scroll));
 
+    // A person goes from one window to the next, and back.
+    Load windows{"window switch", {}};
+    for (int i = 0; i < 9; ++i) {
+        windows.updates.push_back({textScreen(kScreen, 1000 * (i % 3)), full});
+    }
+    loads.push_back(std::move(windows));
+
     loads.push_back({"photo", {{photoScreen(kScreen), full}}});
     return loads;
 }

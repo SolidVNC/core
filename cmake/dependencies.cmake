@@ -28,6 +28,23 @@ else()
   target_include_directories(solidvnc_zlib SYSTEM PUBLIC ${zlib_SOURCE_DIR})
 endif()
 
+# The build files of zstd make more libraries than we need.
+FetchContent_Declare(zstd
+  GIT_REPOSITORY https://github.com/facebook/zstd.git
+  GIT_TAG f8745da6ff1ad1e7bab384bd1f9d742439278e99 # v1.5.7
+  SOURCE_SUBDIR solidvnc-not-used
+  EXCLUDE_FROM_ALL)
+FetchContent_MakeAvailable(zstd)
+file(GLOB zstd_files ${zstd_SOURCE_DIR}/lib/common/*.c ${zstd_SOURCE_DIR}/lib/compress/*.c
+  ${zstd_SOURCE_DIR}/lib/decompress/*.c)
+add_library(solidvnc_zstd STATIC ${zstd_files})
+target_include_directories(solidvnc_zstd SYSTEM PUBLIC ${zstd_SOURCE_DIR}/lib)
+target_compile_definitions(solidvnc_zstd PRIVATE ZSTD_DISABLE_ASM=1 ZSTD_LEGACY_SUPPORT=0)
+if(CMAKE_SIZEOF_VOID_P EQUAL 4 AND NOT MSVC)
+  target_compile_options(solidvnc_zstd PRIVATE
+    "SHELL:-include \"${CMAKE_CURRENT_LIST_DIR}/zstd_cpu.h\"")
+endif()
+
 include(${CMAKE_CURRENT_LIST_DIR}/mbedtls.cmake)
 
 if(SOLIDVNC_TESTS)

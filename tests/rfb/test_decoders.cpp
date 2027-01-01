@@ -4,8 +4,11 @@
 #include <vector>
 
 #include "fake_server.h"
+#include "differences.h"
 #include "screens.h"
+#include "solidvnc/base/error.h"
 #include "solidvnc/rfb/encodings.h"
+#include "zstd_codec.h"
 
 using namespace solidvnc;
 using namespace solidvnc::test;
@@ -117,6 +120,8 @@ TEST_CASE("Decoders refuse data that is not correct") {
     // Zlib: not a zlib header.
     CHECK(endReason(enc::kZlib, W().u32(4).u32(0xFFFFFFFF)) == EndReason::ProtocolError);
     CHECK(endReason(enc::kZlib, W().u32(0)) == EndReason::ProtocolError);
+    CHECK(endReason(enc::kZstd, W().u32(4).u32(0xFFFFFFFF)) == EndReason::ProtocolError);
+    CHECK(endReason(enc::kZstd, W().u32(0)) == EndReason::ProtocolError);
     // TRLE: an unknown type, a palette that is not there, a bad index, a long run.
     CHECK(endReason(enc::kTrle, W().u8(17)) == EndReason::ProtocolError);
     CHECK(endReason(enc::kTrle, W().u8(127)) == EndReason::ProtocolError);
@@ -133,12 +138,47 @@ TEST_CASE("The client refuses compressed data that is too long or too short") {
     for (const int height : {15, 17}) {
         // The data has a different number of rows than the rectangle.
         Framebuffer other = photoScreen({16, height});
-        for (const std::int32_t number : {enc::kZlib, enc::kTight, enc::kZrle}) {
+        for (const std::int32_t number : {enc::kZlib, enc::kTight, enc::kZrle, enc::kZstd}) {
             CAPTURE(number);
             const auto encoder = makeEncoder(number, TightFilter::Copy);
             ByteWriter data;
             encoder->encode(other, {0, 0, 16, height}, data);
             CHECK(endReason(number, data) == EndReason::ProtocolError);
+        }
+    }
+}
+
+TEST_CASE("The client refuses a zstd window that is larger than its limit") {
+    const std::vector<std::uint8_t> data(1000, 7);
+    std::vector<std::uint8_t> result(data.size());
+    ByteWriter compressed;
+    rfb::ZstdWriter().compress(data, 3, 20, compressed);
+    std::span<const std::uint8_t> input = compressed.data();
+    CHECK(rfb::makeZstdExpander(20)->expand(input, result) == data.size());
+    CHECK(result == data);
+    CHECK(input.empty());
+    input = compressed.data();
+    CHECK_THROWS_AS(rfb::makeZstdExpander(19)->expand(input, result), ProtocolError);
+
+    CHECK(rfb::windowLogFor(0) == 0);
+    CHECK(rfb::windowLogFor((256 << 10) - 1) == 0);
+    CHECK(rfb::windowLogFor(256 << 10) == 17);
+    CHECK(rfb::windowLogFor(8 << 20) == 22);
+    CHECK(rfb::windowLogFor(UINT64_MAX) == rfb::kMaxWindowLog);
+}
+
+TEST_CASE("The differences calculate each byte without the others") {
+    for (std::uint32_t a = 0; a < 256; ++a) {
+        for (std::uint32_t b = 0; b < 256; ++b) {
+            // The bytes on the two sides show an overflow.
+            const std::uint32_t x = 0xFF0000FF | a << 8 | b << 16;
+            const std::uint32_t y = 0x01000001 | b << 8 | a << 16;
+            const auto join = [](std::uint32_t side, std::uint32_t low, std::uint32_t high) {
+                return side << 24 | (high & 255) << 16 | (low & 255) << 8 | side;
+            };
+            REQUIRE(rfb::averageBytes(x, y) == join(0x80, (a + b) / 2, (a + b) / 2));
+            REQUIRE(rfb::addBytes(x, y) == join(0, a + b, a + b));
+            REQUIRE(rfb::subtractBytes(x, y) == join(0xFE, a - b, b - a));
         }
     }
 }

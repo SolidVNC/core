@@ -5,10 +5,12 @@
 #include <array>
 #include <cstring>
 
-#include "inflate_reader.h"
+#include "differences.h"
+#include "expanding_reader.h"
 #include "pixels.h"
 #include "solidvnc/base/error.h"
 #include "solidvnc/rfb/encodings.h"
+#include "zstd_codec.h"
 
 namespace solidvnc::rfb {
 namespace {
@@ -63,11 +65,14 @@ public:
 };
 
 /** Zlib: Raw data that zlib compressed. */
-class ZlibDecoder final : public DecoderFor<encoding::kZlib>, private WithInflate {
+class ZlibDecoder final : public DecoderFor<encoding::kZlib> {
 public:
     void decode(ByteReader& reader, const Rect& area, Framebuffer& picture) override {
-        inflate(reader, [&](ByteReader& data) { readRaw(data, area, picture); });
+        zlib_.expand(reader, [&](ByteReader& data) { readRaw(data, area, picture); });
     }
+
+private:
+    ExpandingReader zlib_;
 };
 
 /** CopyRect: a copy of a different part of the picture. */
@@ -140,9 +145,11 @@ public:
      * @param reader   The source, after decompression.
      * @param picture  The picture.
      * @param reuse    True if a tile can use the palette of the tile before it (TRLE).
+     * @param smooth   Receives the tiles that have differences (zstd), or null.
      */
-    RunLengthTiles(ByteReader& reader, Framebuffer& picture, bool reuse)
-        : reader_(reader), picture_(picture), reuse_(reuse) {}
+    RunLengthTiles(ByteReader& reader, Framebuffer& picture, bool reuse,
+                   std::vector<Rect>* smooth = nullptr)
+        : reader_(reader), picture_(picture), reuse_(reuse), smooth_(smooth) {}
 
     /**
      * Read one tile.
@@ -166,6 +173,8 @@ public:
                 const Pixel color = readPixel<CompactPixel>(reader_);
                 return Run{color, runLength()};
             });
+        } else if (mode == 129 && smooth_ != nullptr) {
+            smooth_->push_back(tile);
         } else if (mode >= 130 || (mode == 129 && reuse_)) {
             if (mode >= 130) readPalette(mode - 128);
             readRuns(tile, [this] {
@@ -270,6 +279,7 @@ private:
     ByteReader& reader_;
     Framebuffer& picture_;
     const bool reuse_;
+    std::vector<Rect>* const smooth_;
     std::array<Pixel, 128> palette_{};
     int paletteSize_ = 0;
 };
@@ -284,14 +294,75 @@ public:
 };
 
 /** ZRLE: tiles of 64 x 64 pixels with palettes and runs, that zlib compressed. */
-class ZrleDecoder final : public DecoderFor<encoding::kZrle>, private WithInflate {
+class ZrleDecoder final : public DecoderFor<encoding::kZrle> {
 public:
     void decode(ByteReader& reader, const Rect& area, Framebuffer& picture) override {
-        inflate(reader, [&](ByteReader& data) {
+        zlib_.expand(reader, [&](ByteReader& data) {
             RunLengthTiles tiles(data, picture, false);
             forEachTile(area, 64, [&](const Rect& tile) { tiles.read(tile); });
         });
     }
+
+private:
+    ExpandingReader zlib_;
+};
+
+/**
+ * Zstd: the tiles of ZRLE, and tiles of differences for photos. The
+ * differences come after the other tiles, in a zstd stream of their own.
+ */
+class ZstdDecoder final : public DecoderFor<encoding::kZstd> {
+public:
+    /**
+     * Make a decoder.
+     * @param windowLog  The largest window to accept, as a power of 2.
+     */
+    explicit ZstdDecoder(int windowLog)
+        : tiles_(makeZstdExpander(windowLog)), differences_(makeZstdExpander(windowLog)) {}
+
+    void decode(ByteReader& reader, const Rect& area, Framebuffer& picture) override {
+        smooth_.clear();
+        tiles_.expand(reader, [&](ByteReader& data) {
+            RunLengthTiles tiles(data, picture, false, &smooth_);
+            forEachTile(area, kTile, [&](const Rect& tile) { tiles.read(tile); });
+        });
+        if (smooth_.empty()) return;
+        differences_.expand(reader, [&](ByteReader& data) {
+            for (const Rect& tile : smooth_) readDifferences(data, tile, picture);
+        });
+    }
+
+private:
+    static constexpr int kTile = 64;
+
+    /**
+     * Read a tile of differences. It has all of the blue bytes, then all of
+     * the green bytes and then all of the red bytes.
+     * @param data     The decompressed data.
+     * @param tile     The tile.
+     * @param picture  The picture.
+     */
+    void readDifferences(ByteReader& data, const Rect& tile, Framebuffer& picture) {
+        const auto count = static_cast<std::size_t>(tile.width * tile.height);
+        data.read(std::span(bytes_).first(count * kDifferenceBytes));
+        const std::uint8_t* p = bytes_.data();
+        const Pixel* above = nullptr;
+        for (int y = 0; y < tile.height; ++y) {
+            const std::span<Pixel> row = rowOf(picture, tile, y);
+            Pixel left = above != nullptr ? above[0] : 0;
+            for (std::size_t x = 0; x < row.size(); ++x, ++p) {
+                const Pixel change = Pixel{p[0]} | Pixel{p[count]} << 8 | Pixel{p[2 * count]} << 16;
+                const Pixel guess = above != nullptr ? averageBytes(left, above[x]) : left;
+                row[x] = left = addBytes(guess, change);
+            }
+            above = row.data();
+        }
+    }
+
+    ExpandingReader tiles_;
+    ExpandingReader differences_;
+    std::vector<Rect> smooth_;  ///< The tiles of differences in this rectangle.
+    std::array<std::uint8_t, kTile * kTile * kDifferenceBytes> bytes_;
 };
 
 /** Tight: one of three filters, then one of four zlib streams. */
@@ -308,7 +379,7 @@ public:
         if (type > kFill) throw ProtocolError("A Tight rectangle has an unknown type.");
 
         const int filter = type & kExplicitFilter ? reader.u8() : kCopyFilter;
-        InflateReader& stream = streams_[static_cast<std::size_t>(type & 3)];
+        ExpandingReader& stream = streams_[static_cast<std::size_t>(type & 3)];
         if (filter == kCopyFilter) {
             readData(reader, stream, area, area.width * TightPixel::kSize, [&](ByteReader& data) {
                 for (int y = 0; y < area.height; ++y) {
@@ -348,7 +419,7 @@ private:
      * @param body      A function that reads the decompressed data.
      */
     template <class Body>
-    void readData(ByteReader& reader, InflateReader& stream, const Rect& area, int rowBytes,
+    void readData(ByteReader& reader, ExpandingReader& stream, const Rect& area, int rowBytes,
                   Body body) {
         const auto total = static_cast<std::uint64_t>(rowBytes) *
                            static_cast<std::uint64_t>(area.height);
@@ -436,16 +507,17 @@ private:
         }
     }
 
-    std::array<InflateReader, 4> streams_;
+    std::array<ExpandingReader, 4> streams_;
     std::array<Pixel, 256> palette_{};
 };
 
 }  // namespace
 
-std::vector<std::unique_ptr<Decoder>> makeDecoders() {
+std::vector<std::unique_ptr<Decoder>> makeDecoders(int windowLog) {
     // docs/benchmarks.md gives the reasons for this sequence.
     std::vector<std::unique_ptr<Decoder>> list;
     list.push_back(std::make_unique<CopyRectDecoder>());
+    if (windowLog != 0) list.push_back(std::make_unique<ZstdDecoder>(windowLog));
     list.push_back(std::make_unique<ZrleDecoder>());
     list.push_back(std::make_unique<TightDecoder>());
     list.push_back(std::make_unique<ZlibDecoder>());

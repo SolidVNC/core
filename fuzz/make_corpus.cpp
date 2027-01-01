@@ -15,6 +15,7 @@
 #include "ica_server.h"
 #include "screens.h"
 #include "solidvnc/rfb/encodings.h"
+#include "zstd_codec.h"
 
 using namespace solidvnc;
 using namespace solidvnc::test;
@@ -97,17 +98,19 @@ void saveClients(const std::filesystem::path& directory) {
                                    {8, 8, 0, 1, 7, 7, 3, 0, 3, 6},
                                    {8, 8, 0, 0, 0, 0, 0, 0, 0, 0}};
     for (const std::int32_t encoding : {rfb::encoding::kRaw, rfb::encoding::kHextile,
-                                        rfb::encoding::kZrle, rfb::encoding::kTight}) {
+                                        rfb::encoding::kZrle, rfb::encoding::kTight,
+                                        rfb::encoding::kZstd}) {
         for (const Format& f : kFormats) {
             ByteWriter client;
             client.text("RFB 003.008\n").u8(1).u8(1);
             client.u8(0).pad(3).u8(f.bits).u8(f.depth).u8(f.bigEndian).u8(f.trueColor);
             client.u16(f.red).u16(f.green).u16(f.blue);
             client.u8(f.redShift).u8(f.greenShift).u8(f.blueShift).pad(3);
-            client.u8(2).pad(1).u16(5).u32(static_cast<std::uint32_t>(encoding));
+            client.u8(2).pad(1).u16(6).u32(static_cast<std::uint32_t>(encoding));
             for (const std::int32_t number :
                  {rfb::encoding::kCursor, rfb::encoding::kDesktopName,
-                  rfb::encoding::kExtendedDesktopSize, rfb::encoding::kFirstCompressLevel + 6}) {
+                  rfb::encoding::kExtendedDesktopSize, rfb::encoding::kFirstCompressLevel + 6,
+                  rfb::encoding::kFirstZstdWindow + rfb::kDefaultWindowLog}) {
                 client.u32(static_cast<std::uint32_t>(number));
             }
             client.u8(3).u8(0).u16(0).u16(0).u16(100).u16(60);      // Ask for the picture.

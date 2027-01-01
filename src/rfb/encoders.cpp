@@ -6,8 +6,10 @@
 #include <vector>
 
 #include "deflate_writer.h"
+#include "differences.h"
 #include "palette.h"
 #include "solidvnc/rfb/encodings.h"
+#include "zstd_codec.h"
 
 namespace solidvnc::rfb {
 namespace {
@@ -110,7 +112,8 @@ public:
 /** Raw: all of the pixels. */
 class RawEncoder final : public EncoderFor<encoding::kRaw, 1024, 64> {
 public:
-    void encode(const PixelBlock& block, const PixelFormat& format, int, ByteWriter& out) override {
+    void encode(const PixelBlock& block, const PixelFormat& format, const Compression&,
+                ByteWriter& out) override {
         format.full().put(out, block.pixels);
     }
 };
@@ -118,7 +121,8 @@ public:
 /** Hextile: tiles of 16 x 16 pixels, each with a background and rectangles. */
 class HextileEncoder final : public EncoderFor<encoding::kHextile, 1024, 64> {
 public:
-    void encode(const PixelBlock& block, const PixelFormat& format, int, ByteWriter& out) override {
+    void encode(const PixelBlock& block, const PixelFormat& format, const Compression&,
+                ByteWriter& out) override {
         const PixelBytes& bytes = format.full();
         forEachTile(block, kTile, [&](const Rect& tile) { putTile(block, tile, bytes, out); });
     }
@@ -250,17 +254,45 @@ private:
     std::array<std::uint32_t, kTile * kTile> pixels_;  ///< A copy of the tile.
 };
 
-/** ZRLE: tiles of 64 x 64 pixels with palettes and runs, that zlib compresses. */
-class ZrleEncoder final : public EncoderFor<encoding::kZrle, 1024, 64> {
-public:
-    void encode(const PixelBlock& block, const PixelFormat& format, int level,
-                ByteWriter& out) override {
+/**
+ * Writes tiles of 64 x 64 pixels with palettes and runs.
+ * @tparam Number  The encoding number.
+ */
+template <std::int32_t Number>
+class TileEncoder : public EncoderFor<Number, 1024, 64> {
+protected:
+    /**
+     * Write all of the tiles of a block to tiles_.
+     * @param block  The block.
+     * @param bytes  The bytes of a pixel.
+     */
+    void putTiles(const PixelBlock& block, const PixelBytes& bytes) {
         tiles_.clear();
-        forEachTile(block, 64, [&](const Rect& tile) { putTile(block, tile, format.compact()); });
+        forEachTile(block, 64, [&](const Rect& tile) { putTile(block, tile, bytes); });
+    }
+
+    /**
+     * Write a tile that has too many colors for a palette, in a special form.
+     * @param block  The block.
+     * @param tile   The tile.
+     * @param bytes  The bytes of a pixel.
+     * @return False if there is no special form.
+     */
+    virtual bool putManyColors(const PixelBlock&, const Rect&, const PixelBytes&) { return false; }
+
+    /**
+     * Write the length of the compressed data, and then the data.
+     * @param compress  A function that compresses to its parameter.
+     * @param out       The destination.
+     */
+    template <class Compress>
+    void putCompressed(Compress compress, ByteWriter& out) {
         compressed_.clear();
-        zlib_.compress(tiles_.data(), level, compressed_);
+        compress(compressed_);
         out.u32(static_cast<std::uint32_t>(compressed_.size())).bytes(compressed_.data());
     }
+
+    ByteWriter tiles_;
 
 private:
     static constexpr int kMaxPalette = 127;
@@ -285,7 +317,8 @@ private:
             tiles_.u8(1);
             return bytes.put(tiles_, palette_.colors()[0]);
         }
-        // The sizes before zlib. Runs of more than 255 pixels are not important.
+        if (colors > kMaxPalette && putManyColors(block, tile, bytes)) return;
+        // The sizes before the compression. Runs of more than 255 pixels are not important.
         const int pixels = tile.width * tile.height;
         const int raw = pixels * bytes.count;
         const int plainRuns = runs * (bytes.count + 1);
@@ -332,16 +365,100 @@ private:
     }
 
     Palette palette_;
-    ByteWriter tiles_;
     ByteWriter compressed_;
+};
+
+/** ZRLE: the tiles, that zlib compresses. */
+class ZrleEncoder final : public TileEncoder<encoding::kZrle> {
+public:
+    void encode(const PixelBlock& block, const PixelFormat& format, const Compression& compression,
+                ByteWriter& out) override {
+        putTiles(block, format.compact());
+        putCompressed([&](ByteWriter& data) {
+            zlib_.compress(tiles_.data(), compression.level, data);
+        }, out);
+    }
+
+private:
     DeflateWriter zlib_;
+};
+
+/**
+ * Zstd: the tiles, that zstd compresses. Tiles with many colors have differences.
+ * These use a zstd stream of their own, because they need a different level.
+ */
+class ZstdEncoder final : public TileEncoder<encoding::kZstd> {
+public:
+    void encode(const PixelBlock& block, const PixelFormat& format, const Compression& compression,
+                ByteWriter& out) override {
+        differences_.clear();
+        putTiles(block, format.compact());
+        putCompressed([&](ByteWriter& data) {
+            // Level 2 of the client has the speed of level 3 of zstd.
+            tileStream_.compress(tiles_.data(), std::min(compression.level + 1, kMaxLevel),
+                                 compression.windowLog, data);
+        }, out);
+        if (differences_.size() == 0) return;
+        putCompressed([&](ByteWriter& data) {
+            differenceStream_.compress(differences_.data(), kDifferenceLevel,
+                                       compression.windowLog, data);
+        }, out);
+    }
+
+private:
+    static constexpr std::uint8_t kDifferences = 129;
+    /** Level 10 needs 15 MB more memory, and the result is only 1% smaller. */
+    static constexpr int kMaxLevel = 7;
+    /** Higher levels are 8 times slower for a photo, and the result is larger. */
+    static constexpr int kDifferenceLevel = 1;
+
+    bool putManyColors(const PixelBlock& block, const Rect& tile,
+                       const PixelBytes& bytes) override {
+        // Formats with fewer bytes have more than one color in a byte.
+        if (bytes.count != kDifferenceBytes) return false;
+        tiles_.u8(kDifferences);
+        const auto count = static_cast<std::size_t>(tile.width * tile.height);
+        std::uint8_t* p = differences_.extend(count * kDifferenceBytes);
+        const auto width = static_cast<std::size_t>(tile.width);
+        std::array<std::uint32_t, 64> changes;
+        std::span<const std::uint32_t> above;
+        for (int y = 0; y < tile.height; ++y) {
+            const auto row = block.row(tile.x, tile.y + y, tile.width);
+            if (above.empty()) {
+                changes[0] = row[0];
+                for (std::size_t x = 1; x < width; ++x) {
+                    changes[x] = subtractBytes(row[x], row[x - 1]);
+                }
+            } else {
+                changes[0] = subtractBytes(row[0], above[0]);
+                for (std::size_t x = 1; x < width; ++x) {
+                    changes[x] = subtractBytes(row[x], averageBytes(row[x - 1], above[x]));
+                }
+            }
+            for (std::size_t part = 0; part < kDifferenceBytes; ++part) {
+                std::uint8_t* destination = p + part * count;
+                const int shift = bytes.shifts[part];
+                for (std::size_t x = 0; x < width; ++x) {
+                    destination[x] = static_cast<std::uint8_t>(changes[x] >> shift);
+                }
+            }
+            p += width;
+            above = row;
+        }
+        return true;
+    }
+
+    ByteWriter differences_;
+    ZstdWriter tileStream_;
+    ZstdWriter differenceStream_;
 };
 
 /** Tight: one color, a palette or all of the pixels, that zlib compresses. */
 class TightEncoder final : public EncoderFor<encoding::kTight, 128, 128> {
 public:
-    void encode(const PixelBlock& block, const PixelFormat& format, int level,
+    void encode(const PixelBlock& block, const PixelFormat& format, const Compression& compression,
                 ByteWriter& out) override {
+        const int level = compression.level;
         const PixelBytes& bytes = format.tight();
         palette_.clear();
         bool full = false;
@@ -425,6 +542,7 @@ private:
 
 std::unique_ptr<Encoder> makeEncoder(std::int32_t encoding) {
     switch (encoding) {
+        case encoding::kZstd: return std::make_unique<ZstdEncoder>();
         case encoding::kZrle: return std::make_unique<ZrleEncoder>();
         case encoding::kTight: return std::make_unique<TightEncoder>();
         case encoding::kHextile: return std::make_unique<HextileEncoder>();

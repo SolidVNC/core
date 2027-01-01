@@ -196,6 +196,19 @@ TEST_CASE("The options select the encodings") {
     const auto start = played.written.begin() + 34;
     CHECK(std::equal(expected.data().begin(), expected.data().end(), start));
 
+    options.encodings = {enc::kZstd};
+    options.compressionMemory = 5 << 20;  // The client has two windows of 2 MB.
+    const Played zstd = playScript(server.data(), log, options);
+    ByteWriter window;
+    window.u8(2).pad(1).u16(8).s32(enc::kZstd).s32(enc::kRaw).pad(5 * 4);
+    window.s32(enc::kFirstZstdWindow + 21);
+    std::vector<std::uint8_t> sent(zstd.written.begin() + 34, zstd.written.end());
+    REQUIRE(sent.size() >= window.size());
+    std::fill(sent.begin() + 12, sent.begin() + 32, std::uint8_t{0});
+    CHECK(std::equal(window.data().begin(), window.data().end(), sent.begin()));
+
+    options.compressionMemory = 0;
+    CHECK_THROWS_AS(playScript(server.data(), log, options), std::invalid_argument);
     options.encodings = {12345};
     CHECK_THROWS_AS(playScript(server.data(), log, options), std::invalid_argument);
     options.encodings = {enc::kZrle, enc::kZrle};

@@ -48,7 +48,7 @@ std::vector<Pixel> copyArea(const Framebuffer& picture, const Rect& area) {
  * Encode a picture in blocks, decode it, and compare the pictures.
  * @param number   The encoding number.
  * @param picture  The picture.
- * @param level    The zlib level.
+ * @param level    The compression level.
  */
 void checkEncoder(std::int32_t number, const Framebuffer& picture, int level) {
     const auto encoder = rfb::makeEncoder(number);
@@ -64,7 +64,9 @@ void checkEncoder(std::int32_t number, const Framebuffer& picture, int level) {
             areas.push_back(area);
             // A new level in the same stream must not cause a problem.
             encoder->encode({copyArea(picture, area), area.width, area.height}, {},
-                            (level + static_cast<int>(areas.size())) % 10, data);
+                            {(level + static_cast<int>(areas.size())) % 10,
+                             rfb::kMinWindowLog + static_cast<int>(areas.size()) / 2 % 3},
+                            data);
         }
     }
     ReplayStream stream({data.data().begin(), data.data().end()});
@@ -93,7 +95,8 @@ TEST_CASE("The decoders read the data of each encoder") {
         pictures.push_back(photoScreen(size));
         pictures.push_back(blockScreen(size, 2, 5));
     }
-    for (const std::int32_t number : {enc::kRaw, enc::kHextile, enc::kZrle, enc::kTight}) {
+    for (const std::int32_t number : {enc::kRaw, enc::kHextile, enc::kZrle, enc::kTight,
+                                      enc::kZstd}) {
         for (std::size_t i = 0; i < pictures.size(); ++i) {
             CAPTURE(number);
             CAPTURE(i);

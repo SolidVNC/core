@@ -8,6 +8,7 @@
 #include <string>
 
 #include <zlib.h>
+#include <zstd.h>
 
 #include "solidvnc/rfb/encodings.h"
 
@@ -46,6 +47,33 @@ public:
 
 private:
     z_stream zlib_{};
+};
+
+/** Compresses data to one zstd stream that continues in the next call. */
+class ZstdStream {
+public:
+    ZstdStream() { ZSTD_CCtx_setParameter(zstd_, ZSTD_c_windowLog, 17); }
+    ~ZstdStream() { ZSTD_freeCCtx(zstd_); }
+    ZstdStream(const ZstdStream&) = delete;
+    ZstdStream& operator=(const ZstdStream&) = delete;
+
+    /**
+     * Compress one block, complete it, and write it after its length.
+     * @param data  The data.
+     * @param out   The destination.
+     */
+    void compress(std::span<const std::uint8_t> data, ByteWriter& out) {
+        std::vector<std::uint8_t> result(ZSTD_compressBound(data.size()) + 64);
+        ZSTD_inBuffer from{data.data(), data.size(), 0};
+        ZSTD_outBuffer to{result.data(), result.size(), 0};
+        if (ZSTD_compressStream2(zstd_, &to, &from, ZSTD_e_flush) != 0) {
+            throw std::runtime_error("ZSTD_compressStream2 failed");
+        }
+        out.u32(static_cast<std::uint32_t>(to.pos)).bytes(std::span(result).first(to.pos));
+    }
+
+private:
+    ZSTD_CCtx* zstd_ = ZSTD_createCCtx();
 };
 
 /**
@@ -338,6 +366,48 @@ private:
     Deflater deflater_;
 };
 
+/** Makes data for the zstd encoding of SolidVNC. */
+class ZstdEncoder final : public EncoderFor<enc::kZstd> {
+public:
+    void encode(const Framebuffer& picture, const Rect& area, ByteWriter& out) override {
+        ByteWriter raw, differences;
+        tiles(area, 64, [&](const Rect& tile) {
+            if (findColors(picture, tile, 127).size() <= 127) {
+                return putTile(picture, tile, nullptr, raw);
+            }
+            raw.u8(129);
+            putDifferences(picture, tile, differences);
+        });
+        tiles_.compress(raw.data(), out);
+        if (differences.size() != 0) differences_.compress(differences.data(), out);
+    }
+
+private:
+    /**
+     * Write the blue, green and red differences of a tile.
+     * @param picture  The picture.
+     * @param tile     The tile.
+     * @param out      The destination.
+     */
+    static void putDifferences(const Framebuffer& picture, const Rect& tile, ByteWriter& out) {
+        for (int shift = 0; shift <= 16; shift += 8) {
+            const auto channel = [&](int x, int y) {
+                return static_cast<int>(picture.row(tile.y + y)[tile.x + x] >> shift & 255);
+            };
+            for (int y = 0; y < tile.height; ++y) {
+                for (int x = 0; x < tile.width; ++x) {
+                    const int left = x > 0 ? channel(x - 1, y) : y > 0 ? channel(x, y - 1) : 0;
+                    const int above = y > 0 ? channel(x, y - 1) : left;
+                    out.u8(static_cast<std::uint8_t>(channel(x, y) - (left + above) / 2));
+                }
+            }
+        }
+    }
+
+    ZstdStream tiles_;
+    ZstdStream differences_;
+};
+
 /** Makes Tight data without JPEG. */
 class TightEncoder final : public EncoderFor<enc::kTight> {
 public:
@@ -445,6 +515,7 @@ std::unique_ptr<Encoder> makeEncoder(std::int32_t encoding, TightFilter filter) 
         case enc::kHextile: return std::make_unique<HextileEncoder>();
         case enc::kTrle: return std::make_unique<TrleEncoder>();
         case enc::kZrle: return std::make_unique<ZrleEncoder>();
+        case enc::kZstd: return std::make_unique<ZstdEncoder>();
         case enc::kTight: return std::make_unique<TightEncoder>(filter);
         default: throw std::invalid_argument("There is no encoder for " + std::to_string(encoding));
     }
@@ -452,7 +523,7 @@ std::unique_ptr<Encoder> makeEncoder(std::int32_t encoding, TightFilter filter) 
 
 std::vector<std::int32_t> encoderNumbers() {
     return {enc::kRaw,  enc::kZlib, enc::kRre,  enc::kHextile,
-            enc::kTrle, enc::kZrle, enc::kTight};
+            enc::kTrle, enc::kZrle, enc::kTight, enc::kZstd};
 }
 
 }  // namespace solidvnc::test

@@ -10,6 +10,7 @@
 #include "solidvnc/base/byte_writer.h"
 #include "solidvnc/base/session.h"
 #include "solidvnc/base/stream.h"
+#include "solidvnc/rfb/compression.h"
 
 namespace solidvnc::rfb {
 
@@ -40,6 +41,12 @@ struct ClientOptions {
      * safe encryption, thus each limit for the key also asks for it.
      */
     bool requireIdentity() const noexcept { return minimumKeyBits > 0; }
+
+    /**
+     * The memory for the zstd compression, in bytes. The server uses the same
+     * amount or less. With less than 256 KB, the client does not offer zstd.
+     */
+    std::uint64_t compressionMemory = kDefaultCompressionMemory;
 
     /** The maximum number of pixels of the remote picture. */
     std::uint64_t maxPixels = 64ULL * 1024 * 1024;

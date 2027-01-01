@@ -217,11 +217,52 @@ SessionResult playClient(const ByteWriter& data, rfb::ServerOptions options, Ser
     return result.get();
 }
 
+/**
+ * Get the encoding that a server uses for its first rectangle.
+ * @param numbers  The encoding numbers of the client.
+ * @param memory   The compressionMemory of the server.
+ */
+std::int32_t firstEncoding(const std::vector<std::int32_t>& numbers, std::uint64_t memory) {
+    rfb::ServerScreen screen(kSize, "test");
+    ServerLog log;
+    auto [clientEnd, serverEnd] = makePipe();
+    ByteWriter data;
+    data.text("RFB 003.008\n").u8(1).u8(1);
+    data.u8(2).pad(1).u16(static_cast<std::uint16_t>(numbers.size()));
+    for (const std::int32_t number : numbers) data.s32(number);
+    data.u8(3).u8(0).u16(0).u16(0).u16(0xFFFF).u16(0xFFFF);
+    clientEnd->write(data.data());
+    rfb::ServerOptions options = openServer();
+    options.compressionMemory = memory;
+    rfb::ServerSession session(std::move(serverEnd), screen, credentials(), log, options);
+    auto result = std::async(std::launch::async, [&] { return session.run(); });
+    ByteReader reader(*clientEnd);
+    reader.skip(12);           // The version.
+    reader.skip(reader.u8());  // The security types.
+    CHECK(reader.u32() == 0);
+    reader.skip(20);           // The size and the pixel format.
+    reader.skip(reader.u32());
+    reader.skip(4 + 8);        // The start of the update, and the area.
+    const auto number = static_cast<std::int32_t>(reader.u32());
+    session.stop();
+    return number;
+}
+
 }  // namespace
+
+TEST_CASE("The server uses zstd only if the two sides have the memory for it") {
+    const std::int32_t window = enc::kFirstZstdWindow;
+    CHECK(firstEncoding({enc::kZstd, enc::kZrle, window + 20}, 1 << 20) == enc::kZstd);
+    CHECK(firstEncoding({enc::kZrle, enc::kZstd, window + 20}, 1 << 20) == enc::kZrle);
+    CHECK(firstEncoding({enc::kZstd, enc::kZrle, window + 20}, 1000) == enc::kZrle);
+    CHECK(firstEncoding({enc::kZstd, enc::kZrle, window + 9}, 1 << 20) == enc::kZrle);
+    CHECK(firstEncoding({enc::kZstd}, 1 << 20) == enc::kRaw);  // There is no window.
+}
 
 TEST_CASE("A client sees the picture of the server with each encoding") {
     rfb::ServerScreen screen(kSize, "Office PC");
-    for (const std::int32_t number : {enc::kZrle, enc::kTight, enc::kHextile, enc::kRaw}) {
+    for (const std::int32_t number : {enc::kZstd, enc::kZrle, enc::kTight, enc::kHextile,
+                                      enc::kRaw}) {
         CAPTURE(number);
         show(screen, textScreen(kSize, number));
         rfb::ClientOptions options;
