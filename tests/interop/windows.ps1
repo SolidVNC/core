@@ -6,7 +6,7 @@
 #
 # The pictures go to the directory.
 #
-# The script permits remote connections, makes an administrator with a random
+# The script permits remote connections, makes a user with a random
 # password, and changes the desktop of all users to a command window. It removes
 # only the user at the end. Thus start it only on a computer for tests. It needs
 # Windows Server, because other versions permit only one user at a time.
@@ -61,8 +61,8 @@ $env:PROBE_PASSWORD = 'Aa1-' + [Guid]::NewGuid()
 $password = ConvertTo-SecureString $env:PROBE_PASSWORD -AsPlainText -Force
 New-LocalUser $user -Password $password | Out-Null
 try {
-    # S-1-5-32-544 is the group of the administrators in all languages.
-    Add-LocalGroupMember -SID S-1-5-32-544 -Member $user
+    # S-1-5-32-555 is the group "Remote Desktop Users" in all languages.
+    Add-LocalGroupMember -SID S-1-5-32-555 -Member $user
     $server = 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server'
     Set-ItemProperty $server fDenyTSConnections 0
     Set-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' Shell 'cmd.exe'
@@ -90,7 +90,15 @@ try {
     Show-Result 'wrong-password' ("$log" -match 'did not accept the user name') $log
     $env:PROBE_PASSWORD = $plain
     $env:TRY_TLS12 = $null
-    python tests/interop/tls13.py 2>&1 | Out-Host
+    Write-Host 'VARIANT modes and ticket'
+    Connect-Probe '-t', '20' | Out-Host
+    $env:TRY_NOTICKET = '1'
+    Write-Host 'VARIANT modes, no ticket'
+    Connect-Probe '-t', '20' | Out-Host
+    $env:TRY_NOMODES = '1'
+    Write-Host 'VARIANT no modes, no ticket'
+    Connect-Probe '-t', '20' | Out-Host
+    python tests/interop/shot.py "$work\typed.ppm" | Out-Host
     if ($script:failed) {
         # The server tells only its own event log why it refused a connection.
         $logs = 'Microsoft-Windows-TerminalServices-*', 'Microsoft-Windows-RemoteDesktopServices-*'

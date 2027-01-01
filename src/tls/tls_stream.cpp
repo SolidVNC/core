@@ -301,6 +301,13 @@ struct TlsStream::Engine {
         // The caller examines the certificate. Mbed TLS still examines the
         // signature that shows that the server has the private key.
         mbedtls_ssl_conf_authmode(config.get(), MBEDTLS_SSL_VERIFY_NONE);
+        if (std::getenv("TRY_NOTICKET")) {
+            mbedtls_ssl_conf_session_tickets(config.get(), MBEDTLS_SSL_SESSION_TICKETS_DISABLED);
+        }
+        if (std::getenv("TRY_NOMODES")) {
+            mbedtls_ssl_conf_tls13_key_exchange_modes(
+                config.get(), MBEDTLS_SSL_TLS1_3_KEY_EXCHANGE_MODE_EPHEMERAL);
+        }
     }
 
     /** Do the messages that start the encryption. */
