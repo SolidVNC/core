@@ -493,7 +493,7 @@ jobs:
         id: freerdp
         with:
           path: .freerdp
-          key: freerdp-${{ matrix.name }}-${{ hashFiles('third_party/freerdp/**') }}
+          key: freerdp-package-${{ matrix.name }}-${{ hashFiles('third_party/freerdp/**') }}
       - name: Build FreeRDP
         if: steps.freerdp.outputs.cache-hit != 'true'
         run: for target in ${{ matrix.targets }}; do third_party/freerdp/build.sh "$target" ".freerdp/$target"; done
