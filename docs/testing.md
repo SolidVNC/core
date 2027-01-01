@@ -2,8 +2,8 @@
 
 ## Unit tests
 
-There is one test program for each library: `test_base`, `test_tls`
-and `test_rfb`.
+There is one test program for each library: `test_base`, `test_tls`,
+`test_rfb` and `test_rdp`.
 Refer to [Build](building.md).
 
 `tests/support` has a simple encoder for each encoding. The decoder tests
@@ -46,17 +46,40 @@ sudo apt-get install tigervnc-viewer
 tests/interop/server.sh build/tools/vncdemo
 ```
 
-## vncprobe
-
-`vncprobe` connects to a server, waits until the picture is stable, and
-stops. Start it without options to see its options. Example:
+`tests/interop/rdp.sh` examines the RDP client with the shadow server of
+FreeRDP. The pictures can have small differences, because the server uses
+lossy encodings:
 
 ```sh
-VNC_PASSWORD=secret build/tools/vncprobe -o screen.ppm example-pc:1
+sudo apt-get install freerdp3-shadow-x11
+tests/interop/rdp.sh build/tools/rdpprobe
 ```
 
-**vncprobe accepts all certificates.** Do not use it on a network that you do
-not trust. The option `-b 256` refuses a server without 256-bit encryption.
+`tests/interop/xrdp.sh` examines it with xrdp: the sign-in, the keyboard, the
+clipboard and a new screen size. **The script makes a user and removes it.**
+Use it only on a computer for tests:
+
+```sh
+sudo apt-get install xrdp xclip
+sudo systemctl stop xrdp xrdp-sesman
+sudo tests/interop/xrdp.sh build/tools/rdpprobe
+```
+
+There is no automatic test with a Windows computer.
+
+## vncprobe and rdpprobe
+
+`vncprobe` connects to a VNC server, waits until the picture is stable, and
+stops. `rdpprobe` does the same for RDP. Start them without options to see
+their options. Examples:
+
+```sh
+PROBE_PASSWORD=secret build/tools/vncprobe -o screen.ppm example-pc:1
+PROBE_USER=sam PROBE_PASSWORD=secret build/tools/rdpprobe -o screen.ppm example-pc
+```
+
+**The programs accept all certificates.** Do not use them on a network that you
+do not trust. The option `-b 256` refuses a server without 256-bit encryption.
 
 ## vncdemo
 
@@ -121,7 +144,8 @@ libraries that use them:
 | Change | Jobs |
 | --- | --- |
 | `rfb`, or its tests | Tests of `rfb` on Linux, TigerVNC and x11vnc, fuzz tests |
-| `tls`, or its tests | Tests of `tls` and `rfb` on all systems, TigerVNC and x11vnc, fuzz tests |
+| `rdp`, or its tests | Tests of `rdp` on Linux, macOS and Windows, FreeRDP and xrdp |
+| `tls`, or its tests | Tests of `tls`, `rfb` and `rdp` on all systems, the real servers, fuzz tests |
 | `base`, or the build files | All tests on all systems |
 | Documentation | None |
 

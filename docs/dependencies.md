@@ -7,11 +7,28 @@ The files in `cmake` give the exact commit or the hash of each dependency.
 | [zlib](https://zlib.net) | 1.4 | zlib | `solidvnc::rfb` |
 | [Mbed TLS](https://github.com/Mbed-TLS/mbedtls) | 4.1.2 | Apache-2.0 | `solidvnc::tls` |
 | [EFF large word list](https://www.eff.org/dice) | 2016 | CC BY 4.0 | `solidvnc::tls`, for the catchphrase |
+| [FreeRDP](https://www.freerdp.com) | 3 | Apache-2.0 | `solidvnc::rdp`, which is optional |
+| [OpenSSL](https://www.openssl.org) | 3 | Apache-2.0 | FreeRDP |
 | [doctest](https://github.com/doctest/doctest) | 2.5.3 | MIT | The tests only |
 
 Mbed TLS also permits GPL-2.0-or-later. SolidVNC uses it with Apache-2.0.
 SolidVNC changes one part of it. Refer to
 [Encryption](encryption.md#the-changes-to-mbed-tls).
+
+Linux and macOS supply FreeRDP and OpenSSL. For Windows,
+`third_party/freerdp/build.sh` builds FreeRDP 3.35.1 and OpenSSL 3.5.10.
+`old-windows.patch` in the same directory changes FreeRDP for clang-retro and
+Windows XP. These changes have the license of FreeRDP. The build does not
+use FFmpeg or H.264.
+
+This OpenSSL cannot load program libraries (`no-dso`, `no-engine`) or read its
+configuration automatically. Without these options, it looks for them in the
+directory of the build. On Windows, a different user of the computer could make
+that directory, and then run code as the user of SolidVNC. If you use a
+different build of OpenSSL in a Windows program, keep these options.
+
+Microsoft has patents on parts of RDP. Get the advice of a lawyer before you
+sell a product that contains `solidvnc::rdp`.
 
 The word list is a work of the Electronic Frontier Foundation. SolidVNC
 changed only its format. A program that contains the library must show the

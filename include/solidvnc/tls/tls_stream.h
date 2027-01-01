@@ -20,6 +20,14 @@ namespace solidvnc::tls {
  */
 void randomBytes(std::span<std::uint8_t> out);
 
+/**
+ * Get the identity from the certificate of a server. Use this function for
+ * a connection that a different library encrypts.
+ * @param certificate  The certificate as PEM text. The function uses only the first one.
+ * @throws EncryptionError  The text is not a certificate.
+ */
+ServerIdentity identityFromPem(const std::string& certificate);
+
 /** The certificate of a server, and its private key. */
 class Credentials {
 public:

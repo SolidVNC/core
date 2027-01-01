@@ -7,8 +7,9 @@
 | `solidvnc::base` | `src/base` | The session classes, the picture, the network, the files and the recordings |
 | `solidvnc::tls` | `src/tls` | The encrypted connections and the identity of a server |
 | `solidvnc::rfb` | `src/rfb` | The client side and the server side of VNC. RFB is the name of its protocol. |
+| `solidvnc::rdp` | `src/rdp` | The client side of RDP. It is optional and uses FreeRDP. |
 
-`rfb` uses `tls`, and the two use `base`. A new protocol gets its own library, which also uses
+`rfb` and `rdp` use `tls`, and all of them use `base`. A new protocol gets its own library, which also uses
 `base`. No library uses MFC or a different interface toolkit.
 
 ## Sessions
@@ -69,6 +70,47 @@ A server can be hostile. These rules apply to all data from the network:
 - `InflateReader` decompresses only the data that the decoder reads. Thus a
   small message cannot fill the memory.
 - `ClientOptions` has limits for the picture and for the clipboard text.
+
+## The RDP client
+
+`rdp::ClientSession` is also a `Session`, thus a viewer uses it as a VNC
+session. FreeRDP does the protocol and opens the network connection.
+
+| Class | Function |
+| --- | --- |
+| `Engine` | Operates FreeRDP and gives its events to the listener |
+| `KeyTranslator` | Changes key symbols to RDP keys |
+| `MouseTranslator` | Changes button states to RDP mouse events |
+| `Clipboard` | Exchanges text with the clipboard of the server |
+
+| Part | Supported now |
+| --- | --- |
+| Security | Network Level Authentication (NLA), and TLS without NLA |
+| Encodings | Those of FreeRDP without H.264: RemoteFX, NSCodec, ClearCodec, planar and others |
+| Other functions | Mouse pointer shape, desktop size, clipboard text with all Unicode characters |
+
+The sign-in has the same sequence as in VNC: `onSecurity()`, `onIdentity()`
+and then `onCredentials()`. The user can type `DOMAIN\user` as the user name.
+
+### Threads of the RDP client
+
+Most functions of FreeRDP are safe only in one thread. Thus `Engine` starts
+no threads in FreeRDP. The send functions put their work in a list, and the
+thread of `run()` does it. They do not wait for the network.
+
+FreeRDP is C code, and an exception must not go through it. `Engine::guard()`
+keeps the exception, and the thread throws it when FreeRDP returned.
+
+### Keys
+
+A viewer knows the character, but Windows wants the position of a key.
+
+- Text goes as characters. The keyboard layout of the server is not
+  important.
+- A key together with Ctrl, Alt or the Windows key goes as a position on a US
+  keyboard. The space bar and the keys without a character do the same.
+- A server that does not accept characters gets only positions. Then the
+  user can type only the characters of a US keyboard.
 
 ## The VNC server
 
@@ -140,6 +182,14 @@ stop the capture or the other clients.
 - Clipboard text has only the Latin-1 characters. Other characters become
   question marks.
 - `requestDesktopSize()` asks for one screen.
+- The RDP client has no sound, printers, local disks or gateway.
+- An RDP server without TLS, for example Windows XP, does not operate with the
+  RDP client. The old RDP encryption is not safe.
+- xrdp 0.9 sometimes stops the connection while the screen size changes. The
+  client then connects again without a question.
+- xrdp 0.9 ignores typed characters that are not on a US keyboard.
+- A game that reads the positions of the keys does not see typed letters in an
+  RDP session.
 - `stop()` cannot end `TcpStream::connect()`, because the session starts
   after it. Give a stop value to `connect()` instead. The search for the name
   of the computer cannot stop.

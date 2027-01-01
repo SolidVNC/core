@@ -63,6 +63,18 @@ The last rule is important. Without a certificate, an attacker between the
 two computers can decrypt all of the data. The size of the key does not
 change this. TigerVNC servers have no certificate in their default settings.
 
+### Encryption of RDP
+
+FreeRDP encrypts RDP connections with OpenSSL, and not with `solidvnc::tls`.
+The identity and the catchphrase of the server are the same as with VNC,
+because `tls::identityFromPem()` makes them from the certificate.
+
+- The client refuses the old RDP encryption, which has no certificate.
+- FreeRDP does not tell which cipher it uses. `SecurityInfo` thus gives 128
+  bits, which is the minimum.
+- `rdp::ClientOptions::minimumKeyBits` with the value 256 permits only TLS 1.2
+  with AES-256 or ChaCha20. The client cannot limit the ciphers of TLS 1.3.
+
 ## The identity of a server
 
 The client calls `SessionListener::onSecurity()` and then

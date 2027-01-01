@@ -17,13 +17,18 @@ wait_display() {
   exit 1
 }
 
-# Wait until a TCP port accepts connections.
-#   $1  the port
+# Wait until a local TCP port accepts connections, with IPv4 or IPv6. If it does not, show the logs.
+#   $1     the port
+#   $2...  the logs of the program that opens the port
 wait_port() {
   for _ in $(seq 100); do
-    (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null && return
+    for address in 127.0.0.1 ::1; do
+      (exec 3<>"/dev/tcp/$address/$1") 2>/dev/null && return
+    done
     sleep 0.1
   done
   echo "error: port $1 did not open" >&2
+  shift
+  [ $# = 0 ] || cat "$@" >&2 || true
   exit 1
 }
