@@ -86,6 +86,7 @@ try {
     $env:PROBE_PASSWORD = 'wrong'
     $log = Connect-Probe '-t', '20'
     Show-Result 'wrong-password' ("$log" -match 'did not accept the user name') $log
+    python tests/interop/shot.py "$work\typed.ppm" | Out-Host
     if ($script:failed) {
         # The server tells only its own event log why it refused a connection.
         $logs = 'Microsoft-Windows-TerminalServices-*', 'Microsoft-Windows-RemoteDesktopServices-*'

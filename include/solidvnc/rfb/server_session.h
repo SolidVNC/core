@@ -251,7 +251,7 @@ public:
     /**
      * Make a session.
      * @param stream       The connection to the client.
-     * @param screen       The picture. It must exist longer than the session.
+     * @param screen       The picture. It must exist longer than the session. setScreen() can change it.
      * @param credentials  The certificate of the server. It must exist longer than the session.
      * @param listener     Receives the events. It must exist longer than the session.
      * @param options      The settings.
@@ -261,6 +261,14 @@ public:
                   const tls::Credentials& credentials, ServerListener& listener,
                   ServerOptions options = {});
     ~ServerSession() override;
+
+    /**
+     * Select a different picture, for a server that gives each user a desktop.
+     * Only the listener can call this function, in onSignIn() or onApprove().
+     * @param screen  The picture. It must exist longer than the session.
+     * @throws std::logic_error  The client already has a picture.
+     */
+    void setScreen(ServerScreen& screen);
 
     /**
      * Send text for the clipboard of the client. The function does not wait.
@@ -400,7 +408,7 @@ private:
      */
     void sendPixels(const Update& update, ByteWriter& out);
 
-    ServerScreen& screen_;
+    ServerScreen* screen_;
     const tls::Credentials& credentials_;
     ServerListener& listener_;
     const ServerOptions options_;
