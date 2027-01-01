@@ -29,7 +29,10 @@ jobs:
     outputs:
       tests: ${{ steps.find.outputs.tests }}
       rfb: ${{ steps.find.outputs.rfb }}
+      rdp: ${{ steps.find.outputs.rdp }}
       all: ${{ steps.find.outputs.all }}
+      retro: ${{ steps.find.outputs.retro }}
+      native: ${{ steps.find.outputs.native }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -38,23 +41,50 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          tests='' rfb=false all=false
+          rfb=false rdp=false all=false tls=false
           if [ -z "$BASE" ]; then
-            tests='base|tls|rfb' rfb=true all=true
+            all=true
           else
             files=$(git diff --name-only "$BASE...HEAD")
             echo "$files"
-            # base is a part of all libraries, and tls is a part of rfb.
-            if grep -qE '^(CMakeLists.txt|cmake/|\.github/|(src|include/solidvnc|tests)/base/|tests/(support/|CMakeLists|main))' <<<"$files"; then
-              tests='base|tls|rfb' rfb=true all=true
-            elif grep -qE '^(src|include/solidvnc|tests)/tls/' <<<"$files"; then
-              # The encryption uses functions of the operating system.
-              tests='tls|rfb' rfb=true all=true
-            elif grep -qE '^((src|include/solidvnc|tests)/rfb/|tests/(data|interop)/|tools/|fuzz/|bench/)' <<<"$files"; then
-              tests='rfb' rfb=true
+            changed() { grep -qE "$1" <<<"$files"; }
+            # base is a part of all libraries, and tls is a part of rfb and rdp.
+            if changed '^(CMakeLists.txt|cmake/|\.github/|(src|include/solidvnc|tests)/base/|tests/(support/|CMakeLists|main))'; then
+              all=true
+            fi
+            # The encryption uses functions of the operating system.
+            if changed '^(src|include/solidvnc|tests)/tls/'; then tls=true; fi
+            if changed '^((src|include/solidvnc|tests)/rfb/|tests/(data|interop)/|tools/|fuzz/|bench/)'; then
+              rfb=true
+            fi
+            if changed '^((src|include/solidvnc|tests)/rdp/|third_party/freerdp/|tests/interop/|tools/)'; then
+              rdp=true
             fi
           fi
-          { echo "tests=$tests"; echo "rfb=$rfb"; echo "all=$all"; } | tee -a "$GITHUB_OUTPUT"
+          tests=
+          if $all; then tests='base|'; fi
+          if $all || $tls; then tests+='tls|' rfb=true rdp=true all=true; fi
+          if $rfb; then tests+='rfb|'; fi
+          if $rdp; then tests+='rdp|'; fi
+
+          # The systems that the change has an effect on. Only these have FreeRDP.
+          retro='{"target":"winxp","sysroot":"win2k-xp","os":"windows-latest","rdp":true},
+                 {"target":"win7-x64","sysroot":"win-vista-x64","os":"windows-latest","rdp":true}'
+          native='"macos-latest"'
+          if $all; then
+            retro+=',{"target":"win95","sysroot":"win9x-msvcrt","os":"windows-latest"},
+                    {"target":"macos11-arm64","sysroot":"macos11","os":"macos-latest"},
+                    {"target":"macos11-x86_64","sysroot":"macos11","os":"macos-latest"}'
+            native+=',"windows-latest"'
+          fi
+          {
+            echo "tests=${tests%|}"
+            echo "rfb=$rfb"
+            echo "rdp=$rdp"
+            echo "all=$all"
+            echo "retro=[$(tr -d '\n ' <<<"$retro")]"
+            echo "native=[$native]"
+          } | tee -a "$GITHUB_OUTPUT"
 
   linux:
     needs: changes
@@ -77,9 +107,11 @@ jobs:
       - uses: ./.github/actions/prepare
         with:
           name: linux-${{ matrix.name }}
+          packages: ${{ needs.changes.outputs.rdp == 'true' && 'freerdp3-dev' || '' }}
       - name: Build
         run: |
-          cmake -B build -G Ninja -DSOLIDVNC_WERROR=ON ${{ matrix.options }}
+          cmake -B build -G Ninja -DSOLIDVNC_WERROR=ON \
+            -DSOLIDVNC_RDP=${{ needs.changes.outputs.rdp }} ${{ matrix.options }}
           targets=$(sed 's/[^|]*/test_&/g; s/|/ /g' <<<"$TESTS")
           [ "${{ matrix.name }}" != gcc ] || targets="$targets bench_decoders bench_encoders bench_tls"
           cmake --build build --target $targets
@@ -106,6 +138,29 @@ jobs:
         run: tests/interop/run.sh build/tools/vncprobe
       - name: Test the server side with the viewer of TigerVNC
         run: tests/interop/server.sh build/tools/vncdemo
+
+  interop-rdp:
+    needs: changes
+    if: needs.changes.outputs.rdp == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/prepare
+        with:
+          name: interop-rdp
+          packages: >-
+            freerdp3-dev freerdp3-shadow-x11 xrdp tigervnc-standalone-server
+            xvfb xterm xclip x11-xserver-utils imagemagick openssl
+      - name: Build
+        run: |
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSOLIDVNC_TESTS=OFF -DSOLIDVNC_RDP=ON
+          cmake --build build --target rdpprobe
+      - name: Test with the shadow server of FreeRDP
+        run: tests/interop/rdp.sh build/tools/rdpprobe
+      - name: Test with xrdp
+        run: |
+          sudo systemctl stop xrdp xrdp-sesman || true
+          sudo tests/interop/xrdp.sh build/tools/rdpprobe
 
   fuzz:
     needs: changes
@@ -149,17 +204,12 @@ jobs:
   # Windows 95 to 11 and macOS, with the clang-retro compiler.
   retro:
     needs: changes
-    if: needs.changes.outputs.all == 'true'
+    if: needs.changes.outputs.all == 'true' || needs.changes.outputs.rdp == 'true'
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { target: win95, sysroot: win9x-msvcrt }
-          - { target: winxp, sysroot: win2k-xp }
-          - { target: win7-x64, sysroot: win-vista-x64 }
-          - { target: macos11-arm64, sysroot: macos11 }
-          - { target: macos11-x86_64, sysroot: macos11 }
+        include: ${{ fromJSON(needs.changes.outputs.retro) }}
     name: clang-retro (${{ matrix.target }})
     steps:
       - uses: actions/checkout@v7
@@ -181,39 +231,50 @@ jobs:
       - name: Install clang-retro
         if: steps.toolchain.outputs.cache-hit != 'true'
         run: curl -fsSL --retry 3 https://clang-retro.github.io/install.sh | sh -s -- ${{ matrix.sysroot }}
+      # FreeRDP needs some minutes, thus the cache keeps the result.
+      - uses: actions/cache@v6
+        id: freerdp
+        if: matrix.rdp
+        with:
+          path: .freerdp
+          key: freerdp-${{ matrix.target }}-${{ hashFiles('third_party/freerdp/**') }}
+      - name: Build FreeRDP
+        if: matrix.rdp && steps.freerdp.outputs.cache-hit != 'true'
+        run: third_party/freerdp/build.sh ${{ matrix.target }} .freerdp
       - name: Build
         run: |
           cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_TOOLCHAIN_FILE=cmake/clang-retro.cmake \
-            -DCLANG_RETRO_TARGET=${{ matrix.target }} -DSOLIDVNC_BENCH=ON
+            -DCLANG_RETRO_TARGET=${{ matrix.target }} -DSOLIDVNC_BENCH=ON \
+            ${{ matrix.rdp && '-DSOLIDVNC_RDP=ON -DSOLIDVNC_FREERDP_ROOT=$PWD/.freerdp' || '' }}
           cmake --build build
       - name: Examine the imports for Windows 95
         if: matrix.target == 'win95'
         run: |
           tool=$(find ~/.local/opt/clang-retro -name check-imports.py | head -n 1)
           python3 "$tool" build/tests/test_base.exe build/tests/test_tls.exe build/tests/test_rfb.exe build/tools/vncprobe.exe build/tools/vncdemo.exe
+      - name: Examine the imports for Windows XP
+        if: matrix.target == 'winxp'
+        run: |
+          tool=$(find ~/.local/opt/clang-retro -name check-imports.py | head -n 1)
+          python3 "$tool" --nt 5.1 build/tests/test_*.exe build/tools/*probe.exe
       - uses: actions/upload-artifact@v7
         with:
           name: retro-${{ matrix.target }}
           path: |
             build/tests/test_*
-            build/tools/vncprobe*
+            build/tools/*probe*
             build/bench/bench_*
             !**/CMakeFiles
           retention-days: 7
 
   # Operate the clang-retro programs on current systems.
   retro-test:
-    needs: retro
+    needs: [changes, retro]
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { target: win95, os: windows-latest }
-          - { target: winxp, os: windows-latest }
-          - { target: win7-x64, os: windows-latest }
-          - { target: macos11-arm64, os: macos-latest }
-          - { target: macos11-x86_64, os: macos-latest }
+        include: ${{ fromJSON(needs.changes.outputs.retro) }}
     name: run ${{ matrix.target }}
     runs-on: ${{ matrix.os }}
     env:
@@ -235,22 +296,28 @@ jobs:
         shell: bash
         run: python tests/start_check.py programs/*/*.exe
 
+  # Visual Studio has no FreeRDP here. The clang-retro jobs have it for Windows.
   native:
     needs: changes
-    if: needs.changes.outputs.all == 'true'
+    if: needs.changes.outputs.all == 'true' || needs.changes.outputs.rdp == 'true'
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: ${{ fromJSON(needs.changes.outputs.native) }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/prepare
         with:
           name: native-${{ matrix.os }}
+      - name: Install FreeRDP
+        if: runner.os == 'macOS'
+        run: brew install --quiet freerdp
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
       - name: Build
         run: |
-          cmake -B build -DCMAKE_BUILD_TYPE=Release -DSOLIDVNC_WERROR=ON -DSOLIDVNC_BENCH=ON
+          cmake -B build -DCMAKE_BUILD_TYPE=Release -DSOLIDVNC_WERROR=ON -DSOLIDVNC_BENCH=ON -DSOLIDVNC_RDP=${{ runner.os == 'macOS' }}
           cmake --build build --config Release --parallel
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure
@@ -283,10 +350,17 @@ jobs:
             -DSOLIDVNC_TESTS=OFF -DSOLIDVNC_TOOLS=OFF ${{ matrix.options }}
           cmake --build build --config Release --parallel
 
-  # One result for the branch rules. A job that did not run is not a failure.
+  # One result for the branch rules. A job that was not necessary is not a
+  # failure. The step shows each result, because GitHub can stop a job that
+  # found no free computer.
   result:
     if: always()
-    needs: [changes, linux, interop, fuzz, retro, retro-test, native, mobile]
+    needs: [changes, linux, interop, interop-rdp, fuzz, retro, retro-test, native, mobile]
     runs-on: ubuntu-24.04
     steps:
-      - run: ${{ !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+      - name: Examine the results
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
+          jq -e 'all(.[]; .result == "success" or .result == "skipped")' <<<"$NEEDS"

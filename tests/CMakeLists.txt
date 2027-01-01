@@ -21,3 +21,9 @@ solidvnc_test(rfb rfb/test_decoders.cpp rfb/test_encoders.cpp rfb/test_handshake
 solidvnc_test(tls tls/test_tls.cpp)
 target_include_directories(test_tls PRIVATE ${PROJECT_SOURCE_DIR}/src/tls)
 target_link_libraries(test_tls PRIVATE solidvnc_mbedtls)
+
+if(SOLIDVNC_RDP)
+  solidvnc_test(rdp rdp/test_clipboard.cpp rdp/test_input.cpp rdp/test_session.cpp)
+  target_include_directories(test_rdp PRIVATE ${PROJECT_SOURCE_DIR}/src/rdp)
+  target_link_libraries(test_rdp PRIVATE solidvnc::rdp solidvnc_freerdp)
+endif()

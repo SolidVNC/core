@@ -1,0 +1,124 @@
+#!/bin/bash
+# SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-SolidVNC-Commercial
+#
+# Test rdpprobe against xrdp, with a full session of a user.
+#
+#   sudo tests/interop/xrdp.sh RDPPROBE
+#
+# The script makes the user "solidvnc-test", and removes it at the end. Thus
+# start it only on a computer for tests. The service xrdp-sesman must not
+# operate, because xrdp always uses its port.
+# Needs xrdp, Xvnc (TigerVNC), xterm, xsetroot, xclip, openssl and ImageMagick.
+set -euo pipefail
+probe=$(realpath "${1:?usage: xrdp.sh RDPPROBE}")
+[ "$(id -u)" = 0 ] || { echo "error: start this script with sudo" >&2; exit 2; }
+source "$(dirname "$0")/common.sh"
+export PROBE_USER=solidvnc-test PROBE_PASSWORD=test1234
+home=$work/home
+
+# Stop the session and remove the user, then do the usual work at the end.
+# A stopped session can leave its directory for drives, which is a mount.
+clean() {
+  for _ in $(seq 50); do
+    pkill -KILL -u "$PROBE_USER" || true
+    umount -l "$home/thinclient_drives" 2>/dev/null || true
+    userdel "$PROBE_USER" 2>/dev/null && return
+    sleep 0.1
+  done
+  echo "error: cannot remove the user $PROBE_USER" >&2
+}
+trap 'clean; kill "${pids[@]}" 2>/dev/null || true; rm -rf "$work"' EXIT
+
+chmod 755 "$work"
+useradd --create-home --home-dir "$home" --shell /bin/sh "$PROBE_USER"
+echo "$PROBE_USER:$PROBE_PASSWORD" | chpasswd
+openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj /CN=interop \
+  -keyout "$work/key.pem" -out "$work/cert.pem" 2>/dev/null
+cat >"$work/desktop.sh" <<'EOF'
+#!/bin/sh
+xsetroot -solid '#3060c0'
+exec xterm -geometry 60x12+20+20
+EOF
+chmod 755 "$work/desktop.sh"
+sed "s|^LogFile=.*|LogFile=$work/sesman.log|; s|^EnableSyslog=.*|EnableSyslog=false|
+     s|^EnableUserWindowManager=.*|EnableUserWindowManager=false|
+     s|^DefaultWindowManager=.*|DefaultWindowManager=$work/desktop.sh|" \
+  /etc/xrdp/sesman.ini >"$work/sesman.ini"
+cat >"$work/xrdp.ini" <<EOF
+[Globals]
+ini_version=1
+port=tcp://127.0.0.1:5983
+security_layer=tls
+certificate=$work/cert.pem
+key_file=$work/key.pem
+ssl_protocols=TLSv1.2, TLSv1.3
+autorun=Xvnc
+allow_channels=true
+max_bpp=32
+use_fastpath=both
+[Logging]
+LogFile=$work/xrdp.log
+LogLevel=INFO
+EnableSyslog=false
+[Channels]
+drdynvc=true
+cliprdr=true
+[Xvnc]
+name=Xvnc
+lib=libvnc.so
+username=ask
+password=ask
+ip=127.0.0.1
+port=-1
+EOF
+xrdp-sesman -n -c "$work/sesman.ini" >"$work/sesman.out" 2>&1 &
+pids+=($!)
+wait_port 3350 "$work"/sesman.{out,log}
+xrdp -n -c "$work/xrdp.ini" >"$work/xrdp.out" 2>&1 &
+pids+=($!)
+wait_port 5983 "$work"/xrdp.{out,log}
+
+# Examine one result.
+#   $1     the name of the test
+#   $2...  the command, which must be successful
+expect() {
+  local name=$1
+  shift
+  if "$@"; then
+    echo "ok      $name"
+  else
+    echo "FAILED  $name"
+    failed=1
+  fi
+}
+
+# Connect to the session. All connections have the same session.
+#   $1     the name of the log
+#   $2...  the options of rdpprobe
+connect() {
+  local log=$work/$1.log
+  shift
+  "$probe" "$@" 127.0.0.1::5983 >"$log" 2>&1 || failed=1
+  cat "$log" >>"$work/all.log"
+}
+
+connect resize -s 900x700 -o "$work/client.ppm"
+fingerprint=$(openssl x509 -in "$work/cert.pem" -noout -fingerprint -sha256 | cut -d= -f2)
+expect certificate grep -qF "fingerprint: $fingerprint" "$work/resize.log"
+expect new-size grep -qF 'size: 900x700' "$work/resize.log"
+color=$(convert "$work/client.ppm" -format '%[hex:p{800,600}]' info: || true)
+expect picture [ "$color" = 3060C0 ]
+
+# The commands go to the terminal in the session. They copy the clipboard to
+# a file, and then put a new text in it.
+connect text -q 3000 -m 100,100 -c 'from the client' -k \
+  'echo "typed ~#{}" >typed; sleep 1; xclip -o -selection clipboard >clip
+printf "from the server" | xclip -selection clipboard
+'
+expect keyboard grep -qxF 'typed ~#{}' "$home/typed"
+expect clipboard-to-server grep -qF 'from the client' "$home/clip"
+expect clipboard-from-server grep -qF 'clipboard: from the server' "$work/text.log"
+if [ $failed != 0 ]; then
+  cat "$work/all.log" "$work/xrdp.log" "$work/sesman.log"
+fi
+exit $failed

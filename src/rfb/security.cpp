@@ -5,6 +5,7 @@
 
 #include "des.h"
 #include "messages.h"
+#include "solidvnc/base/approval.h"
 #include "solidvnc/base/error.h"
 #include "solidvnc/base/text.h"
 #include "solidvnc/tls/tls_stream.h"
@@ -23,19 +24,6 @@ public:
     void signIn(SignIn&) override {}
 };
 
-/**
- * Get the credentials from the user.
- * @param session        The objects of the session.
- * @param needsUserName  True if the server wants a user name also.
- * @throws CancelledError  The user gave no credentials.
- */
-Credentials askCredentials(const SignIn& session, bool needsUserName) {
-    std::optional<Credentials> answer =
-        session.listener.onCredentials({session.security, needsUserName});
-    if (!answer) throw CancelledError("The user gave no password.");
-    return std::move(*answer);
-}
-
 /** VNC Authentication: a DES challenge with a password of 8 bytes. */
 class VncPassword final : public SecurityMethod {
 public:
@@ -47,7 +35,7 @@ public:
     void signIn(SignIn& session) override {
         std::array<std::uint8_t, 16> challenge{};
         session.connection.reader().read(challenge);
-        Credentials credentials = askCredentials(session, false);
+        Credentials credentials = askCredentials(session.listener, {session.security, false});
         answerVncChallenge(credentials.password, challenge);
         wipe(credentials.password);
         session.connection.send(ByteWriter().bytes(challenge));
@@ -61,7 +49,7 @@ public:
     std::optional<SecurityInfo> info() const override { return std::nullopt; }
 
     void signIn(SignIn& session) override {
-        Credentials credentials = askCredentials(session, true);
+        Credentials credentials = askCredentials(session.listener, {session.security, true});
         ByteWriter message;
         message.u32(static_cast<std::uint32_t>(credentials.userName.size()));
         message.u32(static_cast<std::uint32_t>(credentials.password.size()));
@@ -149,9 +137,7 @@ private:
                             identity.has_value()};
         session.connection.protect(std::move(stream));
         approve(session);
-        if (identity && !session.listener.onIdentity(*identity)) {
-            throw CancelledError("The user did not accept the identity of the server.");
-        }
+        if (identity) approveIdentity(session.listener, *identity);
     }
 
     const Subtype subtypes_[6] = {
@@ -189,12 +175,7 @@ void answerVncChallenge(std::string_view password, std::span<std::uint8_t, 16> c
 }
 
 void approve(const SignIn& session) {
-    if (session.security.encryptionBits < session.options.minimumKeyBits) {
-        throw EncryptionError("The settings do not permit an encryption key of this size.");
-    }
-    if (!session.listener.onSecurity(session.security)) {
-        throw CancelledError("The user did not accept the security of the connection.");
-    }
+    approveSecurity(session.listener, session.security, session.options.minimumKeyBits);
 }
 
 SecurityMethods makeSecurityMethods() {

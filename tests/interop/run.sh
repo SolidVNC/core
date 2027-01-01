@@ -23,7 +23,7 @@ if [ -n "$recordings" ]; then
   : >"$recordings/recordings.txt"
 fi
 source "$(dirname "$0")/common.sh"
-export VNC_PASSWORD=test1234
+export PROBE_PASSWORD=test1234
 row=0
 
 # Draw a picture with a photo area, one-color areas and text.
@@ -105,14 +105,14 @@ done
 check tigervnc-default 127.0.0.1::5971
 
 # TigerVNC, with the old VNC password. The file has "test1234".
-printf '%s\n' "$VNC_PASSWORD" | vncpasswd -f >"$work/passwd"
+printf '%s\n' "$PROBE_PASSWORD" | vncpasswd -f >"$work/passwd"
 Xvnc :72 -geometry 200x150 -depth 24 -SecurityTypes VncAuth -rfbport 5972 \
   -PasswordFile "$work/passwd" -localhost >"$work/xvnc2.log" 2>&1 &
 pids+=($!)
 wait_display :72
 DISPLAY=:72 xsetroot -solid '#3060c0'
 DISPLAY=:72 check tigervnc-password 127.0.0.1::5972
-if VNC_PASSWORD=wrong "$probe" 127.0.0.1::5972 >"$work/log" 2>&1; then
+if PROBE_PASSWORD=wrong "$probe" 127.0.0.1::5972 >"$work/log" 2>&1; then
   echo "FAILED  tigervnc-wrong-password"
   failed=1
 else
