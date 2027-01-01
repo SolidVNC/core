@@ -163,6 +163,17 @@ TEST_CASE("The records for the modern servers are correct") {
     }
 }
 
+TEST_CASE("Only WinFrame has a maximum for the size of the screen") {
+    /** Get the size of the session from the record of the picture channel. */
+    const auto sizeFor = [](Size screen, Generation generation) {
+        const Bytes picture = describeModules({"PC", screen, 256, 1000}, generation)[6];
+        return Size{readU16(picture.data() + 0x44), readU16(picture.data() + 0x46)};
+    };
+    CHECK(sizeFor({1366, 768}, Generation::Classic) == Size{1366, 768});
+    CHECK(sizeFor({3840, 2160}, Generation::Classic) == Size{1920, 1024});
+    CHECK(sizeFor({3840, 2160}, Generation::Modern) == Size{3840, 2160});
+}
+
 TEST_CASE("A session with a modern server has full colors") {
     const ColorScript drawing = drawEachColorCommand({320, 200}, 24);
     EventLog plain;

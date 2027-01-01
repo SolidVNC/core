@@ -12,7 +12,10 @@ namespace solidvnc::ica {
 
 /** The settings of a Citrix session. */
 struct ClientOptions {
-    /** The size of the remote screen. Old servers can only have a maximum of 1024 x 768. */
+    /**
+     * The size of the remote screen. A server can make a smaller one. The
+     * maximum for WinFrame is 1920 x 1024.
+     */
     Size screen{800, 600};
 
     /**
