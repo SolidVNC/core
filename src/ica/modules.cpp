@@ -296,13 +296,15 @@ private:
  */
 Bytes describeClassicPicture(const ClientDescription& client) {
     constexpr std::uint32_t kFlags = 0x0101;
-    constexpr Size kLargest{1024, 768};
+    constexpr Size kUsual{1024, 768};
+    // WinFrame 1.6 stops with a larger screen, and then refuses the subsequent connections.
+    constexpr Size kLimit{1920, 1024};
+    const Size screen{std::min(client.screen.width, kLimit.width), std::min(client.screen.height, kLimit.height)};
     PictureRecord record({1, 2}, client.cache);
     // The screen of the session, then the largest screen that the client can have.
-    record.addMode(kFlags, client.colors == 16 ? kColors16 : kColors256, client.screen);
+    record.addMode(kFlags, client.colors == 16 ? kColors16 : kColors256, screen);
     record.addMode(kFlags, kColors16 | kColors256,
-                   {std::max(client.screen.width, kLargest.width),
-                    std::max(client.screen.height, kLargest.height)});
+                   {std::max(screen.width, kUsual.width), std::max(screen.height, kUsual.height)});
     record.addCache(0x82, 0x94);
     return std::move(record.bytes());
 }

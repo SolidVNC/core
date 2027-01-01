@@ -9,7 +9,7 @@ not publish a specification. This page describes the protocol as
 
 | Server | Support |
 | --- | --- |
-| Citrix WinFrame 1.6 | The screen, the keyboard and the mouse. 16 or 256 colors, up to 1280 x 1024. |
+| Citrix WinFrame 1.6 | The screen, the keyboard and the mouse. 16 or 256 colors, up to 1920 x 1024. |
 | MetaFrame XP Feature Release 3 | The same functions, with 32768 or 16 million colors. The client sends the credentials. |
 | Citrix Virtual Apps and Desktops 7 2212, Linux agent | The same functions as MetaFrame XP. The client connects directly to the agent. Refer to [the limits](#the-limits-with-modern-servers). |
 | MetaFrame 1.8, Presentation Server, and XenApp | No test yet. They are between the servers above, and can use the same formats. |
@@ -149,6 +149,11 @@ the colors (1 is 16 colors, 2 is 256 colors, 4 is 15 bits and 8 is 24 bits for
 each pixel). Then it has four values of 2 bytes: 20, 1, the width and the
 height. The flags are `0901` for the first screen and `0101` for the second
 one.
+
+WinFrame 1.6 cannot make a screen that is higher than 1024 pixels. If a client
+asks for one, the server closes the connection and then refuses new
+connections. Tests with a width of 1920 pixels were correct, but not with
+2560 pixels. Thus SolidVNC asks WinFrame for a maximum of 1920 x 1024.
 
 If the client asks a modern server for 256 colors, the server uses the
 full-color format with 8 bits for each pixel. SolidVNC does not have this
