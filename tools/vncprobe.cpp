@@ -22,7 +22,8 @@ constexpr char kHelp[] =
     "usage: vncprobe [options] HOST[:DISPLAY]\n"
     "  -r FILE   write a recording of the session\n"
     "  -e NAME   use only this encoding (raw, copyrect, rre, hextile, zlib, tight,\n"
-    "            trle, zrle). Repeat the option for more encodings.\n";
+    "            trle, zrle). Repeat the option for more encodings. h264 adds the\n"
+    "            video functions of this computer.\n";
 
 /**
  * Get the number of an encoding.
@@ -55,6 +56,10 @@ int probe(int count, char** values) {
             if (letter == 'r') {
                 recordingPath = value;
                 return true;
+            }
+            if (letter == 'e' && value == "h264") {
+                client.video = video::systemCodec();
+                return client.video != nullptr;
             }
             const std::optional<std::int32_t> number =
                 letter == 'e' ? encodingNumber(value) : std::nullopt;

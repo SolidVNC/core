@@ -56,7 +56,7 @@ jobs:
             fi
             # The encryption uses functions of the operating system.
             if changed '^(src|include/solidvnc|tests)/tls/'; then tls=true; fi
-            if changed '^((src|include/solidvnc|tests)/rfb/|tests/data/|tests/interop/[^ikp]|tools/(vnc|probe|CMakeLists)|(fuzz|bench)/)'; then
+            if changed '^((src|include/solidvnc|tests)/(rfb|video)/|tests/data/|tests/interop/[^ikp]|tools/(vnc|probe|CMakeLists)|(fuzz|bench)/)'; then
               rfb=true
             fi
             if changed '^((src|include/solidvnc|tests)/rdp/|third_party/freerdp/|tests/interop/[^ikp]|tools/(rdp|probe|CMakeLists))'; then
@@ -70,7 +70,7 @@ jobs:
               p2p=true
             fi
             # These functions are different on each operating system.
-            if changed '^src/p2p/datagram_sockets'; then all=true; fi
+            if changed '^src/(p2p/datagram_sockets|video/system_)'; then all=true; fi
             if changed '^((src|include/solidvnc|tests)/sso/|tests/interop/kerberos|fuzz/fuzz_open_id)'; then sso=true; fi
             if changed '^((src|include/solidvnc|tests)/files/|bench/(CMake|loads|bench_files))'; then files=true; fi
             if changed '^((src|include/solidvnc|tests)/print/|fuzz/(CMake|make|fuzz_print)|bench/(CMake|loads|bench_print))'; then
@@ -83,7 +83,7 @@ jobs:
           tests=
           if $all; then tests='base|' ica=true files=true sso=true p2p=true; fi
           if $all || $tls; then tests+='tls|' rfb=true rdp=true all=true; fi
-          if $rfb; then tests+='rfb|' record=true print=true; fi
+          if $rfb; then tests+='rfb|video|' record=true print=true; fi
           if $record; then tests+='record|'; fi
           if $print; then tests+='print|'; fi
           if $files || $rfb; then tests+='files|'; fi
@@ -148,7 +148,7 @@ jobs:
             -DSOLIDVNC_RDP=${{ needs.changes.outputs.rdp }} ${{ matrix.options }}
           targets=$(sed 's/[^|]*/test_&/g; s/|/ /g' <<<"$TESTS")
           if [ "${{ matrix.name }}" = gcc ]; then
-            [[ $TESTS != *rfb* ]] || targets="$targets bench_decoders bench_encoders bench_tls"
+            [[ $TESTS != *rfb* ]] || targets="$targets bench_decoders bench_encoders bench_tls bench_video"
             [[ $TESTS != *ica* ]] || targets="$targets bench_ica"
             [[ $TESTS != *p2p* ]] || targets="$targets bench_p2p"
             [[ $TESTS != *files* ]] || targets="$targets bench_files"
@@ -158,6 +158,11 @@ jobs:
           cmake --build build --target $targets
       - name: Test
         run: ctest --test-dir build --output-on-failure -R "^($TESTS)\$"
+      - name: Test the video functions of the system
+        if: matrix.name != 'clang-tsan' && contains(needs.changes.outputs.tests, 'video')
+        run: |
+          sudo apt-get install -y -qq --no-install-recommends gstreamer1.0-plugins-base gstreamer1.0-plugins-bad
+          SOLIDVNC_NEEDS_VIDEO=1 build/tests/test_video
       - name: Test with a Kerberos server
         if: contains(needs.changes.outputs.tests, 'sso')
         run: |
@@ -188,6 +193,7 @@ jobs:
           packages: >-
             tigervnc-standalone-server tigervnc-tools x11vnc xvfb xterm
             x11-xserver-utils hsetroot imagemagick openssl tigervnc-viewer
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-bad
       - name: Build
         run: |
           cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSOLIDVNC_TESTS=OFF
@@ -195,7 +201,7 @@ jobs:
       - name: Test with TigerVNC and x11vnc
         run: tests/interop/run.sh build/tools/vncprobe
       - name: Test the server side with the viewer of TigerVNC
-        run: tests/interop/server.sh build/tools/vncdemo
+        run: tests/interop/server.sh build/tools/vncdemo build/tools/vncprobe
 
   interop-rdp:
     needs: changes
@@ -341,6 +347,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       SOLIDVNC_TEST_DATA: ${{ github.workspace }}/tests/data
+      # The computers of GitHub have Media Foundation and VideoToolbox.
+      SOLIDVNC_NEEDS_VIDEO: ${{ matrix.target != 'win95' && '1' || '' }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -426,6 +434,7 @@ jobs:
         run: ctest --test-dir build -C Release --output-on-failure
         env:
           SOLIDVNC_OPENID_ISSUER: https://accounts.google.com
+          SOLIDVNC_NEEDS_VIDEO: 1
 
   # The packages for Linux and macOS contain FreeRDP as static libraries.
   # Debian 12 is the oldest Linux for the packages.

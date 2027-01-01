@@ -18,7 +18,12 @@ solidvnc_test(base base/test_base.cpp base/test_files.cpp base/test_relay.cpp
   base/test_session.cpp base/test_tcp.cpp)
 solidvnc_test(rfb rfb/test_decoders.cpp rfb/test_encoders.cpp rfb/test_file_table.cpp
   rfb/test_handshake.cpp rfb/test_messages.cpp rfb/test_peer_channel.cpp
-  rfb/test_recordings.cpp rfb/test_server.cpp rfb/test_sign_in.cpp)
+  rfb/test_recordings.cpp rfb/test_server.cpp rfb/test_sign_in.cpp
+  rfb/test_video_finder.cpp)
+
+solidvnc_test(video video/test_h264.cpp video/test_nv12.cpp video/test_system_codec.cpp)
+target_include_directories(test_video PRIVATE ${PROJECT_SOURCE_DIR}/src/video)
+target_link_libraries(test_video PRIVATE solidvnc::video)
 
 solidvnc_test(sso sso/test_json.cpp sso/test_kerberos.cpp sso/test_open_id.cpp)
 target_include_directories(test_sso PRIVATE ${PROJECT_SOURCE_DIR}/src/sso)

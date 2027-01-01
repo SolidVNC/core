@@ -78,6 +78,21 @@ This table shows Tight at level 2 with different block sizes:
 | 64 x 64 | 77 KB | 3.9 MB |
 | 128 x 128 | 73 KB | 4.0 MB |
 
+## Video
+
+`bench_video` compares H.264 with the exact encodings. The load is a photo with
+noise that moves 4 pixels in each frame. The H.264 functions were `openh264enc`
+and `avdec_h264`, without special hardware. The values are for one frame:
+
+| Size | zstd | ZRLE | H.264 | H.264 decoder |
+| --- | --- | --- | --- | --- |
+| 640 x 360 | 90 KB, 0.9 ms | 505 KB, 15 ms | 1.6 KB, 1.7 ms | 1.0 ms |
+| 1280 x 720 | 1230 KB, 5.9 ms | 1811 KB, 46 ms | 6.4 KB, 5.1 ms | 2.7 ms |
+| 1920 x 1080 | 2753 KB, 11 ms | 3849 KB, 104 ms | 15 KB, 11 ms | 6.0 ms |
+
+The search for the video area uses 0.015 ms for each capture of a screen with
+3840 x 2160 pixels, if all pixels change.
+
 ## Citrix
 
 `bench_ica` measures the time to decode the data of a Citrix server with a
@@ -248,13 +263,14 @@ the routers of Linux, we measured 0.5 to 1.8 Gbit/s.
 
 ```sh
 cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSOLIDVNC_BENCH=ON
-cmake --build build --target bench_decoders bench_encoders bench_files bench_ica bench_p2p bench_tls
+cmake --build build --target bench_decoders bench_encoders bench_files bench_ica bench_p2p bench_tls bench_video
 build/bench/bench_decoders
 build/bench/bench_encoders
 build/bench/bench_files
 build/bench/bench_ica
 build/bench/bench_p2p
 build/bench/bench_tls
+build/bench/bench_video
 ```
 
 The first argument is the number of measurements. The second argument

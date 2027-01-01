@@ -28,6 +28,7 @@ std::vector<std::unique_ptr<Decoder>> selectDecoders(const ClientOptions& option
     const std::vector<std::int32_t>& wanted = options.encodings;
     std::vector<std::unique_ptr<Decoder>> all =
         makeDecoders(windowLogFor(options.compressionMemory));
+    if (options.video != nullptr && options.video->canDecode()) all.push_back(makeVideoDecoder(*options.video));
     if (wanted.empty()) return all;
     std::vector<std::unique_ptr<Decoder>> selected;
     for (const std::int32_t number : wanted) {
@@ -39,7 +40,7 @@ std::vector<std::unique_ptr<Decoder>> selectDecoders(const ClientOptions& option
     }
     // A server can always send Raw data, also when the client does not offer it.
     for (auto& decoder : all) {
-        if (decoder && decoder->encoding() == encoding::kRaw) {
+        if (decoder && (decoder->encoding() == encoding::kRaw || decoder->encoding() == encoding::kH264)) {
             selected.push_back(std::move(decoder));
         }
     }
@@ -167,7 +168,12 @@ void ClientSession::initialize() {
     // 32 bits, depth 24, little-endian, true color, 0x00RRGGBB.
     send(ByteWriter().u8(kSetPixelFormat).pad(3).u8(32).u8(24).u8(0).u8(1)
              .u16(255).u16(255).u16(255).u8(16).u8(8).u8(0).pad(3));
+    peerOffered_ = connection_->encrypted();
+    sendEncodings();
+    requestUpdate();
+}
 
+void ClientSession::sendEncodings() {
     std::vector<std::int32_t> functions{encoding::kExtendedDesktopSize, encoding::kDesktopSize,
                                         encoding::kLastRect, encoding::kCursor,
                                         encoding::kDesktopName};
@@ -178,15 +184,17 @@ void ClientSession::initialize() {
         functions.push_back(encoding::kFirstZstdWindow +
                             windowLogFor(options_.compressionMemory));
     }
-    peerOffered_ = connection_->encrypted();
     if (peerOffered_) functions.push_back(encoding::kPeerChannel);
-    ByteWriter encodings;
-    encodings.u8(kSetEncodings).pad(1).u16(
-        static_cast<std::uint16_t>(decoders_.size() + functions.size()));
-    for (const auto& decoder : decoders_) encodings.s32(decoder->encoding());
-    for (const std::int32_t function : functions) encodings.s32(function);
-    send(encodings);
-    requestUpdate();
+    std::vector<std::int32_t> numbers;
+    for (const auto& decoder : decoders_) {
+        if (decoder->usable()) numbers.push_back(decoder->encoding());
+    }
+    videoOffered_ = std::ranges::find(numbers, encoding::kH264) != numbers.end();
+    numbers.insert(numbers.end(), functions.begin(), functions.end());
+    ByteWriter message;
+    message.u8(kSetEncodings).pad(1).u16(static_cast<std::uint16_t>(numbers.size()));
+    for (const std::int32_t number : numbers) message.s32(number);
+    send(message);
 }
 
 // --- Messages from the server ---
@@ -236,6 +244,11 @@ void ClientSession::readUpdate() {
         readRectangle({x, y, width, height}, number);
     }
     if (!damage_.empty()) listener().onUpdate(picture_, damage_);
+    if (videoOffered_ && !std::ranges::all_of(decoders_, [](const auto& one) { return one->usable(); })) {
+        // The video functions of this computer stopped. Continue without them.
+        sendEncodings();
+        fullUpdateNeeded_ = true;
+    }
     requestUpdate();
 }
 

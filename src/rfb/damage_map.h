@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-SolidVNC-Commercial
 #pragma once
 
+#include <limits>
 #include <vector>
 
 #include "solidvnc/base/geometry.h"
@@ -24,6 +25,12 @@ public:
      */
     void resize(Size size);
 
+    /**
+     * Set the size of the picture, without damage.
+     * @param size  The size.
+     */
+    void clear(Size size);
+
     /** Get the size of the picture. */
     Size size() const noexcept { return size_; }
 
@@ -36,8 +43,11 @@ public:
     /** Tell if there is no damage. */
     bool empty() const noexcept { return count_ == 0; }
 
-    /** Get the damage as rectangles that do not overlap, and remove it from the map. */
-    std::vector<Rect> take();
+    /**
+     * Get the damage as rectangles that do not overlap, and remove it from the map.
+     * @param limit  The maximum number of cells. The other cells stay in the map.
+     */
+    std::vector<Rect> take(int limit = std::numeric_limits<int>::max());
 
 private:
     Size size_;

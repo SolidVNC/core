@@ -13,6 +13,9 @@ The files in `cmake` give the exact commit or the hash of each dependency.
 | [OpenSSL](https://www.openssl.org) | 3 | Apache-2.0 | FreeRDP |
 | [doctest](https://github.com/doctest/doctest) | 2.5.3 | MIT | The tests only |
 
+GStreamer is not in the table, because SolidVNC does not contain it. If the
+system has it, `solidvnc::video` loads it. Refer to [Video](video.md).
+
 Mbed TLS also permits GPL-2.0-or-later. SolidVNC uses it with Apache-2.0.
 SolidVNC changes one part of it. Refer to
 [Encryption](encryption.md#the-changes-to-mbed-tls).

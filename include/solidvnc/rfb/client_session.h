@@ -12,6 +12,7 @@
 #include "solidvnc/base/session.h"
 #include "solidvnc/base/stream.h"
 #include "solidvnc/rfb/compression.h"
+#include "solidvnc/video/video_codec.h"
 
 namespace solidvnc::rfb {
 
@@ -56,6 +57,13 @@ struct ClientOptions {
      * if the server also has them and permits them.
      */
     Feature features = Feature::None;
+
+    /**
+     * The video functions, for example video::systemCodec(). They must exist
+     * longer than the session. Null is for no H.264. The list of encodings has
+     * no effect on it.
+     */
+    const video::VideoCodec* video = nullptr;
 
     /** The maximum number of pixels of the remote picture. */
     std::uint64_t maxPixels = 64ULL * 1024 * 1024;
@@ -115,6 +123,9 @@ private:
 
     /** Send the ClientInit message and use the ServerInit message. */
     void initialize();
+
+    /** Send the SetEncodings message. */
+    void sendEncodings();
 
     /** Read a FramebufferUpdate message. */
     void readUpdate();
@@ -182,6 +193,7 @@ private:
     Framebuffer picture_;
     std::vector<Rect> damage_;
     bool fullUpdateNeeded_ = true;
+    bool videoOffered_ = false;  ///< The server can send video.
 
     /** Protects monitors_, which the resize function reads in other threads. */
     mutable std::mutex layoutMutex_;

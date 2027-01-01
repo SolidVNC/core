@@ -7,6 +7,7 @@
 
 #include "solidvnc/base/byte_reader.h"
 #include "solidvnc/base/framebuffer.h"
+#include "solidvnc/video/video_codec.h"
 #include "zstd_codec.h"
 
 namespace solidvnc::rfb {
@@ -27,6 +28,12 @@ public:
      * @throws ProtocolError  The data is not correct.
      */
     virtual void decode(ByteReader& reader, const Rect& area, Framebuffer& picture) = 0;
+
+    /**
+     * Tell if the client can use the encoding. If the result becomes false,
+     * the decoder ignores its data, and the picture needs a full update.
+     */
+    virtual bool usable() const noexcept { return true; }
 };
 
 /**
@@ -44,5 +51,11 @@ public:
  * @param windowLog  The largest zstd window, as a power of 2. 0 is for no zstd.
  */
 std::vector<std::unique_ptr<Decoder>> makeDecoders(int windowLog = kDefaultWindowLog);
+
+/**
+ * Make the decoder for the Open H.264 encoding.
+ * @param codec  The functions of the computer. They must exist longer than the decoder.
+ */
+std::unique_ptr<Decoder> makeVideoDecoder(const video::VideoCodec& codec);
 
 }  // namespace solidvnc::rfb

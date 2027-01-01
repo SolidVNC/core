@@ -15,6 +15,7 @@
 #include <thread>
 
 #include "color_script.h"
+#include "fake_codec.h"
 #include "fake_server.h"
 #include "ica_server.h"
 #include "memory_file.h"
@@ -64,6 +65,18 @@ void saveServers(const std::filesystem::path& directory) {
                               std::to_string(static_cast<int>(filter))), server.data());
         }
     }
+
+    ServerScript video;
+    video.handshake(kSize);
+    const auto encoder = FakeCodec().makeEncoder({kSize, 30, 1});
+    for (const Framebuffer& picture : pictures) {
+        std::vector<std::uint8_t> frame;
+        const bool first = &picture == pictures;
+        encoder->encode(picture.row(0), kSize.width, first, frame);
+        video.update(1).rectangle({0, 0, kSize.width, kSize.height}, rfb::encoding::kH264);
+        video.u32(static_cast<std::uint32_t>(frame.size())).u32(first ? 2 : 0).bytes(frame);
+    }
+    save(directory / "encoding-50", video.data());
 
     ServerScript other;
     other.handshake(kSize).update(0xFFFF);

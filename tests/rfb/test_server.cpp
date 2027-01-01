@@ -6,6 +6,7 @@
 #include <future>
 #include <mutex>
 
+#include "fake_codec.h"
 #include "fake_server.h"
 #include "pipe.h"
 #include "screens.h"
@@ -719,4 +720,84 @@ TEST_CASE("A client without encryption cannot use the SolidVNC channel") {
     data.u8(0x53).u8(0).u16(5).u8(1).u32(1);
     CHECK(playClient(data, options, log).reason == EndReason::ProtocolError);
     CHECK(log.featureChanges == 0);
+}
+
+namespace {
+
+/** A screen with text and a window that plays video. */
+class VideoScreen {
+public:
+    static constexpr Size kScreen{320, 240};
+    static constexpr Rect kWindow{60, 50, 200, 140};
+
+    VideoScreen() : screen(kScreen, "test"), picture(textScreen(kScreen)) { show(screen, picture); }
+
+    /**
+     * Play video until a condition is true.
+     * @param condition  The condition.
+     * @return False if this uses too much time.
+     */
+    bool playUntil(const std::function<bool()>& condition) {
+        const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+        while (!condition()) {
+            if (std::chrono::steady_clock::now() > end) return false;
+            const Framebuffer photo = photoScreen({kWindow.width, kWindow.height}, ++frame_);
+            for (int y = 0; y < kWindow.height; ++y) {
+                std::copy_n(photo.row(y), kWindow.width, picture.row(kWindow.y + y) + kWindow.x);
+            }
+            screen.update(picture, std::span(&kWindow, 1));
+            std::this_thread::sleep_for(std::chrono::milliseconds(15));
+        }
+        return true;
+    }
+
+    rfb::ServerScreen screen;
+    Framebuffer picture;
+
+private:
+    std::uint32_t frame_ = 0;
+};
+
+}  // namespace
+
+TEST_CASE("A video goes as H.264, and the exact picture follows") {
+    VideoScreen video;
+    const FakeCodec codec;
+    rfb::ServerOptions server;
+    rfb::ClientOptions client;
+    server.video = client.video = &codec;
+    Link link(video.screen, server, client);
+    CHECK(link.shows(video.picture));
+    for (int round = 1; round <= 2; ++round) {
+        const int before = codec.decoded;
+        CHECK(video.playUntil([&] { return codec.decoded >= before + 10; }));
+        // Text that changes near the video is exact.
+        video.picture.fill({0, 0, 320, 40}, 0x123456);
+        video.screen.update(video.picture, std::vector<Rect>{{0, 0, 320, 40}});
+        CHECK(link.shows(video.picture));
+        CHECK(codec.encoders == round);
+    }
+    // The size changes while the video plays.
+    const int before = codec.decoded;
+    CHECK(video.playUntil([&] { return codec.decoded >= before + 3; }));
+    video.screen.resize({300, 200});
+    show(video.screen, photoScreen({300, 200}));
+    CHECK(link.shows(photoScreen({300, 200})));
+}
+
+TEST_CASE("A session continues if the video functions stop") {
+    VideoScreen video;
+    FakeCodec codec;
+    rfb::ServerOptions server;
+    rfb::ClientOptions client;
+    server.video = client.video = &codec;
+    SUBCASE("The server cannot encode") { codec.canEncode = false; }
+    SUBCASE("The client cannot decode") { codec.framesToDecode = 3; }
+    SUBCASE("The client has no functions") { client.video = nullptr; }
+    SUBCASE("The server has no functions") { server.video = nullptr; }
+    Link link(video.screen, server, client);
+    const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(1500);
+    CHECK(video.playUntil([&] { return std::chrono::steady_clock::now() > end; }));
+    CHECK(link.shows(video.picture));
+    CHECK(codec.decoded <= 3);
 }

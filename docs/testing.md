@@ -55,8 +55,12 @@ with the picture of the server:
 
 ```sh
 sudo apt-get install tigervnc-viewer
-tests/interop/server.sh build/tools/vncdemo
+tests/interop/server.sh build/tools/vncdemo build/tools/vncprobe
 ```
+
+With the second program, the script also examines [video](video.md). The
+computer must then have H.264 functions, for example from the package
+`gstreamer1.0-plugins-bad`.
 
 `tests/interop/ica.py` examines `icaprobe` with a synthetic server. It needs
 only Python. We examined the session with real servers (WinFrame 1.6, MetaFrame
@@ -194,7 +198,7 @@ libraries that use them:
 
 | Change | Jobs |
 | --- | --- |
-| `rfb`, or its tests | Tests of `rfb`, `record`, `print` and `files` on Linux, TigerVNC and x11vnc, fuzz tests |
+| `rfb` or `video`, or their tests | Tests of `rfb`, `video`, `record`, `print` and `files` on Linux, TigerVNC and x11vnc, fuzz tests |
 | `rdp`, or its tests | Tests of `rdp` on Linux, macOS and Windows, FreeRDP and xrdp |
 | `ica`, or its tests | Tests of `ica` on Linux, fuzz test |
 | `record`, or its tests | Tests of `record` on Linux, fuzz test |

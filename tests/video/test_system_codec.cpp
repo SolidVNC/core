@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-SolidVNC-Commercial
+#include <doctest/doctest.h>
+
+#include <cstdlib>
+
+#include "h264.h"
+#include "screens.h"
+#include "solidvnc/video/video_codec.h"
+
+using namespace solidvnc;
+using namespace solidvnc::test;
+
+namespace {
+
+/**
+ * Get the mean of the squares of the differences.
+ * @param a  The first picture.
+ * @param b  The second picture.
+ * @param x  The column of b for the first column of a.
+ */
+double difference(const Framebuffer& a, const Framebuffer& b, int x) {
+    double sum = 0;
+    for (int row = 0; row < a.size().height; ++row) {
+        for (int column = 0; column < a.size().width; ++column) {
+            for (int shift = 0; shift < 24; shift += 8) {
+                const int one = static_cast<int>(a.row(row)[column] >> shift & 255) -
+                                static_cast<int>(b.row(row)[column + x] >> shift & 255);
+                sum += one * one;
+            }
+        }
+    }
+    return sum / static_cast<double>(a.size().area() * 3);
+}
+
+}  // namespace
+
+// Set SOLIDVNC_NEEDS_VIDEO on a computer that must have the functions.
+TEST_CASE("The system encodes and decodes video") {
+    const video::VideoCodec* codec = video::systemCodec();
+    const Size size{640, 360};
+    auto encoder = codec != nullptr ? codec->makeEncoder({size, 30, 2'000'000}) : nullptr;
+    auto decoder = codec != nullptr && codec->canDecode() ? codec->makeDecoder(size) : nullptr;
+    if (!encoder || !decoder) {
+        MESSAGE("This computer cannot do this. Encoder: " << (encoder != nullptr) << ", decoder: " << (decoder != nullptr));
+        const char* needed = std::getenv("SOLIDVNC_NEEDS_VIDEO");
+        CHECK((needed == nullptr || *needed == '\0'));
+        return;
+    }
+    const Framebuffer wide = gradientScreen({size.width + 64, size.height});
+    Framebuffer shown;
+    shown.resize({size.width + 10, size.height});
+    std::vector<std::uint8_t> data;
+    for (int i = 0; i < 12; ++i) {
+        CAPTURE(i);
+        const bool key = i == 0 || i == 8;
+        data.clear();
+        REQUIRE(encoder->encode(wide.row(0) + i * 4, wide.size().width, key, data));
+        REQUIRE(video::frames(data).size() == 1);
+        const auto units = video::units(data);
+        const auto sequence = std::ranges::find(units, video::UnitType::Sequence, &video::Unit::type);
+        CHECK((sequence != units.end()) == key);
+        if (sequence != units.end()) CHECK(video::readSequence(sequence->data)->size == size);
+        REQUIRE(decoder->decode(data, {shown.row(0), shown.size().width, size}));
+        Framebuffer part;
+        part.resize(size);
+        for (int y = 0; y < size.height; ++y) std::copy_n(shown.row(y), size.width, part.row(y));
+        // The value 40 is a good quality (32 dB).
+        CHECK(difference(part, wide, i * 4) < 40);
+        CHECK(shown.row(0)[size.width] == 0);
+    }
+}
