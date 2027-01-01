@@ -183,17 +183,19 @@ TEST_CASE("The server sends sound in small pieces") {
             CHECK(client.formats.back() == SoundFormat{rate, 1});
             CHECK(client.sound.size() == samples);
             CHECK(bytes < 10000);
-            // The codec has a delay of some milliseconds.
+            // The codec has a delay of some milliseconds. Compare 44 waves, with
+            // whole numbers, because an old processor has no fast alternative.
             double best = 0;
             for (std::size_t delay = 0; delay < samples / 50; ++delay) {
-                double product = 0, a = 0, b = 0;
-                for (std::size_t i = samples / 2; i < samples; ++i) {
-                    const double x = tone[i - delay], y = client.sound[i];
+                std::int64_t product = 0, a = 0, b = 0;
+                for (std::size_t i = samples - samples / 10; i < samples; ++i) {
+                    const std::int32_t x = tone[i - delay], y = client.sound[i];
                     product += x * y;
                     a += x * x;
                     b += y * y;
                 }
-                best = std::max(best, product / std::sqrt(a * b));
+                best = std::max(best, static_cast<double>(product) /
+                                          std::sqrt(static_cast<double>(a) * static_cast<double>(b)));
             }
             CHECK(best > 0.98);
         }
