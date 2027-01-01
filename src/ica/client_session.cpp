@@ -43,7 +43,6 @@ public:
             throw CancelledError("The user did not accept the security of the server.");
         }
         transport_.start();
-        transport_.send({kResume});
         while (picture_.size().area() == 0) decoder_.step();
     }
 

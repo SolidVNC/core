@@ -12,6 +12,7 @@
 
 #include "canvas.h"
 #include "little_endian.h"
+#include "solidvnc/ica/framing.h"
 
 namespace solidvnc::test {
 
@@ -163,6 +164,7 @@ public:
         bool encrypt = false;  ///< Use the Basic encryption.
         bool compress = false;
         std::uint8_t key = kTestKey;  ///< The key that the client selects.
+        ica::Priority priority = ica::Priority::High;  ///< The priority of each buffer.
     };
 
     /**

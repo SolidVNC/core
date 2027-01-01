@@ -207,10 +207,37 @@ TEST_CASE("Thinwire draws pictures with each depth") {
                               "34..........",  //
                               "............"});
 
+}
+
+TEST_CASE("Thinwire draws small pictures with different colors") {
+    Screen screen;
+    Bytes colors(16, 0);
+    std::copy_n(Bytes{6, 5, 4}.begin(), 3, colors.begin());
+    DrawScript script;
+    // The picture has its own colors. The server keeps it at the block 7.
+    script.bytes({2}).pair(0, 0).number(0x51, 2).bytes({3, 0}).bytes(colors);
+    script.number(7, 2).number(2, 2).bytes({0x01, 0x21});
+    // The next pictures use the same colors: a new one and the one in the cache.
+    script.bytes({2}).pair(0, 1).number(0x12, 2).bytes({3, 0}).number(2, 2).bytes({0x22, 0x10});
+    script.bytes({2}).pair(0, 2).number(0x80 | 0x20 | 7 << 8, 2).bytes({0x80});
+    // The standard colors do not replace them.
+    script.bytes({2}).pair(0, 3).number(0x80 | 0x20 | 7 << 8, 2).bytes({0x00});
+    script.bytes({2}).pair(0, 4).number(0x80 | 0x20 | 7 << 8, 2).bytes({0x80});
+    screen.draw(script);
+    CHECK(screen.art() == Art{"6545........",  //
+                              "4456........",  //
+                              "6545........",  //
+                              ".121........",  //
+                              "6545........",  //
+                              "............"});
+}
+
+TEST_CASE("Thinwire draws the parts of a picture that a clip area shows") {
+    Screen screen;
     // Each pixel that is not a part of the clip areas stays.
     Raster picture({4, 3});
     for (int i = 0; i < 12; ++i) picture.row(i / 4)[i % 4] = static_cast<std::uint8_t>(i % 7);
-    script = DrawScript();
+    DrawScript script;
     const Bytes command = DrawScript().picture(picture, {6, 2}).data();
     const std::span<const std::uint8_t> body = std::span(command).subspan(1);
     const Rect areas[] = {{7, 2, 1, 1}, {7, 3, 2, 2}};
@@ -218,11 +245,11 @@ TEST_CASE("Thinwire draws pictures with each depth") {
     // Two columns from the end of the picture.
     script.bytes({9}).pair(0x800 | 1, 2).bytes(body);
     screen.draw(script);
-    CHECK(screen.art() == Art{"323.1234.12.",  //
-                              "232.5671.34.",  //
+    CHECK(screen.art() == Art{"............",  //
+                              "............",  //
                               "......23....",  //
-                              "12....6.6...",  //
-                              "34....343...",  //
+                              "......6.6...",  //
+                              "......343...",  //
                               "............"});
 }
 

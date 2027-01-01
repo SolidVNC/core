@@ -9,7 +9,8 @@ not publish a specification. This page describes the protocol as
 | Server | Support |
 | --- | --- |
 | Citrix WinFrame 1.6 | The screen, the keyboard and the mouse. 16 or 256 colors, up to 1280 x 1024. |
-| MetaFrame 1.8 and MetaFrame XP | No test yet. They are newer, but they can use the same protocol version. |
+| MetaFrame XP Feature Release 3 | The same functions as WinFrame. The server uses 256 colors, also when the client asks for 16. |
+| MetaFrame 1.8 | No test yet. It is between the two servers above, and it can use the same protocol version. |
 | Presentation Server, XenApp, and Citrix Virtual Apps and Desktops | Not yet. Their sign-in and their picture formats are different. |
 
 These functions are not available: sound, the clipboard, the disks, the
@@ -21,9 +22,9 @@ protect a password. SolidVNC tells the user about this before the sign-in.
 
 ## How we learned the protocol
 
-We used WinFrame 1.6 on a virtual machine. We recorded sessions of its
-client, and we examined the client program. The purpose is that SolidVNC and
-the server can operate together. Obey these rules:
+We used WinFrame 1.6 and MetaFrame XP on virtual machines. We recorded
+sessions of their clients, and we examined the client programs. The purpose is
+that SolidVNC and the server can operate together. Obey these rules:
 
 1. Do not copy code from Citrix software or from a different program. Write
    the facts on these pages, then write new code from the facts.
@@ -50,6 +51,9 @@ Each message has a type (1 byte), a length (2 bytes) and its data.
 | `01` | Client | One module. The client sends one message for each module. |
 | `02` | Server | One module that the server selected. |
 | `04` | Client | The client accepts the connection. There is no data. |
+
+After the type `04`, the client waits for the first buffer of the server.
+MetaFrame XP stops the connection if the client sends a buffer before it.
 
 The index in the last module of each side is 0.
 
@@ -89,13 +93,12 @@ it, and XOR a key in the record. Our key is 0.
 
 ### The buffers
 
-Each buffer starts with its length (2 bytes). The length does not include
-these two bytes. The maximum from WinFrame is 528. The commands are one
+Each buffer starts with a header of 2 bytes. The bits 0 to 13 are the length
+of the data that follows. The bits 14 and 15 are the priority: 0 is high, 1 is
+medium, 2 is low, 3 is background. (Source 1) Servers before MetaFrame 1.8
+Feature Release 1 always send the priority 0. The client does not use the
+priority. The maximum length from WinFrame is 528. The commands are one
 continuous stream: a command can start in one buffer and end in the next one.
-
-MetaFrame 1.8 Feature Release 1 and newer servers put a priority in the bits
-14 and 15: 0 is high, 1 is medium, 2 is low, 3 is background. The bits 0 to 13
-are then the length. (Source 1) `ica::decodeHeader()` can read the two types.
 
 ### The Basic encryption
 
@@ -226,6 +229,16 @@ The setup program of WinFrame 1.6 starts with a 486 processor
 (`-M pc,acpi=off -cpu 486 -m 32`). It stops with an error if the processor is
 a Pentium.
 
+## MetaFrame XP in QEMU
+
+MetaFrame XP operates on Windows 2000 Server in the application server mode of
+Terminal Services. Without a license, only an administrator can sign in.
+
+The server selects version 1 or 2 of the picture channel for SolidVNC, because
+our record for the module `vdtw30` shows that version. MetaFrame XP then uses
+the same drawing commands as WinFrame. Its newer client uses different
+commands, with more than 256 colors. SolidVNC does not know them yet.
+
 ## Sources
 
 1. Citrix Consulting Services, [ICA Priority Packet Tagging](https://theether.net/download/Citrix/ICA_Priority_Packet_Tagging.pdf), 2001
@@ -233,4 +246,4 @@ a Pentium.
 3. P. Karlsson, the Nmap scripts [citrix-enum-servers](https://svn.nmap.org/nmap/scripts/citrix-enum-servers.nse) and [citrix-enum-apps](https://svn.nmap.org/nmap/scripts/citrix-enum-apps.nse), 2009
 4. [US 6118899](https://patents.google.com/patent/US6118899A/en), the compression of text
 5. [US 6016535](https://patents.google.com/patent/US6016535), the cache for pictures
-6. WinFrame 1.6: the recordings of its client, its client programs, and `MODULE.INI`
+6. WinFrame 1.6 and MetaFrame XP: the recordings of their clients, the client programs, and `MODULE.INI`

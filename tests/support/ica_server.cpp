@@ -297,7 +297,8 @@ IcaServer::IcaServer(Options options) : options_(options) {
 }
 
 void IcaServer::sendBuffer(const Bytes& buffer) {
-    putNumber(data_, static_cast<std::uint32_t>(buffer.size()), 2);
+    const auto header = ica::encodeHeader({static_cast<std::uint16_t>(buffer.size()), options_.priority});
+    data_.insert(data_.end(), header.begin(), header.end());
     data_.insert(data_.end(), buffer.begin(), buffer.end());
 }
 

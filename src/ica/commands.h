@@ -12,7 +12,6 @@ namespace solidvnc::ica {
 /** The commands that this client uses. docs/ica.md has the full list. */
 enum Command : std::uint8_t {
     kTerminate = 0x05,
-    kResume = 0x09,
     kOneKey = 0x0A,
     kKeys = 0x0B,
     kOneMouseEvent = 0x0D,

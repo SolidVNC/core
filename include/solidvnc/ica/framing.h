@@ -16,16 +16,13 @@ constexpr std::array<std::uint8_t, 6> kGreeting{0x7F, 0x7F, 'I', 'C', 'A', 0};
 /** The maximum length of one buffer that a server or a client sends. */
 constexpr std::uint16_t kMaxBuffer = 1460;
 
-/** The priority of a buffer. The lowest number is the most important. */
+/**
+ * The priority of a buffer. The lowest number is the most important. Servers
+ * before MetaFrame 1.8 Feature Release 1 always use High.
+ */
 enum class Priority : std::uint8_t { High = 0, Medium = 1, Low = 2, Background = 3 };
 
-/** How the two computers write the header of a buffer. */
-enum class HeaderStyle {
-    Plain,     ///< Only a length. Servers before MetaFrame 1.8 Feature Release 1 use this.
-    Priority,  ///< A length of 14 bits and a priority of 2 bits.
-};
-
-/** The header before each buffer. */
+/** The header before each buffer: a length of 14 bits and a priority of 2 bits. */
 struct BufferHeader {
     std::uint16_t length = 0;
     Priority priority = Priority::High;
@@ -36,19 +33,16 @@ struct BufferHeader {
 /**
  * Make the two bytes of a header.
  * @param header  The values.
- * @param style   The style of the connection.
- * @throws std::invalid_argument  The length is more than kMaxBuffer, or the
- *                                plain style gets a priority.
+ * @throws std::invalid_argument  The length is more than kMaxBuffer.
  */
-std::array<std::uint8_t, 2> encodeHeader(const BufferHeader& header, HeaderStyle style);
+std::array<std::uint8_t, 2> encodeHeader(const BufferHeader& header);
 
 /**
  * Read the two bytes of a header.
  * @param bytes  The bytes.
- * @param style  The style of the connection.
  * @throws ProtocolError  The length is more than kMaxBuffer.
  */
-BufferHeader decodeHeader(const std::array<std::uint8_t, 2>& bytes, HeaderStyle style);
+BufferHeader decodeHeader(const std::array<std::uint8_t, 2>& bytes);
 
 /**
  * Read the first bytes of a connection, and tell if they are from an ICA

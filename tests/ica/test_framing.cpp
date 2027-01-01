@@ -28,28 +28,23 @@ TEST_CASE("The header agrees with the example of Citrix") {
     // 1320 bytes with a high priority, from "ICA Priority Packet Tagging".
     const std::array<std::uint8_t, 2> bytes{0x28, 0x05};
     const BufferHeader header{1320, Priority::High};
-    CHECK(encodeHeader(header, HeaderStyle::Priority) == bytes);
-    CHECK(decodeHeader(bytes, HeaderStyle::Priority) == header);
-    CHECK(decodeHeader(bytes, HeaderStyle::Plain) == header);
+    CHECK(encodeHeader(header) == bytes);
+    CHECK(decodeHeader(bytes) == header);
 }
 
 TEST_CASE("The header keeps each priority") {
     for (const auto priority :
          {Priority::High, Priority::Medium, Priority::Low, Priority::Background}) {
         const BufferHeader header{kMaxBuffer, priority};
-        const auto bytes = encodeHeader(header, HeaderStyle::Priority);
+        const auto bytes = encodeHeader(header);
         CHECK((bytes[1] >> 6) == static_cast<int>(priority));
-        CHECK(decodeHeader(bytes, HeaderStyle::Priority) == header);
+        CHECK(decodeHeader(bytes) == header);
     }
 }
 
 TEST_CASE("The header refuses values that are not correct") {
-    CHECK_THROWS_AS(encodeHeader({kMaxBuffer + 1, Priority::High}, HeaderStyle::Priority),
-                    std::invalid_argument);
-    CHECK_THROWS_AS(encodeHeader({1, Priority::Low}, HeaderStyle::Plain), std::invalid_argument);
-    CHECK_THROWS_AS(decodeHeader({0xFF, 0x3F}, HeaderStyle::Priority), ProtocolError);
-    // In the plain style, the priority bits are a part of the length.
-    CHECK_THROWS_AS(decodeHeader({0x28, 0x45}, HeaderStyle::Plain), ProtocolError);
+    CHECK_THROWS_AS(encodeHeader({kMaxBuffer + 1, Priority::High}), std::invalid_argument);
+    CHECK_THROWS_AS(decodeHeader({0xFF, 0x3F}), ProtocolError);
 }
 
 TEST_CASE("readGreeting finds an ICA server") {

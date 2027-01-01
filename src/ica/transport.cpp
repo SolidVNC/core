@@ -99,7 +99,7 @@ void Transport::receive() {
     std::array<std::uint8_t, 2> header{};
     if (reader_.buffered() < header.size() && idle_) idle_();
     std::copy_n(reader_.take(header.size()), header.size(), header.begin());
-    const std::size_t length = decodeHeader(header, HeaderStyle::Plain).length;
+    const std::size_t length = decodeHeader(header).length;
     const std::uint8_t* data = reader_.take(length);
     data_.assign(data, data + length);
     position_ = 0;
@@ -120,8 +120,7 @@ void Transport::send(Bytes commands) {
 
 void Transport::write(Bytes data, std::size_t count) {
     while (count > 0) layers_[--count]->send(data);
-    const auto header =
-        encodeHeader({static_cast<std::uint16_t>(data.size()), Priority::High}, HeaderStyle::Plain);
+    const auto header = encodeHeader({static_cast<std::uint16_t>(data.size()), Priority::High});
     data.insert(data.begin(), header.begin(), header.end());
     network_->write(data);
 }

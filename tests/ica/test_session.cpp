@@ -92,6 +92,19 @@ TEST_CASE("A session gives the same picture with each protection of the data") {
     }
 }
 
+TEST_CASE("A session accepts buffers with each priority") {
+    EventLog plain;
+    play(IcaServer({}).draw(makeDrawing()).data(), plain);
+    for (const Priority priority : {Priority::Medium, Priority::Low, Priority::Background}) {
+        CAPTURE(static_cast<int>(priority));
+        IcaServer::Options options;
+        options.priority = priority;
+        EventLog log;
+        play(IcaServer(options).draw(makeDrawing()).data(), log);
+        CHECK(samePicture(log.last, plain.last));
+    }
+}
+
 TEST_CASE("The session starts with the greeting and the modules") {
     EventLog log;
     ClientOptions options;
@@ -105,8 +118,8 @@ TEST_CASE("The session starts with the greeting and the modules") {
         putNumber(expected, static_cast<std::uint32_t>(record.size()), 2);
         expected.insert(expected.end(), record.begin(), record.end());
     }
-    // Accept the connection, then tell the server to draw.
-    for (const int byte : {4, 0, 0, 1, 0, 9}) expected.push_back(static_cast<std::uint8_t>(byte));
+    // Accept the connection. MetaFrame stops if the client sends more before it starts.
+    expected.insert(expected.end(), {4, 0, 0});
     CHECK(played.written == expected);
 }
 

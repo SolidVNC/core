@@ -38,8 +38,8 @@ tests/interop/server.sh build/tools/vncdemo
 ```
 
 `tests/interop/ica.py` examines `icaprobe` with a synthetic server. It needs
-only Python. We examined the session with a real WinFrame 1.6 server by hand,
-because CI cannot have one. Refer to [ICA](ica.md).
+only Python. We examined the session with real WinFrame 1.6 and MetaFrame XP
+servers by hand, because CI cannot have them. Refer to [ICA](ica.md).
 
 ```sh
 tests/interop/ica.py build/tools/icaprobe

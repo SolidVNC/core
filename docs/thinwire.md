@@ -2,7 +2,8 @@
 
 Thinwire is the virtual channel 9 of [ICA](ica.md). The server sends the
 drawing commands of Windows, not pictures of the screen. This page describes
-version 3, which WinFrame 1.6 uses. The code is in `src/ica/thinwire*.cpp`.
+version 3, which WinFrame 1.6 uses. MetaFrame XP also uses it with SolidVNC.
+The code is in `src/ica/thinwire*.cpp`.
 
 ## The parts of the decoder
 
@@ -93,6 +94,12 @@ A picture starts with its position (a pair), optional colors for a picture with
 if the picture has 1, 4 or 8 bits for each pixel, if the client must keep it,
 or if it is in the cache.
 
+A picture with 4 bits for each pixel has a number for its colors: 0 is the
+standard colors, 1 is 16 color numbers that follow, and 2 is the last color
+numbers that came with a picture. WinFrame did not use 2 in our tests, but
+MetaFrame XP does. For a new picture, the number is in the bits 0 and 1 of the
+flags. For a picture in the cache, it is in the bits 6 and 7 of the next byte.
+
 The pixels come in sections of complete rows. Each section has a word:
 
 | Bits | Contents |
@@ -150,5 +157,5 @@ masks are 1, Windows inverts the screen. SolidVNC shows black there.
 
 `tests/support/ica_server.h` makes synthetic commands. `tests/ica/test_thinwire.cpp`
 compares their results with small pictures in text form. We also compared
-the decoder with a real WinFrame 1.6 server: after a command that draws all of a
-window again, the picture must stay the same.
+the decoder with real WinFrame 1.6 and MetaFrame XP servers: after a command
+that draws all of a window again, the picture must stay the same.

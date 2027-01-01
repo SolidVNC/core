@@ -18,6 +18,13 @@ enum PictureFlag : int {
     kCached = 0x80,      ///< The picture is in the cache.
 };
 
+/** Where the colors of a picture with 4 bits for each pixel come from. */
+enum ColorSource : int {
+    kStandardColors = 0,  ///< The 16 standard colors.
+    kNewColors = 1,       ///< The colors follow.
+    kLastColors = 2,      ///< The last colors that came with a picture.
+};
+
 /** A picture that is ready to draw, and how to draw it. */
 struct Picture {
     Point position;  ///< The screen position of the top left corner.
@@ -75,7 +82,7 @@ private:
      * Do the command that draws one rectangle of a picture.
      * @param work  The shared data.
      */
-    static void drawInRectangle(Workspace& work) {
+    void drawInRectangle(Workspace& work) {
         const Pair value = work.reader.pair();
         const Size clip{(value.first & 0x7FF) + 1, (value.second & 0x3FF) + 1};
         // The number tells how to get the source point. 4 to 6 use the end of the picture.
@@ -101,7 +108,7 @@ private:
      * Read the position, the operation and the picture.
      * @param work  The shared data.
      */
-    static Picture readPicture(Workspace& work) {
+    Picture readPicture(Workspace& work) {
         constexpr int kHasColors = 0x800;
         constexpr int kHasOperation = 0x400;
         Picture picture;
@@ -136,16 +143,14 @@ private:
      * @param flags   The word before the picture.
      * @param colors  Receives the color map if the picture is not monochrome.
      */
-    static Bitmap loadBitmap(Workspace& work, int flags, ColorMap& colors) {
+    Bitmap loadBitmap(Workspace& work, int flags, ColorMap& colors) {
         const int handle = (flags & 0xF) << 8 | flags >> 8;
         const bool small = (flags & kDepth8) != 0;
         ObjectCache::Object object =
             work.cache.load(small ? BlockSize::Bytes512 : BlockSize::Bytes2048, handle);
         Bitmap bitmap = Bitmap::fromTag(object.tag, std::move(object.data));
         if (bitmap.depth == 4) {
-            constexpr int kOwnColors = 1;
-            const bool own = work.deep() && work.reader.u8() >> 6 == kOwnColors;
-            readStandardMap(work, own, colors);
+            readColorMap(work, work.deep() ? work.reader.u8() >> 6 : kStandardColors, colors);
         } else if (bitmap.depth == 8) {
             readPaletteMap(work, colors);
         }
@@ -158,7 +163,7 @@ private:
      * @param flags   The word before the picture.
      * @param colors  Receives the color map if the picture is not monochrome.
      */
-    static Bitmap readBitmap(Workspace& work, int flags, ColorMap& colors) {
+    Bitmap readBitmap(Workspace& work, int flags, ColorMap& colors) {
         Bitmap bitmap;
         WireReader& reader = work.reader;
         if (flags & kDepth8) {
@@ -172,7 +177,7 @@ private:
             bitmap.skip = flags >> 15;
             bitmap.size.width = ((flags >> 11 & 0xF) << 8 | reader.u8()) + 1;
             bitmap.size.height = ((flags & 0x700) | reader.u8()) + 1;
-            readStandardMap(work, work.deep() && (flags & 3) == kMapFollows, colors);
+            readColorMap(work, work.deep() ? flags & 3 : kStandardColors, colors);
         } else {
             bitmap.depth = 1;
             bitmap.skip = flags >> 13;
@@ -186,14 +191,16 @@ private:
     /**
      * Read the colors of a picture with 4 bits for each pixel.
      * @param work    The shared data.
-     * @param own     True if the picture has its own colors.
+     * @param source  A value of ColorSource.
      * @param colors  Receives the map.
      */
-    static void readStandardMap(Workspace& work, bool own, ColorMap& colors) {
-        colors = work.standardMap();
-        if (!own) return;
-        const auto bytes = work.reader.take(16);
-        std::copy(bytes.begin(), bytes.end(), colors.begin());
+    void readColorMap(Workspace& work, int source, ColorMap& colors) {
+        if (source == kNewColors) {
+            const auto bytes = work.reader.take(16);
+            std::copy(bytes.begin(), bytes.end(), lastColors_.begin());
+        }
+        const bool own = source == kNewColors || source == kLastColors;
+        colors = own ? lastColors_ : work.standardMap();
     }
 
     /**
@@ -270,6 +277,8 @@ private:
         work.cache.store(small ? BlockSize::Bytes512 : BlockSize::Bytes2048, handles,
                          {bitmap.tag(), bitmap.data});
     }
+
+    ColorMap lastColors_ = sameColors();  ///< The last colors that came with a picture of 4 bits.
 };
 
 }  // namespace

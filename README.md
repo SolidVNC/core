@@ -14,8 +14,8 @@ Windows 11, macOS, Linux, iPhone and Android.
 server can do it. It also shows a short phrase, so that two people can
 confirm by telephone that they have the correct computer.
 
-**It is ready for more than VNC.** It can also connect to old Citrix WinFrame
-servers. RDP and X11 connections will use the same base.
+**It is ready for more than VNC.** It can also connect to old Citrix servers
+(WinFrame and MetaFrame XP). RDP and X11 connections will use the same base.
 
 ## Status
 
