@@ -455,12 +455,7 @@ TEST_CASE("The client gets the reason of a refusal") {
 TEST_CASE("The handshake has a time limit, but a person can use more time") {
     rfb::ServerScreen screen(kSize, "test");
     rfb::ServerOptions options;
-#ifdef SOLIDVNC_CLASSIC_MAC
-    // The encryption alone can need some seconds in the simulator.
-    options.handshakeTimeout = std::chrono::seconds(8);
-#else
-    options.handshakeTimeout = std::chrono::milliseconds(1500);
-#endif
+    options.handshakeTimeout = kHandshakeTime;
     SUBCASE("A client that sends nothing") {
         options.handshakeTimeout = std::chrono::milliseconds(50);
         ServerLog log;
