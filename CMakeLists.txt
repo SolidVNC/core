@@ -20,6 +20,8 @@ if(SOLIDVNC_FUZZ)
   add_compile_options(-fsanitize=fuzzer-no-link)
 endif()
 
+string(REGEX MATCH "-msdos" solidvnc_dos "${CLANG_RETRO_TRIPLE}")
+
 find_package(Threads REQUIRED)
 include(cmake/dependencies.cmake)
 include(cmake/targets.cmake)
@@ -41,6 +43,10 @@ solidvnc_library(base
   src/base/udp_socket.cpp
   src/base/unicode.cpp)
 target_link_libraries(solidvnc_base PUBLIC Threads::Threads)
+if(solidvnc_dos)
+  # On DOS, the network functions are not a part of the C library.
+  target_link_libraries(solidvnc_base PUBLIC socket)
+endif()
 if(WIN32)
   target_link_libraries(solidvnc_base PRIVATE wsock32)
   # Windows 95 has no Unicode functions. All other systems use them.
@@ -55,6 +61,9 @@ solidvnc_library(tls
   src/tls/platform.cpp
   src/tls/tls_stream.cpp)
 target_link_libraries(solidvnc_tls PUBLIC solidvnc::base PRIVATE solidvnc_mbedtls)
+if(solidvnc_dos)
+  target_sources(solidvnc_tls PRIVATE src/tls/random_dos.cpp)
+endif()
 
 solidvnc_library(rfb
   src/rfb/client_session.cpp

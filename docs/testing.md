@@ -13,6 +13,18 @@ tests connect the server to our client in memory.
 `tests/support/ica_server.h` makes the data of a Citrix server, with the
 encryption, the compression and all of the drawing commands.
 
+## Tests on DOS
+
+`tests/dos/run.sh` runs the test programs in the emulator DOSBox-X, without a
+window. The tests of `rfb` read the recordings from `DATA`. Refer to
+[Build for DOS](building.md#build-for-dos).
+
+```sh
+sudo apt-get install dosbox-x
+tests/dos/run.sh build-dos/tests/test_base.exe build-dos/tests/test_tls.exe
+DATA=tests/data tests/dos/run.sh build-dos/tests/test_rfb.exe
+```
+
 ## Tests with real servers
 
 `tests/interop/run.sh` starts TigerVNC and x11vnc on your computer. It

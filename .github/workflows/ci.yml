@@ -317,6 +317,47 @@ jobs:
         shell: bash
         run: python tests/start_check.py programs/*/*.exe
 
+  # 32-bit DOS, with the clang-retro compiler and an emulator.
+  dos:
+    needs: changes
+    if: needs.changes.outputs.all == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/prepare
+        with:
+          name: retro-dos32
+          packages: dosbox-x
+      # The key changes when clang-retro has a new nightly release.
+      - name: Find the clang-retro release
+        id: release
+        run: |
+          curl -fsSL --retry 3 -o sums \
+            https://github.com/clang-retro/toolchain/releases/download/nightly/SHA256SUMS
+          echo "key=$(sha256sum sums | cut -c1-16)" >>"$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        id: toolchain
+        with:
+          path: ~/.local/opt/clang-retro
+          key: clang-retro-dos-${{ steps.release.outputs.key }}
+      - name: Install clang-retro
+        if: steps.toolchain.outputs.cache-hit != 'true'
+        run: curl -fsSL --retry 3 https://clang-retro.github.io/install.sh | sh -s -- dos
+      - name: Build
+        run: |
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSOLIDVNC_WERROR=ON \
+            -DCMAKE_TOOLCHAIN_FILE=cmake/clang-retro.cmake -DCLANG_RETRO_TARGET=dos32
+          cmake --build build
+      - name: Test
+        run: |
+          tests/dos/run.sh build/tests/test_base.exe build/tests/test_tls.exe
+          DATA=tests/data tests/dos/run.sh build/tests/test_rfb.exe
+      - uses: actions/upload-artifact@v7
+        with:
+          name: retro-dos32
+          path: build/tools/vncprobe.exe
+          retention-days: 7
+
   # Visual Studio has no FreeRDP here. The clang-retro jobs have it for Windows.
   native:
     needs: changes
@@ -376,7 +417,7 @@ jobs:
   # found no free computer.
   result:
     if: always()
-    needs: [changes, linux, interop, interop-rdp, fuzz, retro, retro-test, native, mobile]
+    needs: [changes, linux, interop, interop-rdp, fuzz, retro, retro-test, dos, native, mobile]
     runs-on: ubuntu-24.04
     steps:
       - name: Examine the results
