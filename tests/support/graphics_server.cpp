@@ -69,10 +69,10 @@ GraphicsServer& GraphicsServer::drawData(int surface, int encoding, const Rect& 
     return send(GraphicsCommand::DrawPicture, {surface, encoding}, rest.data());
 }
 
-GraphicsServer& GraphicsServer::drawProgressive(int surface, ByteView data) {
+GraphicsServer& GraphicsServer::drawProgressive(int surface, ByteView data, int number) {
     PduWriter rest;
     rest.u8(kPixelType).le32(static_cast<std::uint32_t>(data.size())).add(data);
-    return send(GraphicsCommand::DrawProgressive, {surface, 9, 0, 0}, rest.data());
+    return send(GraphicsCommand::DrawProgressive, {surface, 9, number, 0}, rest.data());
 }
 
 GraphicsServer& GraphicsServer::draw(const Framebuffer& picture, GraphicsEncoding encoding) {

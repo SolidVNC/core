@@ -114,6 +114,7 @@ void ProgressiveDecoder::draw(ByteView data, const Rect&, Framebuffer& surface,
     if (size != size_) {
         size_ = size;
         tiles_.clear();
+        tileCount_ = 0;
         tiles_.resize(static_cast<std::size_t>(size.area()));
     }
     // The blocks for the start, the settings and the frames have no important data.
@@ -185,7 +186,10 @@ Point ProgressiveDecoder::readFirst(const Region& region, PduReader in, bool sim
     std::array<std::size_t, 3> sizes;
     for (std::size_t& size : sizes) size = in.u16();
     in.skip(2);  // The size of data at the end, which has no use.
-    if (!*header.tile) *header.tile = std::make_unique<Tile>();
+    if (!*header.tile) {
+        *header.tile = std::make_unique<Tile>();
+        ++tileCount_;
+    }
     for (std::size_t c = 0; c < sizes.size(); ++c) {
         ComponentState& state = (*header.tile)->components[c];
         decodeRunLengths(in.take(sizes[c]), RunLengthMode::One, buffer_);

@@ -15,6 +15,9 @@ constexpr std::uint64_t kMaxStoredPixels = 25 * 1024 * 1024;
 /** The surfaces together can have this number of times the pixels of the largest screen. */
 constexpr std::uint64_t kMaxScreens = 4;
 
+/** The maximum number of progressive pictures of one surface. */
+constexpr std::size_t kMaxProgressive = 256;
+
 /** Stop because of a message that is not correct. */
 [[noreturn]] void fail() { throw ProtocolError("A graphics message of the RDP server is not correct."); }
 
@@ -112,7 +115,11 @@ void GraphicsChannel::useCommand(Command command, PduReader in) {
     switch (command) {
         case Command::DrawPicture: drawPicture(in); break;
         case Command::DrawProgressive: drawProgressive(in); break;
-        case Command::DeleteProgressive: surface(in).progressive = {}; break;
+        case Command::DeleteProgressive: {
+            Surface& target = surface(in);
+            target.progressive.erase(in.u32());
+            break;
+        }
         case Command::Fill: fillAreas(in); break;
         case Command::CopySurface: copySurface(in); break;
         case Command::Store: store(in); break;
@@ -194,8 +201,18 @@ void GraphicsChannel::drawPicture(PduReader in) {
 
 void GraphicsChannel::drawProgressive(PduReader in) {
     Surface& target = surface(in);
-    in.skip(2 + 4 + 1);  // The encoding, the number of its data, and the type of the pixels.
-    target.progressive.draw(in.take(in.u32()), allOf(target.picture), target.picture, target.damage);
+    in.skip(2);  // The encoding.
+    const std::uint32_t id = in.u32();
+    in.skip(1);  // The screen does not use the alpha values.
+    target.progressive[id].draw(in.take(in.u32()), allOf(target.picture), target.picture,
+                                target.damage);
+    // A tile needs two times the memory of its pixels, thus the server cannot have too many.
+    std::size_t tiles = 0;
+    for (const auto& [other, decoder] : target.progressive) tiles += decoder.tileCount();
+    const std::uint64_t largest = target.picture.size().area() / kTileValues + kMaxProgressive;
+    if (target.progressive.size() > kMaxProgressive || tiles > largest * kMaxScreens) {
+        throw LimitError("The RDP server uses too much memory for its pictures.");
+    }
 }
 
 void GraphicsChannel::fillAreas(PduReader in) {

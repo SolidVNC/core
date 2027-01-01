@@ -145,8 +145,9 @@ try {
     New-Photo $photo
     $window = "`$f = New-Object Windows.Forms.Form; `$f.WindowState = 'Maximized'; " +
         "`$f.BackgroundImage = [Drawing.Image]::FromFile('$photo'); [void] `$f.ShowDialog()"
-    Connect-Probe '-g', '1000x700', '-q', '6000', '-l', '200,68', '-k',
-        "start powershell -sta -c `"Add-Type -A System.Windows.Forms; $window`"`n" | Out-Null
+    $log = Connect-Probe '-g', '1000x700', '-q', '6000', '-l', '200,68', '-k',
+        "start powershell -sta -c `"Add-Type -A System.Windows.Forms; $window`"`n"
+    Show-Result 'open-photo' ("$log" -notmatch 'nativeprobe:') $log
     $pictures = foreach ($bits in 32, 24) {
         $picture = Join-Path $work "photo-$bits.ppm"
         $log = Connect-Probe '-d', $bits, '-g', '1000x700', '-q', '5000', '-o', $picture
