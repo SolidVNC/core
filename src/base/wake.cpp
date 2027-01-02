@@ -34,6 +34,7 @@ struct Route {
     bool operator==(const Route&) const = default;
 };
 
+#if defined(_WIN32) || defined(SOLIDVNC_HAS_IFADDRS)
 /**
  * Get the IPv4 address in an address of the system.
  * @param address  The address, with the type AF_INET.
@@ -45,6 +46,7 @@ Ipv4 ipv4Of(const void* address) {
     std::memcpy(result.data(), &value.sin_addr, result.size());
     return result;
 }
+#endif
 
 /**
  * Make an address for the socket functions.
