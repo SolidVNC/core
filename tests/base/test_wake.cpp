@@ -28,3 +28,9 @@ TEST_CASE("The packet that starts a computer") {
 }
 
 TEST_CASE("Without a card, no packet goes out") { CHECK_THROWS_AS(wakeComputer({}), NetworkError); }
+
+TEST_CASE("A packet goes out to all networks") {
+    // The address is for local use only, and no real card has it.
+    const NetworkCard card{{2, 0, 0, 0, 0, 1}, {127, 255, 255, 255}};
+    CHECK_NOTHROW(wakeComputer({&card, 1}));
+}
