@@ -3,7 +3,7 @@
 ## Unit tests
 
 There is one test program for each library: `test_base`, `test_tls`,
-`test_rfb`, `test_rdp`, `test_rdp_native`, `test_record`, `test_print`, `test_policy`,
+`test_rfb`, `test_rdp`, `test_record`, `test_print`, `test_policy`,
 `test_files`, `test_p2p` and `test_ica`.
 Refer to [Build](building.md).
 
@@ -17,9 +17,16 @@ encryption, the compression and all of the older drawing commands.
 `tests/support/color_script.h` makes the full-color commands and pictures.
 
 `tests/support/rdp_server.h` makes the data of an RDP server, with each type of
-compressed bitmap. `test_rdp` also compares our decoder with the decoder of
-FreeRDP. `test_rdp_native` compares the sign-in with the values in the
-specifications.
+compressed bitmap. `test_rdp` compares the sign-in with the values in the specifications.
+
+`test_rdp_compare` decodes the same data with our decoders and with FreeRDP, and
+compares the pictures. FreeRDP is an independent implementation, and SolidVNC
+uses it only for this test. On Ubuntu:
+
+```sh
+sudo apt-get install freerdp3-dev
+cmake -B build -G Ninja -DSOLIDVNC_COMPARE_RDP=ON
+```
 
 `tests/support/network_simulator.h` is a network that loses and delays packets.
 `tests/support/router_simulator.h` has routers, a STUN server and a TURN server.
@@ -36,7 +43,7 @@ window. The tests of `rfb` read the recordings from `DATA`. Refer to
 ```sh
 sudo apt-get install dosbox-x
 tests/dos/run.sh build-dos/tests/test_base.exe build-dos/tests/test_tls.exe build-dos/tests/test_files.exe
-tests/dos/run.sh build-dos/tests/test_rdp_native.exe
+tests/dos/run.sh build-dos/tests/test_rdp.exe
 DATA=tests/data tests/dos/run.sh build-dos/tests/test_rfb.exe
 ```
 
@@ -100,17 +107,12 @@ lossy encodings:
 ```sh
 sudo apt-get install freerdp3-shadow-x11
 tests/interop/rdp.sh build/tools/rdpprobe
-tests/interop/rdp.sh build/tools/nativeprobe
-SERVICE=TERMSRV tests/interop/kerberos.sh tests/interop/rdp-kerberos.sh build/tools/nativeprobe
+SERVICE=TERMSRV tests/interop/kerberos.sh tests/interop/rdp-kerberos.sh build/tools/rdpprobe
 ```
 
 `tests/interop/rdp-kerberos.sh` signs in to this server with a ticket of a real
 Kerberos server. It needs the packages `krb5-kdc`, `krb5-admin-server` and
 `krb5-user`.
-
-`tests/rdp/test_graphics.cpp` decodes the same data with our own decoders and
-with FreeRDP, and compares the pictures. The encoders for these tests are in
-`tests/support`.
 
 `tests/interop/xrdp.sh` examines it with xrdp: the sign-in, the keyboard, the
 clipboard, a new screen size and the sound. **The script makes a user and removes it.**
@@ -120,24 +122,22 @@ Use it only on a computer for tests:
 sudo apt-get install xrdp xclip
 sudo systemctl stop xrdp xrdp-sesman
 sudo tests/interop/xrdp.sh build/tools/rdpprobe
-sudo tests/interop/xrdp.sh build/tools/nativeprobe native
 ```
 
-`tests/interop/windows.ps1` examines our own RDP client with the RDP server of
+`tests/interop/windows.ps1` examines the RDP client with the RDP server of
 Windows: the sign-in with NLA, the picture with 16, 24 and 32 bits, the
 keyboard, the clipboard, a photo, the sound and a new screen size. **The script makes a
 user, permits remote connections and changes the desktop.** Use it only on a
 Windows Server computer for tests:
 
 ```powershell
-tests/interop/windows.ps1 build/tools/Release/nativeprobe.exe
+tests/interop/windows.ps1 build/tools/Release/rdpprobe.exe
 ```
 
-## vncprobe, rdpprobe and nativeprobe
+## vncprobe and rdpprobe
 
 `vncprobe` connects to a VNC server, waits until the picture is stable, and
-stops. `rdpprobe` does the same for RDP with FreeRDP, and `nativeprobe` with
-our own code. Start them without options to see
+stops. `rdpprobe` does the same for RDP. Start them without options to see
 their options. Examples:
 
 ```sh
@@ -201,7 +201,7 @@ To test the [gateway](gateway.md) also, add the path of the program
 ## Fuzz tests
 
 `fuzz_session` sends random server data to the VNC client, and `fuzz_ica` does
-the same for the Citrix client. `fuzz_rdp` does it for our own RDP client, and
+the same for the Citrix client. `fuzz_rdp` does it for the RDP client, and
 for each part of its sign-in. `fuzz_server` sends random client data to the
 VNC server, and `fuzz_peer` sends random messages to the
 [channel](peer-channel.md) between two SolidVNC computers. `fuzz_sign_in` does
@@ -245,7 +245,7 @@ libraries that use them:
 | --- | --- |
 | `rfb` or `video`, or their tests | Tests of `rfb`, `video`, `record`, `print` and `files` on Linux, TigerVNC and x11vnc, fuzz tests |
 | `video`, or its tests | Also all systems, and the decoder of Android in an emulator |
-| `rdp`, or its tests | Tests of the two RDP libraries on Linux, macOS, Windows and DOS, FreeRDP, xrdp and Windows Server, fuzz test |
+| `rdp`, or its tests | Tests of `rdp` on Linux, macOS, Windows and DOS, comparison with FreeRDP, real servers (FreeRDP, xrdp and Windows Server), fuzz test |
 | `ica`, or its tests | Tests of `ica` on Linux, fuzz test |
 | `record`, or its tests | Tests of `record` on Linux, fuzz test |
 | `policy`, or its tests | Tests of `policy` on Linux, macOS, Windows and DOS |
@@ -254,7 +254,6 @@ libraries that use them:
 | `files`, or its tests | Tests of `files` on Linux |
 | `tls`, or its tests | Tests of `tls`, `rfb` and `rdp` on all systems, the real servers, fuzz tests |
 | `base`, or the build files | All tests on all systems |
-| `third_party/freerdp` | The jobs for `rdp`, and FreeRDP for the Linux and macOS packages |
 | Documentation | None |
 
 A merge to `main` builds and tests everything. CI keeps the object files

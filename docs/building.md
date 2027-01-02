@@ -20,8 +20,7 @@ ctest --test-dir build --output-on-failure
 | --- | --- | --- |
 | `SOLIDVNC_TESTS` | on | Build the tests |
 | `SOLIDVNC_TOOLS` | on | Build `vncprobe`, the test client, and `vncdemo`, the test server |
-| `SOLIDVNC_RDP` | off | Build `solidvnc::rdp` and `rdpprobe`. Refer to [RDP](#rdp). |
-| `SOLIDVNC_FREERDP_ROOT` | empty | The directory of FreeRDP, if it is not in the system |
+| `SOLIDVNC_COMPARE_RDP` | off | Build `test_rdp_compare`, which needs FreeRDP 3. Refer to [Test](testing.md#unit-tests). |
 | `SOLIDVNC_BENCH` | off | Build the benchmarks |
 | `SOLIDVNC_FUZZ` | off | Build the fuzz test. This option needs clang. |
 | `SOLIDVNC_SANITIZE` | empty | Compile with sanitizers, for example `address,undefined` |
@@ -29,46 +28,6 @@ ctest --test-dir build --output-on-failure
 | `SOLIDVNC_SYSTEM_ZLIB` | off | Use the zlib of the system |
 
 The tests and the tools are off when a different project includes this one.
-
-## RDP
-
-[Our own RDP client](rdp.md), `solidvnc::rdp_native`, is always a part of the
-build and needs nothing more. The other RDP library, `solidvnc::rdp`, needs
-FreeRDP 3. On Linux and macOS, install the package:
-
-```sh
-sudo apt-get install freerdp3-dev  # Ubuntu 24.04 and later
-brew install freerdp               # macOS
-cmake -B build -G Ninja -DSOLIDVNC_RDP=ON
-```
-
-For Windows, build FreeRDP with clang-retro on Linux. This needs git, make,
-perl, Ninja, CMake and some minutes. The targets are `winxp` and `win7-x64`:
-
-```sh
-third_party/freerdp/build.sh winxp "$HOME/freerdp-winxp"
-cmake -B build-winxp -G Ninja -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_TOOLCHAIN_FILE=cmake/clang-retro.cmake -DCLANG_RETRO_TARGET=winxp \
-  -DSOLIDVNC_RDP=ON -DSOLIDVNC_FREERDP_ROOT="$HOME/freerdp-winxp"
-```
-
-For a package, the same script builds static libraries for Linux and macOS.
-The program then does not need the FreeRDP package of the system:
-
-| Target | Where to start the script | Result |
-|---|---|---|
-| `linux` | On Linux, with GCC or Clang (`CC`) | The processor of the computer |
-| `macos11-x86_64`, `macos11-arm64` | On a Mac, with Xcode | macOS 11 and later |
-
-Build for Linux on the oldest system that the package must support, for
-example Debian 12. For one macOS program with the two processors, build each
-of them, and then join them with `lipo`. These libraries do not use Kerberos,
-smart cards or the sound system of the computer. The client can still get the
-sound of the server.
-
-Windows XP is the oldest system for FreeRDP. Windows 95, 98, ME and 2000 do not
-have the functions that it needs. Use `solidvnc::rdp_native` there. The library is not ready for iPhone
-and Android.
 
 ## Build for old Windows and macOS with clang-retro
 
@@ -189,5 +148,4 @@ add_subdirectory(core)
 target_link_libraries(my_viewer PRIVATE solidvnc::rfb)
 ```
 
-For RDP, set `SOLIDVNC_RDP` to `ON` before `add_subdirectory()`, and also link
-with `solidvnc::rdp`. For our own RDP client, link with `solidvnc::rdp_native`.
+For RDP, also link with `solidvnc::rdp`.

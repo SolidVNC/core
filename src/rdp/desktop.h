@@ -9,7 +9,7 @@
 #include <vector>
 
 #include "bitmap.h"
-#include "../input.h"
+#include "input.h"
 #include "clipboard_channel.h"
 #include "display_channel.h"
 #include "graphics/graphics_channel.h"

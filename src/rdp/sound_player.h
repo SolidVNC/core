@@ -6,7 +6,7 @@
 #include <utility>
 #include <vector>
 
-#include "../samples.h"
+#include "samples.h"
 #include "pdu.h"
 
 namespace solidvnc::rdp {

@@ -162,25 +162,6 @@ TEST_CASE("The catchphrase of a certificate never changes") {
     CHECK(identity.catchphrase == "spender overuse backed pants unbalance");
 }
 
-TEST_CASE("The identity of a PEM certificate is the same as that of the connection") {
-    const tls::Credentials credentials = tls::Credentials::generate("office");
-    const std::string first = credentials.certificatePem();
-    const ServerIdentity expected = credentials.identity();
-    std::string windows;
-    for (const char c : first) {
-        if (c == '\n') windows += '\r';
-        windows += c;
-    }
-    const std::string chain = first + tls::Credentials::generate("other").certificatePem();
-    for (const std::string& text : {first, windows, chain}) {
-        const ServerIdentity identity = tls::identityFromPem(text);
-        CHECK(identity.fingerprint == expected.fingerprint);
-        CHECK(identity.catchphrase == expected.catchphrase);
-        CHECK(identity.subject == "office");
-    }
-    CHECK_THROWS_AS(tls::identityFromPem("no certificate"), EncryptionError);
-}
-
 TEST_CASE("The list of known servers finds a changed certificate") {
     const ServerIdentity first = tls::Credentials::generate("a").identity();
     const ServerIdentity second = tls::Credentials::generate("a").identity();

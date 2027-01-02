@@ -1,104 +1,165 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-SolidVNC-Commercial
 #include <doctest/doctest.h>
-#include <freerdp/codec/audio.h>
 
-#include <cstdint>
-#include <vector>
+#include <memory>
+#include <span>
 
-#include "sound.h"
+#include "rdp_server.h"
+#include "samples.h"
+#include "solidvnc/base/recording.h"
 
 using namespace solidvnc;
+using namespace solidvnc::test;
 using namespace solidvnc::rdp;
 
 namespace {
 
-rdpsndDevicePlugin* registered = nullptr;  ///< The device that FreeRDP would use.
-
-/** A sound device with a log of its samples. */
-class TestSound {
+/** Keeps the sound of a session. */
+class Viewer final : public SessionListener {
 public:
-    TestSound() {
-        FREERDP_RDPSND_DEVICE_ENTRY_POINTS channel{};
-        channel.pRegisterRdpsndDevice = [](rdpsndPlugin*, rdpsndDevicePlugin* newDevice) {
-            registered = newDevice;
-        };
-        REQUIRE(sound_.attach(channel) == 0);
-        device = registered;
+    void onSound(const SoundFormat& format, std::span<const std::int16_t> samples) override {
+        formats.push_back(format);
+        sound.insert(sound.end(), samples.begin(), samples.end());
     }
-    ~TestSound() { device->Free(device); }
 
-    /**
-     * Play some bytes.
-     * @param data  The bytes.
-     */
-    void play(const std::vector<BYTE>& data) { device->Play(device, data.data(), data.size()); }
+    std::vector<SoundFormat> formats;
+    std::vector<std::int16_t> sound;
+};
 
-    rdpsndDevicePlugin* device;
-    SoundFormat format;
-    std::vector<std::int16_t> samples;
-
-private:
-    Sound sound_{[this](const SoundFormat& newFormat, std::span<const std::int16_t> data) {
-        format = newFormat;
-        samples.insert(samples.end(), data.begin(), data.end());
-    }};
+/** The result of a session with sound. */
+struct Result {
+    Viewer viewer;
+    EndReason reason = EndReason::InternalError;
+    std::vector<Bytes> answers;  ///< The messages of the client.
 };
 
 /**
- * Make a format.
- * @param tag       The type of the data.
+ * Operate a session with sound.
+ * @param messages  The messages of the server on the channel of the sound.
+ */
+std::unique_ptr<Result> play(const std::vector<PduWriter>& messages) {
+    RdpServer server({10, 10}, 32, true);
+    for (const PduWriter& message : messages) server.sendVirtual(kRdpSound, message.data());
+    auto stream = std::make_unique<ReplayStream>(server.data());
+    const ReplayStream& replay = *stream;
+    ClientOptions options;
+    options.sound = true;
+    auto result = std::make_unique<Result>();
+    PlainRdpSession session(std::move(stream), result->viewer, options);
+    result->reason = session.run().reason;
+    result->answers = virtualMessages(replay.written(), kRdpSound);
+    return result;
+}
+
+/**
+ * Add the description of a format.
+ * @param out       The destination.
+ * @param type      The number of the format.
  * @param channels  The number of channels.
  * @param rate      The samples in each second.
  * @param bits      The bits of a sample.
+ * @param more      The number of bytes after the description.
  */
-AUDIO_FORMAT makeFormat(UINT16 tag, UINT16 channels, UINT32 rate, UINT16 bits) {
-    AUDIO_FORMAT format{};
-    format.wFormatTag = tag;
-    format.nChannels = channels;
-    format.nSamplesPerSec = rate;
-    format.wBitsPerSample = bits;
-    return format;
+void addFormat(PduWriter& out, std::uint32_t type, std::uint32_t channels, std::uint32_t rate,
+               std::uint32_t bits, std::uint32_t more = 0) {
+    out.le16(type).le16(channels).le32(rate).le32(rate * channels * bits / 8);
+    out.le16(channels * bits / 8).le16(bits).le16(more).zeros(more);
+}
+
+/**
+ * Make a message.
+ * @param type      The type.
+ * @param contents  The contents.
+ */
+PduWriter makeMessage(std::uint8_t type, const PduWriter& contents) {
+    PduWriter out;
+    out.add({type, 0}).le16(static_cast<std::uint32_t>(contents.size())).add(contents.data());
+    return out;
+}
+
+/** Make the list of a server: a compressed format, and two formats without compression. */
+PduWriter makeFormats() {
+    PduWriter list;
+    list.zeros(14).le16(3).add({0xFF}).le16(8).zeros(1);
+    addFormat(list, 0x11, 2, 22050, 4, 2);
+    addFormat(list, 1, 2, 44100, 16);
+    addFormat(list, 1, 1, 8000, 16);
+    return makeMessage(7, list);
 }
 
 }  // namespace
 
-TEST_CASE("The sound device gives the samples and the format") {
-    TestSound sound;
-    const AUDIO_FORMAT stereo = makeFormat(WAVE_FORMAT_PCM, 2, 48000, 16);
-    REQUIRE(sound.device->Open(sound.device, &stereo, 0));
-    sound.play({0x01, 0x00, 0xFF, 0xFF, 0x00, 0x80, 0xFF, 0x7F, 0x55});
-    CHECK(sound.format == SoundFormat{48000, 2});
-    // The last byte is not a full sample.
-    CHECK(sound.samples == std::vector<std::int16_t>{1, -1, -32768, 32767});
-}
-
-TEST_CASE("The sound device uses the volume of each channel") {
-    TestSound sound;
-    const AUDIO_FORMAT stereo = makeFormat(WAVE_FORMAT_PCM, 2, 44100, 16);
-    REQUIRE(sound.device->Open(sound.device, &stereo, 0));
-    CHECK(sound.device->GetVolume(sound.device) == 0xFFFFFFFF);
-    REQUIRE(sound.device->SetVolume(sound.device, 0x0000FFFF));  // Only the left channel.
-    sound.play({0x00, 0x80, 0x00, 0x80});
-    CHECK(sound.samples == std::vector<std::int16_t>{-32768, 0});
-}
-
-TEST_CASE("The sound device accepts only formats that it can give to the listener") {
-    TestSound sound;
-    const auto accepts = [&](AUDIO_FORMAT format) {
-        return sound.device->FormatSupported(sound.device, &format) &&
-               sound.device->Open(sound.device, &format, 0);
+TEST_CASE("An RDP client selects the sound formats that it can play") {
+    const auto result = play({makeFormats(), makeMessage(6, PduWriter().le16(99).le16(0))});
+    CHECK(result->reason == EndReason::ServerClosed);
+    PduWriter expected;
+    expected.le32(3).le32(0xFFFFFFFF).le32(0).le16(0).le16(2).zeros(1).le16(6).zeros(1);
+    addFormat(expected, 1, 2, 44100, 16);
+    addFormat(expected, 1, 1, 8000, 16);
+    REQUIRE(result->answers.size() == 3);
+    const auto same = [&](std::size_t i, const PduWriter& message) {
+        return std::equal(result->answers[i].begin(), result->answers[i].end(),
+                          message.data().begin(), message.data().end());
     };
-    CHECK(accepts(makeFormat(WAVE_FORMAT_PCM, 1, 8000, 16)));
-    CHECK_FALSE(accepts(makeFormat(WAVE_FORMAT_PCM, 2, 44100, 8)));
-    CHECK_FALSE(accepts(makeFormat(WAVE_FORMAT_PCM, 0, 44100, 16)));
-    CHECK_FALSE(accepts(makeFormat(WAVE_FORMAT_PCM, 6, 44100, 16)));
-    CHECK_FALSE(accepts(makeFormat(WAVE_FORMAT_PCM, 2, 0, 16)));
-    const AUDIO_FORMAT compressed = makeFormat(WAVE_FORMAT_DVI_ADPCM, 2, 22050, 4);
-    CHECK_FALSE(accepts(compressed));
+    CHECK(same(0, makeMessage(7, expected)));
+    CHECK(same(1, makeMessage(12, PduWriter().le16(2).le16(0))));
+    CHECK(same(2, makeMessage(6, PduWriter().le16(99).le16(0))));
+}
 
-    // FreeRDP decompresses the other formats to this format.
-    AUDIO_FORMAT format{};
-    REQUIRE(sound.device->DefaultFormat(sound.device, &compressed, &format));
-    CHECK(accepts(format));
-    CHECK(format.nAvgBytesPerSec == 22050 * 4);
+TEST_CASE("An RDP client plays the two types of sound blocks and confirms them") {
+    const PduWriter info = PduWriter().le16(1000).le16(0).add({7, 0, 0, 0}).le16(1).le16(2);
+    const PduWriter full =
+        PduWriter().le16(1001).le16(1).add({8, 0, 0, 0}).le32(5).le16(5).le16(0xFFFF);
+    const auto result = play({makeFormats(), makeMessage(2, info),
+                              PduWriter().zeros(4).le16(3).le16(4), makeMessage(13, full)});
+    CHECK(result->reason == EndReason::ServerClosed);
+    CHECK(result->viewer.formats == std::vector{SoundFormat{44100, 2}, SoundFormat{8000, 1}});
+    CHECK(result->viewer.sound == std::vector<std::int16_t>{1, 2, 3, 4, 5, -1});
+    REQUIRE(result->answers.size() == 4);
+    CHECK(result->answers[2] == Bytes{5, 0, 4, 0, 0xE8, 3, 7, 0});
+    CHECK(result->answers[3] == Bytes{5, 0, 4, 0, 0xE9, 3, 8, 0});
+}
+
+TEST_CASE("An RDP client plays the sound of a dynamic channel") {
+    RdpServer server({10, 10}, 32, true);
+    /** Send a message on the dynamic channel 5. */
+    const auto send = [&](std::uint8_t command, ByteView contents) {
+        server.sendVirtual(kRdpDynamic, PduWriter().add({command, 5}).add(contents).data());
+    };
+    PduWriter name;
+    name.text("AUDIO_PLAYBACK_DVC").u8(0);
+    send(0x10, name.data());
+    send(0x30, makeFormats().data());
+    send(0x30, makeMessage(13, PduWriter().le16(1).le16(1).add({9, 0, 0, 0}).le32(5).le16(77)).data());
+    auto stream = std::make_unique<ReplayStream>(server.data());
+    const ReplayStream& replay = *stream;
+    ClientOptions options;
+    options.sound = true;
+    Viewer viewer;
+    PlainRdpSession session(std::move(stream), viewer, options);
+    CHECK(session.run().reason == EndReason::ServerClosed);
+    CHECK(viewer.sound == std::vector<std::int16_t>{77});
+    const std::vector<Bytes> answers = virtualMessages(replay.written(), kRdpDynamic);
+    REQUIRE(answers.size() == 4);
+    CHECK(answers[0] == Bytes{0x10, 5, 0, 0, 0, 0});
+    CHECK(answers[3] == Bytes{0x30, 5, 5, 0, 4, 0, 1, 0, 9, 0});
+}
+
+TEST_CASE("An RDP client uses the volume of each sound channel") {
+    SampleReader reader;
+    const Bytes data{0x00, 0x80, 0x00, 0x80, 0x55};
+    const auto read = [&] {
+        const std::span<const std::int16_t> samples = reader.read(data, 2);
+        return std::vector<std::int16_t>(samples.begin(), samples.end());
+    };
+    // The last byte is not a full sample.
+    CHECK(read() == std::vector<std::int16_t>{-32768, -32768});
+    reader.setVolume(0x0000FFFF);  // Only the left channel.
+    CHECK(read() == std::vector<std::int16_t>{-32768, 0});
+}
+
+TEST_CASE("An RDP client refuses a sound format that it did not select") {
+    const PduWriter block = PduWriter().le16(0).le16(2).add({1, 0, 0, 0}).le32(0).le32(0);
+    CHECK(play({makeFormats(), makeMessage(13, block)})->reason == EndReason::ProtocolError);
+    CHECK(play({makeMessage(13, block)})->reason == EndReason::ProtocolError);
 }

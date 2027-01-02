@@ -66,19 +66,11 @@ change this. TigerVNC servers have no certificate in their default settings.
 
 ### Encryption of RDP
 
-[Our own RDP client](rdp.md#security) uses `solidvnc::tls`. It follows all of
+[The RDP client](rdp.md#security) uses `solidvnc::tls`. It follows all of
 the rules above. It also permits the CBC ciphers of TLS 1.2 as the last
 choice, because Windows 7 and 8 need them (`ClientSettings::oldCiphers`).
 
-The other RDP client uses FreeRDP. FreeRDP encrypts RDP connections with OpenSSL, and not with `solidvnc::tls`.
-The identity and the catchphrase of the server are the same as with VNC,
-because `tls::identityFromPem()` makes them from the certificate.
-
-- The client refuses the old RDP encryption, which has no certificate.
-- FreeRDP does not tell which cipher it uses. `SecurityInfo` thus gives 128
-  bits, which is the minimum.
-- `rdp::ClientOptions::minimumKeyBits` with the value 256 permits only TLS 1.2
-  with AES-256 or ChaCha20. The client cannot limit the ciphers of TLS 1.3.
+The client refuses the old RDP encryption, which has no certificate.
 
 ## The identity of a server
 

@@ -62,16 +62,18 @@ solidvnc_test(tls tls/test_tls.cpp)
 target_include_directories(test_tls PRIVATE ${PROJECT_SOURCE_DIR}/src/tls)
 target_link_libraries(test_tls PRIVATE solidvnc_mbedtls)
 
-solidvnc_test(rdp_native rdp_native/test_bitmap.cpp rdp_native/test_clipboard.cpp
-  rdp_native/test_dynamic_channels.cpp rdp_native/test_graphics.cpp rdp_native/test_input.cpp
-  rdp_native/test_redirection.cpp rdp_native/test_session.cpp rdp_native/test_sign_in.cpp rdp_native/test_sound.cpp)
-target_link_libraries(test_rdp_native PRIVATE solidvnc_rdp_test_support)
+solidvnc_test(rdp rdp/test_bitmap.cpp rdp/test_clipboard.cpp
+  rdp/test_dynamic_channels.cpp rdp/test_graphics.cpp rdp/test_input.cpp
+  rdp/test_redirection.cpp rdp/test_session.cpp rdp/test_sign_in.cpp rdp/test_sound.cpp)
+target_link_libraries(test_rdp PRIVATE solidvnc_rdp_test_support)
 
-if(SOLIDVNC_RDP)
-  solidvnc_test(rdp rdp/test_codecs.cpp rdp/test_graphics.cpp rdp/test_session.cpp
-    rdp/test_sound.cpp)
-  target_include_directories(test_rdp PRIVATE ${PROJECT_SOURCE_DIR}/src/rdp)
-  target_link_libraries(test_rdp PRIVATE solidvnc::rdp solidvnc_rdp_test_support solidvnc_freerdp)
+# FreeRDP is an independent implementation. Only this test uses it.
+option(SOLIDVNC_COMPARE_RDP "Compare the RDP pictures with those of FreeRDP 3 on this computer" OFF)
+if(SOLIDVNC_COMPARE_RDP)
+  find_package(WinPR 3 REQUIRED CONFIG)
+  find_package(FreeRDP 3 REQUIRED CONFIG)
+  solidvnc_test(rdp_compare rdp_compare/test_codecs.cpp rdp_compare/test_graphics.cpp)
+  target_link_libraries(test_rdp_compare PRIVATE solidvnc_rdp_test_support freerdp winpr)
 endif()
 
 solidvnc_test(files files/test_exchange.cpp files/test_local_files.cpp)

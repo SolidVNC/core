@@ -1,264 +1,265 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-SolidVNC-Commercial
-// Our decoders for the graphics pipeline must give the same result as FreeRDP,
-// which is an independent implementation of the same specifications.
 #include <doctest/doctest.h>
-#include <freerdp/codec/clear.h>
-#include <freerdp/codec/planar.h>
-#include <freerdp/codec/progressive.h>
-#include <freerdp/codec/region.h>
-#include <freerdp/codec/rfx.h>
-#include <freerdp/codec/zgfx.h>
-#include <freerdp/settings.h>
 
 #include <cstdlib>
 #include <memory>
-#include <vector>
 
-#include "bulk.h"
 #include "clear_codec.h"
-#include "graphics/bulk.h"
-#include "graphics/clear_codec.h"
-#include "graphics/planar.h"
-#include "graphics/progressive.h"
-#include "graphics/remote_fx.h"
+#include "graphics_server.h"
 #include "remote_fx.h"
 #include "screens.h"
+#include "solidvnc/base/recording.h"
 
 using namespace solidvnc;
 using namespace solidvnc::test;
+using namespace solidvnc::rdp;
 
 namespace {
 
-/** The two sizes have complete tiles, and parts of tiles. */
-constexpr Size kSizes[] = {{128, 64}, {150, 70}};
+using Command = GraphicsCommand;
 
-/** FreeRDP uses a faster calculation for the colors, which is not as exact. */
-constexpr int kTolerance = 2;
+constexpr Size kSize{100, 70};
 
-/** The thread sanitizer does not know the threads of the FreeRDP library. */
-constexpr UINT32 kOneThread = THREADING_FLAGS_DISABLE_THREADS;
+/** Keeps the last picture, and counts the updates. */
+class Viewer final : public SessionListener {
+public:
+    void onUpdate(const Framebuffer& screen, const std::vector<Rect>& damage) override {
+        picture = screen;
+        areas.push_back(damage);
+    }
 
-/** A list of areas of FreeRDP. */
-struct Region {
-    Region() { region16_init(&value); }
-    ~Region() { region16_uninit(&value); }
-    Region(const Region&) = delete;
-    Region& operator=(const Region&) = delete;
-
-    REGION16 value{};
+    Framebuffer picture;
+    std::vector<std::vector<Rect>> areas;
 };
+
+/** The result of a session. */
+struct Result {
+    Viewer viewer;
+    EndReason reason = EndReason::InternalError;
+    std::vector<Bytes> answers;  ///< The messages of the client.
+};
+
+/**
+ * Operate a session.
+ * @param server  The server.
+ */
+std::unique_ptr<Result> play(const RdpServer& server) {
+    auto stream = std::make_unique<ReplayStream>(server.data());
+    const ReplayStream& replay = *stream;
+    auto result = std::make_unique<Result>();
+    ClientOptions options;
+    options.maxPixels = 200 * 200;
+    PlainRdpSession session(std::move(stream), result->viewer, options);
+    result->reason = session.run().reason;
+    result->answers = virtualMessages(replay.written(), kRdpDynamic);
+    return result;
+}
 
 /**
  * Get the largest difference between two pictures, in one color of a pixel.
  * @param a  A picture.
- * @param b  A picture with the same size.
+ * @param b  A picture.
  */
 int difference(const Framebuffer& a, const Framebuffer& b) {
+    REQUIRE(a.size() == b.size());
     int largest = 0;
     for (int y = 0; y < a.size().height; ++y) {
         for (int x = 0; x < a.size().width; ++x) {
             for (int shift = 0; shift < 24; shift += 8) {
-                const int one = static_cast<int>(a.row(y)[x] >> shift & 0xFF);
-                const int two = static_cast<int>(b.row(y)[x] >> shift & 0xFF);
-                largest = std::max(largest, std::abs(one - two));
+                largest = std::max(largest, std::abs(static_cast<int>(a.row(y)[x] >> shift & 0xFF) -
+                                                     static_cast<int>(b.row(y)[x] >> shift & 0xFF)));
             }
         }
     }
     return largest;
 }
 
-/** Get the pixels of a picture as the bytes that FreeRDP uses. */
-BYTE* bytesOf(Framebuffer& picture) { return reinterpret_cast<BYTE*>(picture.row(0)); }
+/** A session with an open graphics pipeline. */
+struct Pipeline {
+    RdpServer server{kSize, 32};
+    GraphicsServer graphics{server, kSize};
 
-/** Decodes progressive RemoteFX with our decoder and with FreeRDP. */
-class ProgressivePair {
-public:
-    /**
-     * Prepare the decoders.
-     * @param size  The size of the surface.
-     */
-    explicit ProgressivePair(Size size) {
-        ours.resize(size);
-        theirs.resize(size);
-        REQUIRE(progressive_create_surface_context(context_.get(), 1, static_cast<UINT32>(size.width),
-                                                   static_cast<UINT32>(size.height)) >= 0);
-    }
-
-    /**
-     * Decode data.
-     * @param data  The data.
-     */
-    void draw(const rdp::Bytes& data) {
-        const Size size = ours.size();
-        std::vector<Rect> damage;
-        decoder_.draw(data, {0, 0, size.width, size.height}, ours, damage);
-        Region region;
-        REQUIRE(progressive_decompress(context_.get(), data.data(), static_cast<UINT32>(data.size()),
-                                       bytesOf(theirs), PIXEL_FORMAT_BGRX32,
-                                       static_cast<UINT32>(size.width) * 4, 0, 0, &region.value, 1,
-                                       ++frame_) >= 0);
-    }
-
-    Framebuffer ours;
-    Framebuffer theirs;
-
-private:
-    rdp::ProgressiveDecoder decoder_;
-    std::unique_ptr<PROGRESSIVE_CONTEXT, decltype(&progressive_context_free)> context_{
-        progressive_context_new_ex(FALSE, kOneThread), progressive_context_free};
-    UINT32 frame_ = 0;
+    /** Get the cause of the end. */
+    EndReason reason() const { return play(server)->reason; }
 };
-
-/**
- * Get some different pictures.
- * @param size  The size.
- */
-std::vector<Framebuffer> pictures(Size size) {
-    return {photoScreen(size), textScreen(size), gradientScreen(size), blockScreen(size, 3, 5)};
-}
 
 }  // namespace
 
-TEST_CASE("Progressive RemoteFX gives the same picture as FreeRDP") {
-    for (const Size size : kSizes) {
-        for (const auto layout : {rdp::BandLayout::Usual, rdp::BandLayout::Extended}) {
-            ProgressivePair pair(size);
-            for (const Framebuffer& picture : pictures(size)) {
-                CAPTURE(size.width);
-                CAPTURE(static_cast<int>(layout));
-                ProgressiveEncoder encoder(layout);
-                pair.draw(encoder.start(picture));
-                CHECK(difference(pair.ours, pair.theirs) <= kTolerance);
-                // The encoder removes the smallest details, thus this is not exact.
-                CHECK(difference(pair.ours, picture) <= 40);
-                pair.draw(encoder.start(picture, 5));
-                CHECK(difference(pair.ours, pair.theirs) <= kTolerance);
-                for (const int missing : {3, 2, 0}) {
-                    CAPTURE(missing);
-                    pair.draw(encoder.upgrade(missing));
-                    // FreeRDP always uses the positions of the extended layout here.
-                    if (layout == rdp::BandLayout::Extended) {
-                        CHECK(difference(pair.ours, pair.theirs) <= kTolerance);
-                    }
-                }
-                CHECK(difference(pair.ours, picture) <= 40);
-                pair.draw(encoder.change(textScreen(size)));
-                if (layout == rdp::BandLayout::Extended) {
-                    CHECK(difference(pair.ours, pair.theirs) <= kTolerance);
-                }
-                CHECK(difference(pair.ours, textScreen(size)) <= 40);
-            }
+TEST_CASE("An RDP client draws each encoding of the graphics pipeline") {
+    for (const auto& [name, encoding] : kGraphicsEncodings) {
+        CAPTURE(name);
+        const bool exact =
+            encoding != GraphicsEncoding::RemoteFx && encoding != GraphicsEncoding::Progressive;
+        for (const Framebuffer& picture : {textScreen(kSize), photoScreen(kSize)}) {
+            Pipeline pipeline;
+            pipeline.graphics.draw(picture, encoding);
+            const auto result = play(pipeline.server);
+            CHECK(result->reason == EndReason::ServerClosed);
+            CHECK(difference(result->viewer.picture, picture) <= (exact ? 0 : 40));
+            REQUIRE(result->answers.size() == 3);
+            CHECK(result->answers[1] == Bytes{0x30, 8, 18, 0, 0, 0, 22, 0, 0, 0, 1, 0, 4, 0, 8, 0, 4,
+                                              0, 0, 0, 0, 0, 0, 0});
+            CHECK(result->answers[2] == Bytes{0x30, 8, 13, 0, 0, 0, 20, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0,
+                                              0, 1, 0, 0, 0});
         }
     }
 }
 
-TEST_CASE("RemoteFX gives the same picture as FreeRDP") {
-    for (const Size size : kSizes) {
-        for (const auto mode : {rdp::RunLengthMode::One, rdp::RunLengthMode::Three}) {
-            for (const Framebuffer& picture : pictures(size)) {
-                CAPTURE(size.width);
-                CAPTURE(static_cast<int>(mode));
-                const rdp::Bytes data = encodeRemoteFx(picture, mode);
-                Framebuffer ours, theirs;
-                ours.resize(size);
-                theirs.resize(size);
-                std::vector<Rect> damage;
-                rdp::RemoteFxDecoder().draw(data, {0, 0, size.width, size.height}, ours, damage);
-                const std::unique_ptr<RFX_CONTEXT, decltype(&rfx_context_free)> context(
-                    rfx_context_new_ex(FALSE, kOneThread), rfx_context_free);
-                REQUIRE(rfx_context_reset(context.get(), static_cast<UINT32>(size.width),
-                                          static_cast<UINT32>(size.height)));
-                Region region;
-                REQUIRE(rfx_process_message(context.get(), data.data(),
-                                            static_cast<UINT32>(data.size()), 0, 0, bytesOf(theirs),
-                                            PIXEL_FORMAT_BGRX32, static_cast<UINT32>(size.width) * 4,
-                                            static_cast<UINT32>(size.height), &region.value));
-                CHECK(difference(ours, theirs) <= kTolerance);
-                CHECK(difference(ours, picture) <= 40);
-            }
+TEST_CASE("Progressive RemoteFX makes a picture better") {
+    const Framebuffer picture = photoScreen(kSize);
+    for (const auto layout : {BandLayout::Usual, BandLayout::Extended}) {
+        int last = 256;
+        for (const int steps : {0, 1, 2}) {
+            ProgressiveEncoder encoder(layout);
+            Pipeline pipeline;
+            pipeline.graphics.start().drawProgressive(1, encoder.start(picture, 6));
+            if (steps > 0) pipeline.graphics.drawProgressive(1, encoder.upgrade(3));
+            if (steps > 1) pipeline.graphics.drawProgressive(1, encoder.upgrade(0));
+            pipeline.graphics.end();
+            const auto result = play(pipeline.server);
+            CHECK(result->reason == EndReason::ServerClosed);
+            const int now = difference(result->viewer.picture, picture);
+            CHECK(now < last);
+            last = now;
         }
+        CHECK(last <= 40);
     }
 }
 
-TEST_CASE("ClearCodec gives the same picture as FreeRDP") {
-    for (const Size size : kSizes) {
-        ClearEncoder encoder;
-        rdp::ClearCodecDecoder decoder;
-        const std::unique_ptr<CLEAR_CONTEXT, decltype(&clear_context_free)> context(
-            clear_context_new(FALSE), clear_context_free);
-        for (const auto method : {ClearMethod::Runs, ClearMethod::Columns, ClearMethod::Plain,
-                                  ClearMethod::NsCodec, ClearMethod::Palette}) {
-            for (const Framebuffer& picture : pictures(size)) {
-                CAPTURE(size.width);
-                CAPTURE(static_cast<int>(method));
-                if (method == ClearMethod::Palette && difference(picture, textScreen(size)) != 0) {
-                    continue;  // The other pictures have too many colors.
-                }
-                const rdp::Bytes data = encoder.encode(picture, method);
-                Framebuffer ours, theirs;
-                ours.resize(size);
-                theirs.resize(size);
-                std::vector<Rect> damage;
-                decoder.draw(data, {0, 0, size.width, size.height}, ours, damage);
-                const auto width = static_cast<UINT32>(size.width);
-                const auto height = static_cast<UINT32>(size.height);
-                REQUIRE(clear_decompress(context.get(), data.data(), static_cast<UINT32>(data.size()),
-                                         width, height, bytesOf(theirs), PIXEL_FORMAT_BGRX32,
-                                         width * 4, 0, 0, width, height, nullptr) >= 0);
-                CHECK(difference(ours, theirs) == 0);
-                if (method != ClearMethod::NsCodec) CHECK(difference(ours, picture) == 0);
-            }
-        }
+TEST_CASE("Progressive RemoteFX sends the difference from a picture that the server deleted") {
+    const Framebuffer picture = photoScreen(kSize);
+    for (const auto layout : {BandLayout::Usual, BandLayout::Extended}) {
+        ProgressiveEncoder encoder(layout);
+        Pipeline pipeline;
+        GraphicsServer& graphics = pipeline.graphics;
+        graphics.start().drawProgressive(1, encoder.start(textScreen(kSize), 4), 1);
+        graphics.drawProgressive(1, encoder.upgrade(0), 1);
+        graphics.send(Command::DeleteProgressive, {1, 1, 0});
+        graphics.drawProgressive(1, encoder.change(gradientScreen(kSize)), 2);
+        graphics.drawProgressive(1, encoder.change(picture, 5), 3);
+        graphics.drawProgressive(1, encoder.upgrade(2), 3);
+        graphics.drawProgressive(1, encoder.upgrade(0), 3).end();
+        const auto result = play(pipeline.server);
+        CHECK(result->reason == EndReason::ServerClosed);
+        CHECK(difference(result->viewer.picture, picture) <= 40);
     }
 }
 
-TEST_CASE("The planar method with color differences gives the same picture as FreeRDP") {
-    constexpr Size kSize{64, 48};
-    const std::unique_ptr<BITMAP_PLANAR_CONTEXT, decltype(&freerdp_bitmap_planar_context_free)>
-        context(freerdp_bitmap_planar_context_new(0, 64, 64), freerdp_bitmap_planar_context_free);
-    for (const Framebuffer& picture : pictures(kSize)) {
-        for (const int lostBits : {1, 3}) {
-            for (const bool halved : {false, true}) {
-                CAPTURE(lostBits);
-                CAPTURE(halved);
-                const rdp::Bytes data = encodePlanar(picture, lostBits, halved);
-                std::vector<Pixel> pixels;
-                rdp::PlanarDecoder().decode(data, kSize, pixels);
-                Framebuffer ours, theirs;
-                ours.resize(kSize);
-                theirs.resize(kSize);
-                std::copy(pixels.begin(), pixels.end(), ours.row(0));
-                REQUIRE(freerdp_bitmap_decompress_planar(
-                    context.get(), data.data(), static_cast<UINT32>(data.size()), kSize.width,
-                    kSize.height, bytesOf(theirs), PIXEL_FORMAT_BGRX32, kSize.width * 4, 0, 0,
-                    kSize.width, kSize.height, FALSE));
-                CHECK(difference(ours, theirs) == 0);
-            }
+TEST_CASE("An RDP client copies parts of surfaces and uses them again") {
+    Pipeline pipeline;
+    GraphicsServer& graphics = pipeline.graphics;
+    graphics.draw(textScreen(kSize), GraphicsEncoding::Plain).start();
+    graphics.send(Command::CreateSurface, {2, 20, 20}, Bytes{0x20});
+    // Two areas in blue and green, on a surface that is not visible.
+    graphics.send(Command::Fill, {2, 0x00FF, 0, 1, 0, 0, 20, 20});
+    graphics.send(Command::Fill, {2, static_cast<int>(0xFF00), 0, 1, 5, 5, 10, 10});
+    // The second position is partly outside.
+    graphics.send(Command::CopySurface, {2, 1, 0, 0, 20, 20, 2, 10, 10, 90, 60});
+    graphics.send(Command::Store, {2, 0, 0, 0, 0, 7, 4, 4, 11, 11});
+    graphics.send(Command::DeleteSurface, {2});
+    graphics.send(Command::Restore, {7, 1, 2, 50, 30, 98, 0});
+    graphics.send(Command::RemoveStored, {7});
+    // The two areas of this copy have the same surface.
+    graphics.send(Command::CopySurface, {1, 1, 10, 10, 30, 30, 1, 12, 13}).end();
+
+    Framebuffer expected = textScreen(kSize);
+    expected.fill({10, 10, 20, 20}, 0xFF);
+    expected.fill({15, 15, 5, 5}, 0xFF00);
+    expected.fill({90, 60, 10, 10}, 0xFF);
+    expected.fill({95, 65, 5, 5}, 0xFF00);
+    expected.fill({50, 30, 7, 7}, 0xFF);
+    expected.fill({51, 31, 5, 5}, 0xFF00);
+    expected.fill({98, 0, 2, 7}, 0xFF);
+    expected.fill({99, 1, 1, 5}, 0xFF00);
+    expected.copy({12, 13, 20, 20}, {10, 10});
+    const auto result = play(pipeline.server);
+    CHECK(result->reason == EndReason::ServerClosed);
+    CHECK(difference(result->viewer.picture, expected) == 0);
+}
+
+TEST_CASE("An RDP client shows only complete frames") {
+    Pipeline pipeline;
+    pipeline.graphics.send(Command::ShowSurface, {1, 0, 30, 0, 20, 0}).start();
+    pipeline.graphics.send(Command::Fill, {1, 0x1234, 0, 1, 0, 0, 100, 70}).end();
+    pipeline.graphics.start().send(Command::Fill, {1, 0, 0, 1, 0, 0, 100, 70});
+    const auto result = play(pipeline.server);
+    CHECK(result->reason == EndReason::ServerClosed);
+    Framebuffer expected;
+    expected.resize(kSize);
+    expected.fill({30, 20, 70, 50}, 0x1234);
+    CHECK(difference(result->viewer.picture, expected) == 0);
+    CHECK(result->viewer.areas.size() == 1);
+}
+
+TEST_CASE("An RDP client gets a new size from the graphics pipeline") {
+    Pipeline pipeline;
+    const Framebuffer picture = blockScreen({60, 90}, 5, 1);
+    GraphicsServer again(pipeline.server, {60, 90});
+    CHECK(play(pipeline.server)->reason == EndReason::ProtocolError);  // The surface 1 exists.
+    Pipeline second;
+    second.graphics.send(Command::DeleteSurface, {1});
+    second.graphics.send(Command::ResetScreen, {60, 0, 90, 0});
+    second.graphics.send(Command::CreateSurface, {1, 60, 90}, Bytes{0x20});
+    second.graphics.send(Command::ShowSurface, {1, 0, 0, 0, 0, 0});
+    second.graphics.draw(picture, GraphicsEncoding::Clear);
+    const auto result = play(second.server);
+    CHECK(result->reason == EndReason::ServerClosed);
+    CHECK(difference(result->viewer.picture, picture) == 0);
+}
+
+TEST_CASE("ClearCodec uses small pictures again") {
+    constexpr Size kSmall{20, 16};
+    const Framebuffer picture = textScreen(kSmall);
+    ClearEncoder encoder;
+    Pipeline pipeline;
+    pipeline.graphics.start().drawData(1, 8, {0, 0, 20, 16},
+                                       encoder.encode(picture, ClearMethod::Runs, 3999));
+    pipeline.graphics.drawData(1, 8, {50, 40, 20, 16}, encoder.useGlyph(3999)).end();
+    Framebuffer expected;
+    expected.resize(kSize);
+    for (const Point corner : {Point{0, 0}, Point{50, 40}}) {
+        for (int y = 0; y < kSmall.height; ++y) {
+            std::copy_n(picture.row(y), kSmall.width, expected.row(corner.y + y) + corner.x);
         }
+    }
+    CHECK(difference(play(pipeline.server)->viewer.picture, expected) == 0);
+    // A different size, a number that is too large, and a number without a picture.
+    for (const auto& [glyph, width] : {std::pair{3999, 19}, {4000, 20}, {5, 20}}) {
+        Pipeline fresh;
+        ClearEncoder numbers;
+        fresh.graphics.drawData(1, 8, {0, 0, 20, 16}, numbers.encode(picture, ClearMethod::Runs, 3999));
+        fresh.graphics.drawData(1, 8, {0, 0, width, 16}, numbers.useGlyph(glyph));
+        CHECK(fresh.reason() == EndReason::ProtocolError);
     }
 }
 
-TEST_CASE("The RDP 8 compression gives the same data as FreeRDP") {
-    BulkEncoder encoder;
-    rdp::BulkDecoder decoder;
-    const std::unique_ptr<ZGFX_CONTEXT, decltype(&zgfx_context_free)> context(
-        zgfx_context_new(FALSE), zgfx_context_free);
-    // All of the pictures are larger than the history.
-    for (int i = 0; i < 30; ++i) {
-        CAPTURE(i);
-        const Size size{200, 50 + 10 * i};
-        const Framebuffer picture = i % 3 ? textScreen(size, i) : photoScreen(size, 3);
-        const auto* const bytes = reinterpret_cast<const std::uint8_t*>(picture.row(0));
-        const rdp::ByteView message(bytes, static_cast<std::size_t>(size.area()) * 4);
-        const rdp::Bytes data = encoder.encode(message, i % 2 ? 65535 : 20000);
-        const rdp::ByteView ours = decoder.decode(data);
-        CHECK(std::equal(ours.begin(), ours.end(), message.begin(), message.end()));
-        CHECK(data.size() < message.size());
-        BYTE* theirs = nullptr;
-        UINT32 count = 0;
-        REQUIRE(zgfx_decompress(context.get(), data.data(), static_cast<UINT32>(data.size()),
-                                &theirs, &count, 0) >= 0);
-        CHECK(std::equal(ours.begin(), ours.end(), theirs, theirs + count));
-        free(theirs);
-    }
+TEST_CASE("An RDP client refuses incorrect messages of the graphics pipeline") {
+    /** Send one message, and get the cause of the end. */
+    const auto reasonOf = [](Command command, std::initializer_list<int> values) {
+        Pipeline pipeline;
+        pipeline.graphics.send(command, values);
+        return pipeline.reason();
+    };
+    CHECK(reasonOf(Command::Fill, {2, 0, 0, 0}) == EndReason::ProtocolError);
+    CHECK(reasonOf(Command::Fill, {1, 0, 0, 1, 0, 0, 101, 70}) == EndReason::ProtocolError);
+    CHECK(reasonOf(Command::Fill, {1, 0, 0, 1, 5, 0, 4, 70}) == EndReason::ProtocolError);
+    CHECK(reasonOf(Command::Restore, {1, 1, 0}) == EndReason::ProtocolError);
+    CHECK(reasonOf(Command::ShowSurface, {1, 0, 0, 1, 0, 0}) == EndReason::ProtocolError);
+    CHECK(reasonOf(Command::CreateSurface, {2, 300, 300}) == EndReason::LimitExceeded);
+    CHECK(reasonOf(Command::ResetScreen, {300, 0, 300, 0}) == EndReason::LimitExceeded);
+    CHECK(reasonOf(Command::ResetScreen, {0, 0, 300, 0}) == EndReason::LimitExceeded);
+
+    Pipeline encoding;
+    encoding.graphics.drawData(1, 11, {0, 0, 1, 1}, {});
+    CHECK(encoding.reason() == EndReason::ProtocolError);
+
+    Pipeline upgrade;  // The first quality of the tiles is missing.
+    ProgressiveEncoder encoder(BandLayout::Extended);
+    encoder.start(photoScreen(kSize), 2);
+    upgrade.graphics.drawProgressive(1, encoder.upgrade(0));
+    CHECK(upgrade.reason() == EndReason::ProtocolError);
+
+    Pipeline many;  // All of the surfaces together have a limit.
+    for (int i = 2; i < 7; ++i) many.graphics.send(Command::CreateSurface, {i, 200, 200});
+    CHECK(many.reason() == EndReason::LimitExceeded);
 }

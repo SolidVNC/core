@@ -10,7 +10,7 @@
 #include "screens.h"
 #include "solidvnc/base/recording.h"
 #include "solidvnc/base/text.h"
-#include "solidvnc/rdp/native_session.h"
+#include "solidvnc/rdp/client_session.h"
 
 using namespace solidvnc;
 using namespace solidvnc::test;
@@ -133,7 +133,7 @@ public:
             });
             return std::move(client);
         };
-        rdp::NativeSession session({"first", 3390}, connect, viewer);
+        rdp::ClientSession session({"first", 3390}, connect, viewer);
         const SessionResult result = session.run();
         join();
         return result;

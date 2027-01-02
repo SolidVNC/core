@@ -34,7 +34,6 @@ jobs:
       all: ${{ steps.find.outputs.all }}
       retro: ${{ steps.find.outputs.retro }}
       retro_tests: ${{ steps.find.outputs.retro_tests }}
-      freerdp: ${{ steps.find.outputs.freerdp }}
       android: ${{ steps.find.outputs.android }}
     steps:
       - uses: actions/checkout@v7
@@ -44,9 +43,9 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          rfb=false rdp=false ica=false record=false print=false files=false sso=false p2p=false policy=false tls=false all=false freerdp=false android=false
+          rfb=false rdp=false ica=false record=false print=false files=false sso=false p2p=false policy=false tls=false all=false android=false
           if [ -z "$BASE" ]; then
-            all=true freerdp=true android=true
+            all=true android=true
           else
             files=$(git diff --name-only "$BASE...HEAD")
             echo "$files"
@@ -60,10 +59,9 @@ jobs:
             if changed '^((src|include/solidvnc|tests)/(rfb|video)/|tests/data/|tests/interop/[^ikp]|tools/(vnc|probe|CMakeLists)|(fuzz|bench)/)'; then
               rfb=true
             fi
-            if changed '^((src|include/solidvnc|tests)/rdp/|src/sso/kerberos|third_party/freerdp/|tests/(rdp_native|interop/([^ikp]|kerberos))|tools/(rdp|native|probe|CMakeLists)|fuzz/(CMake|make|viewer|fuzz_rdp)|bench/(CMake|loads|bench_rdp))'; then
+            if changed '^((src|include/solidvnc|tests)/rdp/|src/sso/kerberos|tests/(rdp_compare|interop/([^ikp]|kerberos))|tools/(rdp|probe|CMakeLists)|fuzz/(CMake|make|viewer|fuzz_rdp)|bench/(CMake|loads|bench_rdp))'; then
               rdp=true
             fi
-            if changed '^(third_party/freerdp/|cmake/freerdp|\.github/)'; then freerdp=true; fi
             if changed '^((src|include/solidvnc|tests)/ica/|tests/interop/ica|tools/(ica|probe|CMakeLists)|fuzz/(CMake|make|viewer|fuzz_ica)|bench/(CMake|loads|bench_ica))'; then
               ica=true
             fi
@@ -94,7 +92,7 @@ jobs:
           if $sso; then tests+='sso|'; fi
           if $p2p; then tests+='p2p|'; fi
           if $policy; then tests+='policy|'; fi
-          if $rdp; then tests+='rdp|rdp_native|'; fi
+          if $rdp; then tests+='rdp|rdp_compare|'; fi
           if $ica; then tests+='ica|'; fi
           fuzz=
           if $rfb; then fuzz='fuzz_session fuzz_server fuzz_peer fuzz_sign_in'; fi
@@ -106,8 +104,8 @@ jobs:
           if $print; then fuzz+=' fuzz_print'; fi
 
           # The systems that the change has an effect on.
-          retro='{"target":"winxp","sysroot":"win2k-xp","os":"windows-latest","rdp":true},
-                 {"target":"win7-x64","sysroot":"win-vista-x64","os":"windows-latest","rdp":true},
+          retro='{"target":"winxp","sysroot":"win2k-xp","os":"windows-latest"},
+                 {"target":"win7-x64","sysroot":"win-vista-x64","os":"windows-latest"},
                  {"target":"win95","sysroot":"win9x-msvcrt","os":"windows-latest"}'
           retro_tests=$retro
           if $all; then
@@ -124,7 +122,6 @@ jobs:
             echo "all=$all"
             echo "retro=[$(tr -d '\n ' <<<"$retro")]"
             echo "retro_tests=[$(tr -d '\n ' <<<"$retro_tests")]"
-            echo "freerdp=$freerdp"
             echo "android=$android"
           } | tee -a "$GITHUB_OUTPUT"
 
@@ -153,7 +150,7 @@ jobs:
       - name: Build
         run: |
           cmake -B build -G Ninja -DSOLIDVNC_WERROR=ON \
-            -DSOLIDVNC_RDP=${{ needs.changes.outputs.rdp }} ${{ matrix.options }}
+            -DSOLIDVNC_COMPARE_RDP=${{ needs.changes.outputs.rdp }} ${{ matrix.options }}
           targets=$(sed 's/[^|]*/test_&/g; s/|/ /g' <<<"$TESTS")
           if [ "${{ matrix.name }}" = gcc ]; then
             [[ $TESTS != *rfb* ]] || targets="$targets bench_decoders bench_encoders bench_tls bench_video"
@@ -222,24 +219,21 @@ jobs:
         with:
           name: interop-rdp
           packages: >-
-            freerdp3-dev freerdp3-shadow-x11 krb5-kdc krb5-admin-server krb5-user xrdp tigervnc-standalone-server
+            freerdp3-shadow-x11 krb5-kdc krb5-admin-server krb5-user xrdp tigervnc-standalone-server
             xvfb xterm xclip x11-xserver-utils imagemagick openssl
       - name: Build
         run: |
-          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSOLIDVNC_TESTS=OFF -DSOLIDVNC_RDP=ON
-          cmake --build build --target rdpprobe nativeprobe
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSOLIDVNC_TESTS=OFF
+          cmake --build build --target rdpprobe
       - name: Test with the shadow server of FreeRDP
-        run: |
-          tests/interop/rdp.sh build/tools/rdpprobe
-          tests/interop/rdp.sh build/tools/nativeprobe
+        run: tests/interop/rdp.sh build/tools/rdpprobe
       - name: Test the sign-in with Kerberos
         run: |
-          SERVICE=TERMSRV tests/interop/kerberos.sh tests/interop/rdp-kerberos.sh build/tools/nativeprobe
+          SERVICE=TERMSRV tests/interop/kerberos.sh tests/interop/rdp-kerberos.sh build/tools/rdpprobe
       - name: Test with xrdp
         run: |
           sudo systemctl stop xrdp xrdp-sesman || true
           sudo tests/interop/xrdp.sh build/tools/rdpprobe
-          sudo tests/interop/xrdp.sh build/tools/nativeprobe native
 
   fuzz:
     needs: changes
@@ -314,28 +308,17 @@ jobs:
       - name: Install clang-retro
         if: steps.toolchain.outputs.cache-hit != 'true'
         run: curl -fsSL --retry 3 https://clang-retro.github.io/install.sh | sh -s -- ${{ matrix.sysroot }}
-      # FreeRDP needs some minutes, thus the cache keeps the result.
-      - uses: actions/cache@v6
-        id: freerdp
-        if: matrix.rdp
-        with:
-          path: .freerdp
-          key: freerdp-${{ matrix.target }}-${{ hashFiles('third_party/freerdp/**') }}
-      - name: Build FreeRDP
-        if: matrix.rdp && steps.freerdp.outputs.cache-hit != 'true'
-        run: third_party/freerdp/build.sh ${{ matrix.target }} .freerdp
       - name: Build
         run: |
           cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_TOOLCHAIN_FILE=cmake/clang-retro.cmake \
-            -DCLANG_RETRO_TARGET=${{ matrix.target }} -DSOLIDVNC_BENCH=ON \
-            ${{ matrix.rdp && '-DSOLIDVNC_RDP=ON -DSOLIDVNC_FREERDP_ROOT=$PWD/.freerdp' || '' }}
+            -DCLANG_RETRO_TARGET=${{ matrix.target }} -DSOLIDVNC_BENCH=ON
           cmake --build build
       - name: Examine the imports for Windows 95
         if: matrix.target == 'win95'
         run: |
           tool=$(find ~/.local/opt/clang-retro -name check-imports.py | head -n 1)
-          python3 "$tool" build/tests/test_base.exe build/tests/test_tls.exe build/tests/test_rfb.exe build/tests/test_record.exe build/tests/test_print.exe build/tests/test_rdp_native.exe build/tests/test_ica.exe build/tests/test_files.exe build/tests/test_sso.exe build/tests/test_policy.exe build/tools/vncprobe.exe build/tools/vncdemo.exe build/tools/icaprobe.exe build/tools/nativeprobe.exe
+          python3 "$tool" build/tests/test_base.exe build/tests/test_tls.exe build/tests/test_rfb.exe build/tests/test_record.exe build/tests/test_print.exe build/tests/test_rdp.exe build/tests/test_ica.exe build/tests/test_files.exe build/tests/test_sso.exe build/tests/test_policy.exe build/tools/vncprobe.exe build/tools/vncdemo.exe build/tools/icaprobe.exe build/tools/rdpprobe.exe
       - name: Examine the imports for Windows XP
         if: matrix.target == 'winxp'
         run: |
@@ -420,7 +403,7 @@ jobs:
       - name: Test
         run: |
           tests/dos/run.sh build/tests/test_base.exe build/tests/test_tls.exe build/tests/test_files.exe
-          tests/dos/run.sh build/tests/test_rdp_native.exe
+          tests/dos/run.sh build/tests/test_rdp.exe
           DATA=tests/data tests/dos/run.sh build/tests/test_rfb.exe
       - uses: actions/upload-artifact@v7
         with:
@@ -489,7 +472,6 @@ jobs:
           .venv/bin/python tests/classic/run.py --sysroot ~/.local/opt/clang-retro/sysroots/macos-classic \
             --data tests/data --timeout 900 build/tests/test_*.bin
 
-  # Visual Studio has no FreeRDP here. The clang-retro jobs have it for Windows.
   native:
     needs: changes
     if: needs.changes.outputs.all == 'true' || needs.changes.outputs.rdp == 'true'
@@ -503,14 +485,9 @@ jobs:
       - uses: ./.github/actions/prepare
         with:
           name: native-${{ matrix.os }}
-      - name: Install FreeRDP
-        if: runner.os == 'macOS'
-        run: brew install --quiet freerdp
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: 1
       - name: Build
         run: |
-          cmake -B build -DCMAKE_BUILD_TYPE=Release -DSOLIDVNC_WERROR=ON -DSOLIDVNC_BENCH=ON -DSOLIDVNC_RDP=${{ runner.os == 'macOS' }}
+          cmake -B build -DCMAKE_BUILD_TYPE=Release -DSOLIDVNC_WERROR=ON -DSOLIDVNC_BENCH=ON
           cmake --build build --config Release --parallel
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure
@@ -529,7 +506,7 @@ jobs:
           FETCHCONTENT_BASE_DIR: ${{ github.workspace }}/.deps/iphone
       - name: Test with the RDP server of Windows
         if: runner.os == 'Windows'
-        run: tests/interop/windows.ps1 build/tools/Release/nativeprobe.exe pictures
+        run: tests/interop/windows.ps1 build/tools/Release/rdpprobe.exe pictures
       - uses: actions/upload-artifact@v7
         if: always() && runner.os == 'Windows'
         with:
@@ -537,66 +514,6 @@ jobs:
           path: pictures
           if-no-files-found: ignore
           retention-days: 7
-
-  # The packages for Linux and macOS contain FreeRDP as static libraries.
-  # Debian 12 is the oldest Linux for the packages.
-  freerdp:
-    needs: changes
-    if: needs.changes.outputs.freerdp == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { targets: linux, name: linux-x86_64, os: ubuntu-24.04, container: 'debian:12' }
-          - { targets: linux, name: linux-aarch64, os: ubuntu-24.04-arm, container: 'debian:12' }
-          - { targets: macos11-arm64 macos11-x86_64, name: macos11, os: macos-latest }
-    name: freerdp (${{ matrix.name }})
-    runs-on: ${{ matrix.os }}
-    container: ${{ matrix.container }}
-    steps:
-      - name: Install packages
-        if: matrix.container
-        run: |
-          apt-get update -qq
-          apt-get install -y -qq --no-install-recommends \
-            clang-16 cmake ninja-build make perl git libstdc++-12-dev ca-certificates
-          echo CC=clang-16 >>"$GITHUB_ENV"
-          echo CXX=clang++-16 >>"$GITHUB_ENV"
-      - name: Install Ninja
-        if: runner.os == 'macOS'
-        run: command -v ninja || brew install --quiet ninja
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: 1
-      - uses: actions/checkout@v7
-      - uses: actions/cache@v6
-        id: freerdp
-        with:
-          path: .freerdp
-          key: freerdp-package-${{ matrix.name }}-${{ hashFiles('third_party/freerdp/**') }}
-      - name: Build FreeRDP
-        if: steps.freerdp.outputs.cache-hit != 'true'
-        run: for target in ${{ matrix.targets }}; do third_party/freerdp/build.sh "$target" ".freerdp/$target"; done
-      - name: Build
-        run: |
-          for target in ${{ matrix.targets }}; do
-            options=
-            case $target in
-              macos11-*) options="-DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 -DCMAKE_OSX_ARCHITECTURES=${target#macos11-}" ;;
-            esac
-            # Each processor has its own objects of the other libraries.
-            export FETCHCONTENT_BASE_DIR="$PWD/.deps/$target"
-            cmake -B "build/$target" -G Ninja -DCMAKE_BUILD_TYPE=Release -DSOLIDVNC_WERROR=ON \
-              -DSOLIDVNC_RDP=ON "-DSOLIDVNC_FREERDP_ROOT=$PWD/.freerdp/$target" $options
-            cmake --build "build/$target" --target test_rdp rdpprobe
-          done
-      - name: Test
-        run: for target in ${{ matrix.targets }}; do "build/$target/tests/test_rdp"; done
-      - name: Examine the libraries that the program needs
-        run: |
-          for target in ${{ matrix.targets }}; do
-            ${{ runner.os == 'macOS' && 'otool -L' || 'ldd' }} "build/$target/tools/rdpprobe" | tee -a needs.txt
-          done
-          ! grep -E 'freerdp|winpr|libssl|libcrypto|libz|/opt/|/usr/local/' needs.txt
 
   android:
     needs: changes
@@ -642,7 +559,7 @@ jobs:
   # found no free computer.
   result:
     if: always()
-    needs: [changes, linux, interop, interop-rdp, fuzz, retro, retro-test, dos, old-mac, native, freerdp, android, android-test]
+    needs: [changes, linux, interop, interop-rdp, fuzz, retro, retro-test, dos, old-mac, native, android, android-test]
     runs-on: ubuntu-24.04
     steps:
       - name: Examine the results

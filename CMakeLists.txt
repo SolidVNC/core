@@ -6,7 +6,6 @@ option(SOLIDVNC_TESTS "Build the tests" ${PROJECT_IS_TOP_LEVEL})
 option(SOLIDVNC_BENCH "Build the benchmarks" OFF)
 option(SOLIDVNC_FUZZ "Build the fuzz tests (clang only)" OFF)
 option(SOLIDVNC_TOOLS "Build the test client" ${PROJECT_IS_TOP_LEVEL})
-option(SOLIDVNC_RDP "Build the RDP library, which needs FreeRDP 3" OFF)
 option(SOLIDVNC_WERROR "Stop the build on a compiler warning" OFF)
 option(SOLIDVNC_SYSTEM_ZLIB "Use the zlib of the system" OFF)
 set(SOLIDVNC_SANITIZE "" CACHE STRING "Sanitizers for all targets, for example address,undefined")
@@ -269,57 +268,43 @@ solidvnc_library(ica
   src/ica/wire_reader.cpp)
 target_link_libraries(solidvnc_ica PUBLIC solidvnc::base)
 
-# Our own RDP client. It will replace solidvnc_rdp, which uses FreeRDP.
-solidvnc_library(rdp_native
+solidvnc_library(rdp
+  src/rdp/bitmap.cpp
+  src/rdp/client_session.cpp
+  src/rdp/clipboard_channel.cpp
+  src/rdp/credssp.cpp
+  src/rdp/der.cpp
+  src/rdp/desktop.cpp
+  src/rdp/display_channel.cpp
+  src/rdp/dynamic_channels.cpp
+  src/rdp/graphics/bulk.cpp
+  src/rdp/graphics/clear_codec.cpp
+  src/rdp/graphics/graphics_channel.cpp
+  src/rdp/graphics/nscodec.cpp
+  src/rdp/graphics/planar.cpp
+  src/rdp/graphics/progressive.cpp
+  src/rdp/graphics/remote_fx.cpp
+  src/rdp/graphics/tiles.cpp
+  src/rdp/graphics/wavelet.cpp
   src/rdp/input.cpp
+  src/rdp/license.cpp
+  src/rdp/mcs.cpp
+  src/rdp/ntlm.cpp
+  src/rdp/old_crypto.cpp
+  src/rdp/pdu.cpp
   src/rdp/pointer.cpp
+  src/rdp/pointers.cpp
+  src/rdp/redirection.cpp
   src/rdp/samples.cpp
-  src/rdp/windows_text.cpp
-  src/rdp/native/bitmap.cpp
-  src/rdp/native/clipboard_channel.cpp
-  src/rdp/native/credssp.cpp
-  src/rdp/native/der.cpp
-  src/rdp/native/desktop.cpp
-  src/rdp/native/display_channel.cpp
-  src/rdp/native/dynamic_channels.cpp
-  src/rdp/native/graphics/bulk.cpp
-  src/rdp/native/graphics/clear_codec.cpp
-  src/rdp/native/graphics/graphics_channel.cpp
-  src/rdp/native/graphics/nscodec.cpp
-  src/rdp/native/graphics/planar.cpp
-  src/rdp/native/graphics/progressive.cpp
-  src/rdp/native/graphics/remote_fx.cpp
-  src/rdp/native/graphics/tiles.cpp
-  src/rdp/native/graphics/wavelet.cpp
-  src/rdp/native/license.cpp
-  src/rdp/native/mcs.cpp
-  src/rdp/native/native_session.cpp
-  src/rdp/native/ntlm.cpp
-  src/rdp/native/old_crypto.cpp
-  src/rdp/native/pdu.cpp
-  src/rdp/native/pointers.cpp
-  src/rdp/native/redirection.cpp
-  src/rdp/native/share.cpp
-  src/rdp/native/sound_player.cpp
-  src/rdp/native/transport.cpp
-  src/rdp/native/virtual_channel.cpp)
-target_include_directories(solidvnc_rdp_native PRIVATE ${PROJECT_SOURCE_DIR}/src/rdp
+  src/rdp/share.cpp
+  src/rdp/sound_player.cpp
+  src/rdp/transport.cpp
+  src/rdp/virtual_channel.cpp
+  src/rdp/windows_text.cpp)
+target_include_directories(solidvnc_rdp PRIVATE ${PROJECT_SOURCE_DIR}/src/rdp
   ${PROJECT_SOURCE_DIR}/src/tls)
-target_link_libraries(solidvnc_rdp_native PUBLIC solidvnc::base solidvnc::tls
+target_link_libraries(solidvnc_rdp PUBLIC solidvnc::base solidvnc::tls
   PRIVATE solidvnc::sso solidvnc_mbedtls)
-
-if(SOLIDVNC_RDP)
-  include(cmake/freerdp.cmake)
-  solidvnc_library(rdp
-    src/rdp/client_session.cpp
-    src/rdp/clipboard.cpp
-    src/rdp/engine.cpp
-    src/rdp/errors.cpp
-    src/rdp/sound.cpp)
-  # The two clients share the keys, the mouse and the usual pointer.
-  target_link_libraries(solidvnc_rdp PUBLIC solidvnc::base
-    PRIVATE solidvnc::rdp_native solidvnc::tls solidvnc_freerdp)
-endif()
 
 if(SOLIDVNC_TOOLS)
   add_subdirectory(tools)

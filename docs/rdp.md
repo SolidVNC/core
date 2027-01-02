@@ -1,36 +1,29 @@
-# Our own RDP client
+# The RDP client
 
-SolidVNC has two RDP clients:
-
-| Library | Class | Protocol code | Systems |
-| --- | --- | --- | --- |
-| `solidvnc::rdp` | `rdp::ClientSession` | FreeRDP | Windows XP and later, macOS, Linux |
-| `solidvnc::rdp_native` | `rdp::NativeSession` | Our own | All systems of SolidVNC, also Windows 95 and DOS |
-
-Our own client replaces FreeRDP. Use `NativeSession` in all new code. The next
-version removes `ClientSession`. The two classes are a `Session` and use
-the same `rdp::ClientOptions`.
+`rdp::ClientSession` is the client side of RDP. The library is `solidvnc::rdp`.
+All of its code is from SolidVNC, and it operates on all systems of SolidVNC,
+also on Windows 95, the classic Mac OS and DOS.
 
 ## Functions
 
-| Function | `NativeSession` | `ClientSession` |
-| --- | --- | --- |
-| Sign-in with NLA (NTLMv2) | Yes | Yes |
-| Sign-in with TLS and without NLA | Yes | Yes |
-| Sign-in with Kerberos | Windows, and Linux with MIT Kerberos | Only with the FreeRDP of the system |
-| A server that sends the user to a different computer | Yes | Yes |
-| Screen with 8, 15, 16, 24 and 32 bits | Yes | 32 bits by default |
-| Keyboard, mouse and mouse pointer | Yes | Yes |
-| License from a server | Yes | Yes |
-| Screen size that the server changes | Yes | Yes |
-| Screen size that the client changes | Yes | Yes |
-| Clipboard, for text | Yes | Yes |
-| Sound | Without compression. This uses more data on a slow network. | Yes |
-| Graphics pipeline: RemoteFX, ClearCodec, NSCodec and planar | Yes, with 32 bits | Yes |
-| H.264 in the graphics pipeline | No | No |
-| Printers, local disks, gateway | No | No |
+| Function | Supported |
+| --- | --- |
+| Sign-in with NLA (NTLMv2) | Yes |
+| Sign-in with TLS and without NLA | Yes |
+| Sign-in with Kerberos | Windows, and Linux with MIT Kerberos |
+| A server that sends the user to a different computer | Yes |
+| Screen with 8, 15, 16, 24 and 32 bits | Yes |
+| Keyboard, mouse and mouse pointer | Yes |
+| License from a server | Yes |
+| Screen size that the server changes | Yes |
+| Screen size that the client changes | Yes |
+| Clipboard, for text | Yes |
+| Sound | Without compression. This uses more data on a slow network. |
+| Graphics pipeline: RemoteFX, ClearCodec, NSCodec and planar | Yes, with 32 bits |
+| H.264 in the graphics pipeline | No |
+| Printers, local disks, gateway | No |
 
-With 32 bits, `NativeSession` tells the server that it has the graphics
+With 32 bits, `ClientSession` tells the server that it has the graphics
 pipeline. Windows 8 and Windows Server 2012 and later use it. All other servers
 send bitmaps, and a screen with less than 32 bits always gets bitmaps.
 
@@ -48,7 +41,7 @@ rdp::ClientOptions options;
 options.desktopSize = {1024, 768};
 options.colorBits = 16;  // Less data, for a slow network or an old computer.
 const auto connect = [](const Endpoint& server) { return TcpStream::connect(server); };
-rdp::NativeSession session({"example-pc", rdp::kDefaultPort}, connect, listener, options);
+rdp::ClientSession session({"example-pc", rdp::kDefaultPort}, connect, listener, options);
 SessionResult result = session.run();
 ```
 
@@ -80,7 +73,7 @@ account after some failures. An account without a domain always uses NTLMv2.
 
 A group of servers usually has one address. The first server selects the
 computer, and sends a message with the addresses, the account and the routing
-data. `NativeSession` then closes the connection and connects to the first
+data. `ClientSession` then closes the connection and connects to the first
 address that answers. GNOME Remote Desktop uses the same message to give the
 user the correct session.
 
@@ -91,7 +84,7 @@ user the correct session.
 
 ## The layers
 
-The files are in `src/rdp/native`.
+The files are in `src/rdp`.
 
 | File | Function | Specification |
 | --- | --- | --- |
@@ -113,12 +106,12 @@ The files are in `src/rdp/native`.
 | `sound_channel`, `sound_player` | The sound, without compression | MS-RDPEA |
 | `pointers` | The shapes of the mouse pointer | MS-RDPBCGR |
 
-`input`, `pointer`, `windows_text` and `samples` in `src/rdp` change the keys,
-the mouse events, the shapes, the clipboard text and the sound. The two clients share them.
+`input`, `pointer`, `windows_text` and `samples` change the keys,
+the mouse events, the shapes, the clipboard text and the sound.
 
 ## The graphics pipeline
 
-The files are in `src/rdp/native/graphics`. MS-RDPEGFX is the specification.
+The files are in `src/rdp/graphics`. MS-RDPEGFX is the specification.
 
 | File | Function |
 | --- | --- |
