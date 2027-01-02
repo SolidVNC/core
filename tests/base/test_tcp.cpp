@@ -114,6 +114,20 @@ TEST_CASE("TcpListener uses IPv4 and IPv6 if the system has them") {
     CHECK(listener.accept()->remote().host == "::1");
 }
 
+TEST_CASE("TcpListener finds a port that is free for IPv4 and IPv6") {
+    try {
+        const TcpListener listener({"::1", 0});
+    } catch (const NetworkError&) {
+        // Each free port is good, and old systems cannot open many sockets.
+        MESSAGE("This system has no IPv6.");
+        return;
+    }
+    // Use many ports with IPv4 only. Then some of the free IPv6 ports are not free for IPv4.
+    std::vector<std::unique_ptr<TcpListener>> others;
+    for (int i = 0; i < 100; ++i) others.push_back(std::make_unique<TcpListener>(Endpoint{"127.0.0.1", 0}));
+    for (int i = 0; i < 1000; ++i) CHECK(TcpListener({"", 0}).port() != 0);
+}
+
 TEST_CASE("TcpListener refuses a port that is in use") {
     const TcpListener listener({"127.0.0.1", 0});
     CHECK_THROWS_AS(TcpListener({"127.0.0.1", listener.port()}), NetworkError);
@@ -133,7 +147,7 @@ TEST_CASE("TcpStream::connect stops while a computer does not answer") {
     const Endpoint address{"127.0.0.1", listener.port()};
     std::vector<std::unique_ptr<TcpStream>> queue;
     const auto fill = [&] {
-        for (int i = 0; i < 64; ++i) {
+        for (int i = 0; i < 512; ++i) {
             queue.push_back(TcpStream::connect(address, std::chrono::milliseconds(200)));
         }
     };
