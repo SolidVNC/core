@@ -115,10 +115,10 @@ TEST_CASE("TcpListener uses IPv4 and IPv6 if the system has them") {
 }
 
 TEST_CASE("TcpListener finds a port that is free for IPv4 and IPv6") {
-    // Use many ports with IPv4 only. Then the free IPv6 ports are often not free for IPv4.
+    // Use many ports with IPv4 only. Then some of the free IPv6 ports are not free for IPv4. Mac OS 9 has 256 files.
     std::vector<std::unique_ptr<TcpListener>> others;
-    for (int i = 0; i < 400; ++i) others.push_back(std::make_unique<TcpListener>(Endpoint{"127.0.0.1", 0}));
-    for (int i = 0; i < 200; ++i) CHECK(TcpListener({"", 0}).port() != 0);
+    for (int i = 0; i < 100; ++i) others.push_back(std::make_unique<TcpListener>(Endpoint{"127.0.0.1", 0}));
+    for (int i = 0; i < 800; ++i) CHECK(TcpListener({"", 0}).port() != 0);
 }
 
 TEST_CASE("TcpListener refuses a port that is in use") {
