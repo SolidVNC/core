@@ -344,6 +344,8 @@ RecordingNotice ServerSession::announceRecording(bool on) {
     return peer_->announceRecording(on);
 }
 
+void ServerSession::setNetworkCards(std::vector<NetworkCard> cards) { peer_->setNetworkCards(std::move(cards)); }
+
 void ServerSession::permit(Feature features) { peer_->permit(features); }
 
 void ServerSession::wakeSender() {

@@ -4,10 +4,12 @@
 #include <cstdint>
 #include <span>
 #include <string>
+#include <vector>
 
 #include "solidvnc/base/peer_files.h"
 #include "solidvnc/base/printing.h"
 #include "solidvnc/base/sound.h"
+#include "solidvnc/base/wake.h"
 
 namespace solidvnc {
 
@@ -61,6 +63,14 @@ public:
      * @param printer  The printer. Its name is empty if there is none.
      */
     virtual void onPrinterChanged(const Printer& printer) { static_cast<void>(printer); }
+
+    /**
+     * The server told its network cards. Only a client gets this event. Keep
+     * the cards with the address of the computer, to start it with
+     * wakeComputer() when it sleeps.
+     * @param cards  The cards. The list is empty if the computer cannot wake.
+     */
+    virtual void onNetworkCards(const std::vector<NetworkCard>& cards) { static_cast<void>(cards); }
 
     // The events of the file transfers. Do not wait for the disk or for a person
     // in these functions, because the picture waits. An event can also come

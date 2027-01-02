@@ -30,6 +30,7 @@ public:
     }
 
     void onRecordingChanged(bool on) override { recording.push_back(on); }
+    void onNetworkCards(const std::vector<NetworkCard>& list) override { cards.push_back(list); }
 
     /**
      * Make a side.
@@ -64,6 +65,7 @@ public:
     int changes = 0;
     std::vector<std::string> chat;
     std::vector<bool> recording;
+    std::vector<std::vector<NetworkCard>> cards;
     std::vector<SoundFormat> formats;
     std::vector<std::int16_t> sound;
     PeerChannel channel;
@@ -276,4 +278,33 @@ TEST_CASE("Each side tells the other side about a recording") {
     SUBCASE("A message without its value") {
         CHECK_THROWS_AS(client.read(0, W().u8(2)), ProtocolError);
     }
+}
+
+TEST_CASE("The server tells the client how to start the computer") {
+    Side server(PeerSide::Server, Feature::None);
+    Side client(PeerSide::Client, Feature::None);
+    std::vector<NetworkCard> cards{{{1, 2, 3, 4, 5, 6}, {10, 0, 0, 255}}, {{7, 8, 9, 10, 11, 12}, {192, 168, 1, 255}}};
+    server.channel.setNetworkCards(cards);
+    CHECK_FALSE(server.channel.hasOutput());
+    server.channel.start();
+    server.next();  // The features.
+    const Bytes message = server.next();
+    CHECK(message == Bytes{3, 2, 1, 2, 3, 4, 5, 6, 10, 0, 0, 255, 7, 8, 9, 10, 11, 12, 192, 168, 1, 255});
+    client.read(0, W().bytes(message));
+    REQUIRE(client.cards.size() == 1);
+    CHECK(client.cards.front() == cards);
+    server.read(0, W().bytes(message));
+    CHECK(server.cards.empty());  // A client cannot tell cards.
+
+    server.channel.setNetworkCards(cards);
+    CHECK_FALSE(server.channel.hasOutput());
+    cards.resize(100);
+    server.channel.setNetworkCards(cards);
+    client.read(0, W().bytes(server.next()));
+    CHECK(client.cards.back().size() == kMaxNetworkCards);
+    server.channel.setNetworkCards({});
+    client.read(0, W().bytes(server.next()));
+    CHECK(client.cards.back().empty());
+    CHECK_THROWS_AS(client.read(0, W().u8(3)), ProtocolError);
+    CHECK_THROWS_AS(client.read(0, W().u8(3).u8(2).bytes(Bytes(19))), ProtocolError);
 }

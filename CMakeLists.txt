@@ -49,7 +49,8 @@ solidvnc_library(base
   src/base/tcp_stream.cpp
   src/base/text.cpp
   src/base/udp_socket.cpp
-  src/base/unicode.cpp)
+  src/base/unicode.cpp
+  src/base/wake.cpp)
 target_link_libraries(solidvnc_base PUBLIC Threads::Threads)
 
 # The memory functions for old systems. The other systems build the heap for the tests.
