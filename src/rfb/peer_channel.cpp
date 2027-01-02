@@ -37,7 +37,7 @@ void PeerChannel::start() {
     if (std::exchange(started_, true)) return;
     putFeatures();
     if (recording_) putRecording();
-    if (!cards_.empty()) putNetworkCards();
+    if (cards_) putNetworkCards();
 }
 
 void PeerChannel::permit(Feature permitted) {
@@ -208,8 +208,8 @@ void PeerChannel::putRecording() {
 
 void PeerChannel::putNetworkCards() {
     ByteWriter data;
-    data.u8(kNetworkCards).u8(static_cast<std::uint8_t>(cards_.size()));
-    for (const NetworkCard& card : cards_) data.bytes(card.address).bytes(card.broadcast);
+    data.u8(kNetworkCards).u8(static_cast<std::uint8_t>(cards_->size()));
+    for (const NetworkCard& card : *cards_) data.bytes(card.address).bytes(card.broadcast);
     put(Part::Control, data);
 }
 

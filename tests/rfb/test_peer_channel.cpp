@@ -302,7 +302,8 @@ TEST_CASE("The server tells the client how to start the computer") {
     server.channel.setNetworkCards(cards);
     client.read(0, W().bytes(server.next()));
     CHECK(client.cards.back().size() == kMaxNetworkCards);
-    client.read(0, W().u8(3).u8(0));
+    server.channel.setNetworkCards({});
+    client.read(0, W().bytes(server.next()));
     CHECK(client.cards.back().empty());
     CHECK_THROWS_AS(client.read(0, W().u8(3)), ProtocolError);
     CHECK_THROWS_AS(client.read(0, W().u8(3).u8(2).bytes(Bytes(19))), ProtocolError);

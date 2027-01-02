@@ -6,6 +6,7 @@
 #include <deque>
 #include <functional>
 #include <mutex>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -91,7 +92,7 @@ public:
 
     /**
      * Tell the client the network cards that can start the server.
-     * @param cards  The cards. Only the first kMaxNetworkCards are used.
+     * @param cards  The cards, or an empty list if the server cannot wake. Only the first kMaxNetworkCards are used.
      */
     void setNetworkCards(std::vector<NetworkCard> cards);
 
@@ -215,7 +216,7 @@ private:
     bool started_ = false;    ///< The other side has the channel.
     bool recording_ = false;  ///< This side records.
     Printer printer_;         ///< The printer of the client, on the two sides.
-    std::vector<NetworkCard> cards_;  ///< The network cards of the server.
+    std::optional<std::vector<NetworkCard>> cards_;  ///< The network cards of the server, or nothing before they are known.
     std::deque<ByteWriter> output_;
     SoundSender sound_;
     std::deque<FilePart> parts_;

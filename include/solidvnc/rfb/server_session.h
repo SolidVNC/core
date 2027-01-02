@@ -315,7 +315,7 @@ public:
     /**
      * Tell the client the network cards that can start this computer. Any
      * time is correct, because the session sends the message when it can.
-     * @param cards  The cards, with up to kMaxNetworkCards.
+     * @param cards  The cards, with up to kMaxNetworkCards. An empty list tells that the computer cannot wake.
      */
     void setNetworkCards(std::vector<NetworkCard> cards);
 
