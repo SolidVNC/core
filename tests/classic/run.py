@@ -214,6 +214,9 @@ def simulate(tools, program, files, timeout, screen=None):
         # The real system does not accept a full old name with a new name that has no folder.
         ("                new = folder + \":\" + new\n            if n not in self.files:\n",
          "                err = -37\n            elif n not in self.files:\n"),
+        # MacTCP permits packets to all computers of a network without an option.
+        ("st[\"udp\"].sendto(",
+         "st[\"udp\"].setsockopt(so.SOL_SOCKET, so.SO_BROADCAST, 1); st[\"udp\"].sendto("),
         ("    uc.hook_add(UC_HOOK_CODE, on_code)\n",
          "    uc.hook_add(UC_HOOK_CODE, on_code, begin=THREAD_END, end=MEM_SIZE)\n"),
         ("        pc = uc.reg_read(UC_M68K_REG_PC)\n        print(f\"sim68k: CPU",
