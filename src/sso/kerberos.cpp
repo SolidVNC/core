@@ -35,7 +35,51 @@ private:
     std::vector<std::uint8_t> first_;
 };
 
+/** A sign-in whose first token is ready. */
+class ReadySignIn final : public SealedSignIn {
+public:
+    /**
+     * Keep the objects.
+     * @param context  The client side.
+     * @param first    Its first token.
+     */
+    ReadySignIn(std::unique_ptr<KerberosContext> context, std::vector<std::uint8_t> first)
+        : context_(std::move(context)), first_(std::move(first)) {}
+
+    std::vector<std::uint8_t> next(std::span<const std::uint8_t> token) override {
+        if (!first_.empty()) return std::exchange(first_, {});
+        std::vector<std::uint8_t> answer = context_->next(token);
+        complete_ = context_->complete();
+        return answer;
+    }
+    std::vector<std::uint8_t> seal(std::span<const std::uint8_t> message) override {
+        return context_->seal(message);
+    }
+    std::vector<std::uint8_t> unseal(std::span<const std::uint8_t> message) override {
+        return context_->unseal(message);
+    }
+
+private:
+    std::unique_ptr<KerberosContext> context_;
+    std::vector<std::uint8_t> first_;
+};
+
 }  // namespace
+
+std::unique_ptr<SealedSignIn> makePasswordSignIn(const std::string& service, const std::string& host,
+                                                 const PasswordAccount& account) {
+    try {
+        auto context = openPasswordClient(service, host, account);
+        if (!context) return nullptr;
+        std::vector<std::uint8_t> first = context->next({});
+        if (first.empty()) return nullptr;
+        return std::make_unique<ReadySignIn>(std::move(context), std::move(first));
+    } catch (const PasswordError&) {
+        throw;
+    } catch (const AuthenticationError&) {
+        return nullptr;  // The domain does not know the server, or this computer cannot find the domain.
+    }
+}
 
 std::shared_ptr<TokenExchange> makeKerberosTokens(const std::string& host, const SignInBinding& binding) {
     try {

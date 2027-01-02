@@ -60,7 +60,7 @@ jobs:
             if changed '^((src|include/solidvnc|tests)/(rfb|video)/|tests/data/|tests/interop/[^ikp]|tools/(vnc|probe|CMakeLists)|(fuzz|bench)/)'; then
               rfb=true
             fi
-            if changed '^((src|include/solidvnc|tests)/rdp/|third_party/freerdp/|tests/(rdp_native|interop/[^ikp])|tools/(rdp|native|probe|CMakeLists)|fuzz/(CMake|make|viewer|fuzz_rdp)|bench/(CMake|loads|bench_rdp))'; then
+            if changed '^((src|include/solidvnc|tests)/rdp/|src/sso/kerberos|third_party/freerdp/|tests/(rdp_native|interop/([^ikp]|kerberos))|tools/(rdp|native|probe|CMakeLists)|fuzz/(CMake|make|viewer|fuzz_rdp)|bench/(CMake|loads|bench_rdp))'; then
               rdp=true
             fi
             if changed '^(third_party/freerdp/|cmake/freerdp|\.github/)'; then freerdp=true; fi
@@ -222,7 +222,7 @@ jobs:
         with:
           name: interop-rdp
           packages: >-
-            freerdp3-dev freerdp3-shadow-x11 xrdp tigervnc-standalone-server
+            freerdp3-dev freerdp3-shadow-x11 krb5-kdc krb5-admin-server krb5-user xrdp tigervnc-standalone-server
             xvfb xterm xclip x11-xserver-utils imagemagick openssl
       - name: Build
         run: |
@@ -232,6 +232,9 @@ jobs:
         run: |
           tests/interop/rdp.sh build/tools/rdpprobe
           tests/interop/rdp.sh build/tools/nativeprobe
+      - name: Test the sign-in with Kerberos
+        run: |
+          SERVICE=TERMSRV tests/interop/kerberos.sh tests/interop/rdp-kerberos.sh build/tools/nativeprobe
       - name: Test with xrdp
         run: |
           sudo systemctl stop xrdp xrdp-sesman || true

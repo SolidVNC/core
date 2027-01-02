@@ -162,7 +162,7 @@ TEST_CASE("An RDP session refuses incorrect data") {
     CHECK(reasonOf(large.activate({65000, 65000})) == EndReason::LimitExceeded);
     RdpServer other({10, 10}, 32);
     CHECK(reasonOf(other.send(PduWriter().le16(8).le16(0x1A).le16(1).le16(0))) ==
-          EndReason::Unsupported);
+          EndReason::ProtocolError);
     // xrdp sends its colors as a drawing command, which does not draw.
     RdpServer colors({10, 10}, 32);
     PduWriter table;
@@ -205,39 +205,14 @@ std::unique_ptr<SecureResult> connectSecurely(bool accept, const rdp::Bytes& ans
     result->fingerprint = credentials.identity().fingerprint;
     auto [client, server] = makePipe();
     std::thread thread([&, stream = std::move(server)]() mutable {
-        try {
-            std::array<std::uint8_t, 19> request;
-            std::size_t count = 0;
-            while (count < request.size()) {
-                const std::size_t more = stream->readSome(std::span(request).subspan(count));
-                if (more == 0) return;
-                count += more;
-            }
-            stream->write(answer);
-            const auto secure = tls::TlsStream::accept(*stream, credentials);
-            secure->write(RdpServer({40, 30}, 16).draw(reduceColors(textScreen({40, 30}), 16)).data());
-            // Read until the client sent its last message of the start.
-            std::array<std::uint8_t, 4096> buffer;
-            std::size_t total = 0;
-            while (total < 1000) {
-                const std::size_t more = secure->readSome(buffer);
-                if (more == 0) break;
-                total += more;
-            }
-        } catch (const Error&) {
-            // The client refused the server.
-        }
+        serveSecurely(*stream, credentials, answer,
+                      RdpServer({40, 30}, 16).draw(reduceColors(textScreen({40, 30}), 16)).data());
         stream.reset();
     });
     rdp::NativeSession session(std::move(client), "server", result->viewer);
     result->session = session.run();
     thread.join();
     return result;
-}
-
-/** Make the answer of a server about its security. */
-rdp::Bytes securityAnswer(std::uint8_t type, std::uint8_t value) {
-    return {3, 0, 0, 19, 14, 0xD0, 0, 0, 0, 0, 0, type, 0, 8, 0, value, 0, 0, 0};
 }
 
 }  // namespace

@@ -157,19 +157,18 @@ private:
 
 }  // namespace
 
-Bytes makeClientInfo(const Credentials& credentials, bool sound) {
+Bytes makeClientInfo(const Account& account, bool sound) {
     constexpr std::uint32_t kInfoPacket = 0x40;  ///< The type in the security header.
     // The mouse, no Ctrl+Alt+Del, automatic sign-in, UTF-16 text, the full
     // shell, a message after the sign-in, the Windows key, sign-in errors and the wheel.
     constexpr std::uint32_t kFlags = 0x0003017B;
     constexpr std::uint32_t kNoSound = 0x00080000;
     constexpr std::uint32_t kSmoothFonts = 0x80;
-    const auto [domain, user] = splitUserName(credentials.userName);
-    const Bytes texts[] = {toUtf16(domain), toUtf16(user), toUtf16(credentials.password), {}, {}};
+    const ByteView texts[] = {account.domain, account.user, account.password, {}, {}};
     PduWriter out;
     out.le32(kInfoPacket).le32(0).le32(kFlags | (sound ? 0 : kNoSound));
-    for (const Bytes& text : texts) out.le16(static_cast<std::uint32_t>(text.size()));
-    for (const Bytes& text : texts) out.add(text).le16(0);
+    for (const ByteView text : texts) out.le16(static_cast<std::uint32_t>(text.size()));
+    for (const ByteView text : texts) out.add(text).le16(0);
     // The address and the directory of the client. We do not tell them.
     out.le16(2).le16(2).le16(0).le16(2).le16(0);
     out.zeros(172);  // The time zone: UTC.

@@ -6,23 +6,27 @@
 // MS-CSSP.
 #pragma once
 
-#include "ntlm.h"
+#include <string>
+
 #include "pdu.h"
 #include "solidvnc/base/byte_reader.h"
+#include "solidvnc/base/session.h"
 #include "solidvnc/base/stream.h"
 
 namespace solidvnc::rdp {
 
 /**
- * Sign in with NLA.
+ * Sign in with NLA. For an account of a domain, the system selects the method
+ * if it can, for example Kerberos. All other accounts use our own NTLM.
  * @param reader     Reads from the encrypted connection.
  * @param writer     Writes to the encrypted connection.
  * @param publicKey  The SubjectPublicKeyInfo of the certificate of the server.
- * @param account    The account.
+ * @param user       The account.
+ * @param host       The name of the server, as the user typed it. Kerberos needs it.
  * @throws AuthenticationError  The server did not accept the account.
  * @throws EncryptionError      The server did not prove that it has the key.
  */
 void signInWithNla(ByteReader& reader, OutputStream& writer, ByteView publicKey,
-                   const Account& account);
+                   const Credentials& user, const std::string& host);
 
 }  // namespace solidvnc::rdp

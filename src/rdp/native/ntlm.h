@@ -9,17 +9,12 @@
 #include <optional>
 #include <string>
 
+#include "account.h"
 #include "old_crypto.h"
 #include "pdu.h"
+#include "solidvnc/base/sign_in.h"
 
 namespace solidvnc::rdp {
-
-/** The account for the sign-in. */
-struct Account {
-    Bytes domain;  ///< UTF-16 text. It can be empty.
-    Bytes user;
-    Bytes password;
-};
 
 /** The random values of one sign-in. The tests use fixed ones. */
 struct NtlmRandom {
@@ -35,36 +30,18 @@ struct NtlmRandom {
 Hash128 ntlmAccountKey(const Account& account);
 
 /** One sign-in with NTLM, and then the encryption of messages with its keys. */
-class Ntlm {
+class Ntlm final : public SealedSignIn {
 public:
     /**
      * Prepare a sign-in.
-     * @param random  The random values.
+     * @param random   The random values.
+     * @param account  The account.
      */
-    explicit Ntlm(const NtlmRandom& random) : random_(random) {}
+    Ntlm(const NtlmRandom& random, Account account) : random_(random), account_(std::move(account)) {}
 
-    /** Make the first message. */
-    Bytes negotiate();
-
-    /**
-     * Answer the challenge of the server. seal() and unseal() are then available.
-     * @param challenge  The message of the server.
-     * @param account    The account.
-     */
-    Bytes authenticate(ByteView challenge, const Account& account);
-
-    /**
-     * Encrypt and sign a message for the server.
-     * @param message  The message.
-     */
-    Bytes seal(ByteView message);
-
-    /**
-     * Decrypt a message of the server and examine its signature.
-     * @param message  The message.
-     * @throws EncryptionError  The signature is not correct.
-     */
-    Bytes unseal(ByteView message);
+    Bytes next(ByteView token) override { return token.empty() ? negotiate() : authenticate(token); }
+    Bytes seal(ByteView message) override;
+    Bytes unseal(ByteView message) override;
 
 private:
     /** The keys for one direction. */
@@ -80,6 +57,15 @@ private:
         Bytes sign(ByteView message);
     };
 
+    /** Make the first message. */
+    Bytes negotiate();
+
+    /**
+     * Answer the challenge of the server. seal() and unseal() are then available.
+     * @param challenge  The message of the server.
+     */
+    Bytes authenticate(ByteView challenge);
+
     /**
      * Make the keys for one direction.
      * @param direction  The words for the direction in the specification.
@@ -87,6 +73,7 @@ private:
     Direction makeDirection(const char* direction) const;
 
     NtlmRandom random_;
+    Account account_;
     Bytes negotiate_;
     std::optional<Direction> toServer_;
     std::optional<Direction> toClient_;

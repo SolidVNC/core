@@ -298,6 +298,7 @@ solidvnc_library(rdp_native
   src/rdp/native/old_crypto.cpp
   src/rdp/native/pdu.cpp
   src/rdp/native/pointers.cpp
+  src/rdp/native/redirection.cpp
   src/rdp/native/share.cpp
   src/rdp/native/sound_player.cpp
   src/rdp/native/transport.cpp
@@ -305,7 +306,7 @@ solidvnc_library(rdp_native
 target_include_directories(solidvnc_rdp_native PRIVATE ${PROJECT_SOURCE_DIR}/src/rdp
   ${PROJECT_SOURCE_DIR}/src/tls)
 target_link_libraries(solidvnc_rdp_native PUBLIC solidvnc::base solidvnc::tls
-  PRIVATE solidvnc_mbedtls)
+  PRIVATE solidvnc::sso solidvnc_mbedtls)
 
 if(SOLIDVNC_RDP)
   include(cmake/freerdp.cmake)

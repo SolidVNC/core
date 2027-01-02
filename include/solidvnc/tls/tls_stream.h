@@ -31,6 +31,12 @@ void randomBytes(std::span<std::uint8_t> out);
 ServerIdentity identityFromPem(const std::string& certificate);
 
 /**
+ * Get the identity from the certificate of a server.
+ * @param certificate  The certificate (DER).
+ */
+ServerIdentity identityFromDer(std::span<const std::uint8_t> certificate);
+
+/**
  * Calculate the value that connects a token to one connection with one server.
  * @param fingerprint  The fingerprint of the server, as in ServerIdentity.
  * @param random       The random number that the server made for this connection.

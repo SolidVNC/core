@@ -7,9 +7,8 @@ SolidVNC has two RDP clients:
 | `solidvnc::rdp` | `rdp::ClientSession` | FreeRDP | Windows XP and later, macOS, Linux |
 | `solidvnc::rdp_native` | `rdp::NativeSession` | Our own | All systems of SolidVNC, also Windows 95 and DOS |
 
-Our own client will replace FreeRDP. It does not have all of the functions
-yet. Until then, use `ClientSession` where FreeRDP operates, and
-`NativeSession` on the other systems. The two classes are a `Session` and use
+Our own client replaces FreeRDP. Use `NativeSession` in all new code. The next
+version removes `ClientSession`. The two classes are a `Session` and use
 the same `rdp::ClientOptions`.
 
 ## Functions
@@ -18,14 +17,15 @@ the same `rdp::ClientOptions`.
 | --- | --- | --- |
 | Sign-in with NLA (NTLMv2) | Yes | Yes |
 | Sign-in with TLS and without NLA | Yes | Yes |
-| Sign-in with Kerberos | No | Only with the FreeRDP of the system |
+| Sign-in with Kerberos | Windows, and Linux with MIT Kerberos | Only with the FreeRDP of the system |
+| A server that sends the user to a different computer | Yes | Yes |
 | Screen with 8, 15, 16, 24 and 32 bits | Yes | 32 bits by default |
 | Keyboard, mouse and mouse pointer | Yes | Yes |
 | License from a server | Yes | Yes |
 | Screen size that the server changes | Yes | Yes |
 | Screen size that the client changes | Yes | Yes |
 | Clipboard, for text | Yes | Yes |
-| Sound | Without compression | Yes |
+| Sound | Without compression. This uses more data on a slow network. | Yes |
 | Graphics pipeline: RemoteFX, ClearCodec, NSCodec and planar | Yes, with 32 bits | Yes |
 | H.264 in the graphics pipeline | No | No |
 | Printers, local disks, gateway | No | No |
@@ -47,14 +47,47 @@ is no sound and no new screen size.
 rdp::ClientOptions options;
 options.desktopSize = {1024, 768};
 options.colorBits = 16;  // Less data, for a slow network or an old computer.
-rdp::NativeSession session(TcpStream::connect({"example-pc", rdp::kDefaultPort}),
-                           "example-pc", listener, options);
+const auto connect = [](const Endpoint& server) { return TcpStream::connect(server); };
+rdp::NativeSession session({"example-pc", rdp::kDefaultPort}, connect, listener, options);
 SessionResult result = session.run();
 ```
 
 The sign-in has the same sequence as with the other protocols: `onSecurity()`,
 `onIdentity()` and then `onCredentials()`. The user can type `DOMAIN\user` or
 `user@domain` as the user name.
+
+The session calls `connect` again if the server sends the user to a different
+computer. A second constructor uses an open connection. Such a session cannot
+change the computer.
+
+## Accounts of a domain
+
+If the user types a domain, and the server has a name, the operating system
+does the sign-in:
+
+| System | Method |
+| --- | --- |
+| Windows Vista and later | Windows selects Kerberos or NTLM. |
+| Windows XP | Kerberos |
+| Linux | Kerberos, with the library `libgssapi_krb5` if the computer has it |
+| macOS, DOS, iPhone, Android and Windows before XP | None |
+
+If the operating system cannot do this, the client uses its own NTLMv2. It does
+not do this after an incorrect password, because the domain can lock the
+account after some failures. An account without a domain always uses NTLMv2.
+
+## Servers that send the user to a different computer
+
+A group of servers usually has one address. The first server selects the
+computer, and sends a message with the addresses, the account and the routing
+data. `NativeSession` then closes the connection and connects to the first
+address that answers. GNOME Remote Desktop uses the same message to give the
+user the correct session.
+
+- The user confirms the certificate of the new computer, unless the message
+  contains that certificate. In this case it must be the same.
+- If the message has an encrypted password, the client sends it with RDSTLS.
+- The client stops after 5 changes.
 
 ## The layers
 
@@ -63,7 +96,9 @@ The files are in `src/rdp/native`.
 | File | Function | Specification |
 | --- | --- | --- |
 | `transport` | Selects the security method, starts TLS, and divides the data into packets | MS-RDPBCGR 1.3.1.1, X.224 |
+| `redirection` | The change to a different computer, and RDSTLS | MS-RDPBCGR 2.2.13, 5.4.5.3 |
 | `credssp` | NLA. It proves the password, and then sends it. | MS-CSSP |
+| `src/sso/kerberos*` | The sign-in with the operating system | MS-KILE, RFC 4121 |
 | `ntlm`, `old_crypto` | The password proof, with MD4, MD5 and RC4 | MS-NLMP |
 | `der` | The numbers and the sequences in the sign-in messages | X.690 |
 | `mcs` | The conference and its channels | T.125, T.124 |
@@ -121,7 +156,7 @@ differences. The client must do the same. Refer to MS-RDPEGDI 3.1.9.1.2.
 - The user must confirm the certificate in `onIdentity()` before the client
   sends a password or its proof.
 - MD4, MD5 and RC4 are weak. The protocol uses them only in the TLS connection,
-  and it has no better method without Kerberos.
+  and it has no better method without Kerberos. The client refuses NTLM version 1.
 - Windows 7 and 8 do not have all of the new ciphers. The client permits the
   CBC ciphers of TLS 1.2 for them, as the last choice. Without an update,
   Windows 7 has only TLS 1.0. The client refuses it.

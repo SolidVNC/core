@@ -459,6 +459,12 @@ void saveRdpServers(const std::filesystem::path& directory) {
                                                                              {rdp::derItem(
                                                                                  DerTag::OctetString,
                                                                                  {token})})})})})}));
+    const rdp::Bytes host = rdp::toUtf16("pc");
+    rdp::PduWriter redirection;
+    redirection.le16(0x400).le16(42).le32(7).le32(7);
+    redirection.le32(4).add(host).le32(6).text("token\n");
+    redirection.le32(4).add(host);
+    put("redirection", 7, redirection.data());
     rdp::PduWriter license;
     license.add({1, 3, 0, 0}).zeros(32).le32(1).le32(0).le32(0).le16(13).le16(4).le32(1);
     license.le16(3).le16(0).le32(0);

@@ -102,9 +102,9 @@ TEST_CASE("MD4, MD5, HMAC-MD5 and RC4 give the values of their specifications") 
 
 TEST_CASE("NTLM calculates the values of its specification") {
     CHECK(hex(ntlmAccountKey(kAccount)) == "0c868a403bfd7a93a3001ef22ef02e3f");
-    Ntlm ntlm(knownRandom());
-    CHECK(ntlm.negotiate().size() == 40);
-    const Bytes answer = ntlm.authenticate(makeChallenge(kServerFlags, false), kAccount);
+    Ntlm ntlm(knownRandom(), kAccount);
+    CHECK(ntlm.next({}).size() == 40);
+    const Bytes answer = ntlm.next(makeChallenge(kServerFlags, false));
     CHECK(hex(fieldOf(answer, 12)) == "86c35097ac9cec102554764a57cccc19aaaaaaaaaaaaaaaa");
     CHECK(hex(fieldOf(answer, 20)).substr(0, 32) == "68cd0ab851e51c96aabc927bebef6a1c");
     CHECK(fieldOf(answer, 36) == kAccount.user);
@@ -116,10 +116,10 @@ TEST_CASE("NTLM calculates the values of its specification") {
 }
 
 TEST_CASE("NTLM adds a check value if the server has a clock") {
-    Ntlm ntlm(knownRandom());
-    const Bytes first = ntlm.negotiate();
+    Ntlm ntlm(knownRandom(), kAccount);
+    const Bytes first = ntlm.next({});
     const Bytes challenge = makeChallenge(kServerFlags, true);
-    Bytes answer = ntlm.authenticate(challenge, kAccount);
+    Bytes answer = ntlm.next(challenge);
     const Bytes mac(answer.begin() + 72, answer.begin() + 88);
     std::fill(answer.begin() + 72, answer.begin() + 88, std::uint8_t{0});
     CHECK(hex(mac) == hex(hmacMd5(knownRandom().sessionKey, {first, challenge, answer})));
@@ -127,12 +127,12 @@ TEST_CASE("NTLM adds a check value if the server has a clock") {
 }
 
 TEST_CASE("NTLM refuses a weak server and a false signature") {
-    Ntlm ntlm(knownRandom());
-    ntlm.negotiate();
-    CHECK_THROWS_AS(ntlm.authenticate(makeChallenge(kServerFlags & ~(1U << 19), false), kAccount),
+    Ntlm ntlm(knownRandom(), kAccount);
+    ntlm.next({});
+    CHECK_THROWS_AS(ntlm.next(makeChallenge(kServerFlags & ~(1U << 19), false)),
                     UnsupportedError);
-    CHECK_THROWS_AS(ntlm.authenticate(bytesOf("NTLMSSP"), kAccount), ProtocolError);
-    ntlm.authenticate(makeChallenge(kServerFlags, false), kAccount);
+    CHECK_THROWS_AS(ntlm.next(bytesOf("NTLMSSP")), ProtocolError);
+    ntlm.next(makeChallenge(kServerFlags, false));
     CHECK_THROWS_AS(ntlm.unseal(Bytes(20)), EncryptionError);
     CHECK_THROWS_AS(ntlm.unseal(Bytes(3)), ProtocolError);
 }

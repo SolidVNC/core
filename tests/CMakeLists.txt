@@ -64,7 +64,7 @@ target_link_libraries(test_tls PRIVATE solidvnc_mbedtls)
 
 solidvnc_test(rdp_native rdp_native/test_bitmap.cpp rdp_native/test_clipboard.cpp
   rdp_native/test_dynamic_channels.cpp rdp_native/test_graphics.cpp rdp_native/test_input.cpp
-  rdp_native/test_session.cpp rdp_native/test_sign_in.cpp rdp_native/test_sound.cpp)
+  rdp_native/test_redirection.cpp rdp_native/test_session.cpp rdp_native/test_sign_in.cpp rdp_native/test_sound.cpp)
 target_link_libraries(test_rdp_native PRIVATE solidvnc_rdp_test_support)
 
 if(SOLIDVNC_RDP)

@@ -101,7 +101,12 @@ lossy encodings:
 sudo apt-get install freerdp3-shadow-x11
 tests/interop/rdp.sh build/tools/rdpprobe
 tests/interop/rdp.sh build/tools/nativeprobe
+SERVICE=TERMSRV tests/interop/kerberos.sh tests/interop/rdp-kerberos.sh build/tools/nativeprobe
 ```
+
+`tests/interop/rdp-kerberos.sh` signs in to this server with a ticket of a real
+Kerberos server. It needs the packages `krb5-kdc`, `krb5-admin-server` and
+`krb5-user`.
 
 `tests/rdp/test_graphics.cpp` decodes the same data with our own decoders and
 with FreeRDP, and compares the pictures. The encoders for these tests are in

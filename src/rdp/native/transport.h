@@ -3,9 +3,11 @@
 
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 
 #include "pdu.h"
+#include "redirection.h"
 #include "solidvnc/base/byte_reader.h"
 #include "solidvnc/base/fair_mutex.h"
 #include "solidvnc/base/session.h"
@@ -38,11 +40,15 @@ public:
     /**
      * Select the security method with the server, start the encryption, and
      * sign in if the server uses NLA.
-     * @param listener  Gives the decisions of the user.
-     * @param options   The settings.
-     * @return The credentials of the user. The session also needs them.
+     * @param listener     Gives the decisions of the user.
+     * @param host         The name of the server.
+     * @param options      The settings.
+     * @param credentials  The credentials of the user. If there are none, the
+     *                     function asks for them, and the session also needs them.
+     * @param redirection  The message of the server that sent the client to this one, or null.
      */
-    Credentials secure(SessionListener& listener, const ClientOptions& options);
+    void secure(SessionListener& listener, const std::string& host, const ClientOptions& options,
+                std::optional<Credentials>& credentials, const Redirection* redirection = nullptr);
 
     /** Get the security method that the server selected, as a number of the protocol. */
     std::uint32_t protocol() const noexcept { return protocol_; }
@@ -69,8 +75,11 @@ public:
     void shutdown() noexcept { network_->shutdown(); }
 
 private:
-    /** Ask the server for a security method, and set protocol_. */
-    void negotiate();
+    /**
+     * Ask the server for a security method, and set protocol_.
+     * @param redirection  The message of the server that sent the client to this one, or null.
+     */
+    void negotiate(const Redirection* redirection);
 
     std::unique_ptr<Stream> network_;
     std::unique_ptr<tls::TlsStream> secure_;

@@ -152,11 +152,17 @@ ServerIdentity identityFromPem(const std::string& certificate) {
           "read the certificate");
     std::size_t length = 0;
     const unsigned char* bytes = mbedtls_pem_get_buffer(pem.get(), &length);
+    return identityFromDer({bytes, length});
+}
+
+ServerIdentity identityFromDer(std::span<const std::uint8_t> certificate) {
+    useCrypto();
     // An old server can have a signature that Mbed TLS does not know. The
     // fingerprint is still correct, and only the name is not available.
     Certificate parsed;
-    const bool known = mbedtls_x509_crt_parse_der(parsed.get(), bytes, length) == 0;
-    return makeIdentity({bytes, length}, known ? commonName(*parsed.get()) : std::string());
+    const bool known =
+        mbedtls_x509_crt_parse_der(parsed.get(), certificate.data(), certificate.size()) == 0;
+    return makeIdentity(certificate, known ? commonName(*parsed.get()) : std::string());
 }
 
 void randomBytes(std::span<std::uint8_t> out) {

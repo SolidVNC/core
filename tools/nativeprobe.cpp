@@ -39,7 +39,8 @@ int main(int count, char** values) {
         client.sound = !options.sound.empty();
         const Endpoint server = parseEndpoint(options.address, rdp::kDefaultPort);
         Probe events;
-        rdp::NativeSession session(TcpStream::connect(server), server.host, events, client);
+        rdp::NativeSession session(
+            server, [](const Endpoint& endpoint) { return TcpStream::connect(endpoint); }, events, client);
         return operate("nativeprobe", session, events, options);
     } catch (const std::exception& error) {
         std::fprintf(stderr, "nativeprobe: %s\n", error.what());
