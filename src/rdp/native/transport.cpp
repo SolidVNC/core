@@ -44,9 +44,9 @@ Transport::Transport(std::unique_ptr<Stream> network)
     : network_(std::move(network)), active_(network_.get()), reader_(*network_, kReaderSize) {}
 
 void Transport::negotiate(const Redirection* redirection) {
-    constexpr std::size_t kMaxToken = 200;  ///< The length of the header has one byte.
+    constexpr std::size_t kMaxRoutingData = 200;  ///< The length of the header has one byte.
     const ByteView token = redirection != nullptr ? ByteView(redirection->token) : ByteView();
-    if (token.size() > kMaxToken) throw ProtocolError("The address data of the RDP server is too long.");
+    if (token.size() > kMaxRoutingData) throw ProtocolError("The address data of the RDP server is too long.");
     const bool sealed = redirection != nullptr && redirection->sealed;
     const std::uint32_t methods = sealed ? kTls | kRdstls : kTls | kNla | kNlaWithResult;
     PduWriter request;
