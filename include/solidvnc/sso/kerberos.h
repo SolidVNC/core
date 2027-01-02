@@ -24,6 +24,27 @@ namespace solidvnc::sso {
  */
 std::shared_ptr<TokenExchange> makeKerberosTokens(const std::string& host, const SignInBinding& binding);
 
+/** An account with its password, as UTF-8 text. */
+struct PasswordAccount {
+    std::string domain;  ///< It is empty if the user typed "user@domain".
+    std::string user;
+    std::string password;
+};
+
+/**
+ * Sign in to a server of a domain with a password. This function can wait for the network.
+ *
+ * Windows selects the method. It is usually Kerberos, or NTLM if the domain
+ * does not know the server. The other systems have only Kerberos here.
+ * @param service  The service of the server, for example "TERMSRV".
+ * @param host     The name of the server, as the user typed it.
+ * @param account  The account.
+ * @return The sign-in, or null if the system cannot do it. Then use a different method.
+ * @throws AuthenticationError  The domain does not accept the password.
+ */
+std::unique_ptr<SealedSignIn> makePasswordSignIn(const std::string& service, const std::string& host,
+                                                 const PasswordAccount& account);
+
 /** A user whose ticket is correct. */
 struct KerberosUser {
     /** The UTF-8 name: "DOMAIN\user" on Windows, and "user@REALM" on other systems. */

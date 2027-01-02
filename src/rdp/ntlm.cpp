@@ -103,7 +103,7 @@ Bytes Ntlm::negotiate() {
     return negotiate_;
 }
 
-Bytes Ntlm::authenticate(ByteView challenge, const Account& account) {
+Bytes Ntlm::authenticate(ByteView challenge) {
     PduReader in(challenge);
     const ByteView signature = in.take(sizeof kSignature);
     if (!std::equal(signature.begin(), signature.end(), kSignature) || in.u32() != 2) {
@@ -145,7 +145,7 @@ Bytes Ntlm::authenticate(ByteView challenge, const Account& account) {
         time.assign(clock.data().begin(), clock.data().end());
     }
 
-    const Hash128 accountKey = ntlmAccountKey(account);
+    const Hash128 accountKey = ntlmAccountKey(account_);
     PduWriter proofData;
     proofData.add({1, 1}).zeros(6).add(time).add(random_.challenge).zeros(4).add(target.data());
     proofData.zeros(4);
@@ -169,8 +169,8 @@ Bytes Ntlm::authenticate(ByteView challenge, const Account& account) {
     out.add(kSignature).le32(3);
     fields.add(out, oldAnswer.data());
     fields.add(out, answer.data());
-    fields.add(out, account.domain);
-    fields.add(out, account.user);
+    fields.add(out, account_.domain);
+    fields.add(out, account_.user);
     fields.add(out, {});  // The name of this computer.
     fields.add(out, encryptedKey);
     out.le32(flags).add(kVersionBytes);
@@ -183,6 +183,7 @@ Bytes Ntlm::authenticate(ByteView challenge, const Account& account) {
 
     toServer_ = makeDirection("client-to-server");
     toClient_ = makeDirection("server-to-client");
+    complete_ = true;
     return {out.data().begin(), out.data().end()};
 }
 

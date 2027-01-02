@@ -1,18 +1,16 @@
 #!/bin/bash
 # SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-SolidVNC-Commercial
 #
-# Test rdpprobe or nativeprobe against xrdp, with a full session of a user.
+# Test rdpprobe against xrdp, with a full session of a user.
 #
 #   sudo tests/interop/xrdp.sh RDPPROBE
-#   sudo tests/interop/xrdp.sh NATIVEPROBE native
 #
 # The script makes the user "solidvnc-test", and removes it at the end. Thus
 # start it only on a computer for tests. The service xrdp-sesman must not
 # operate, because xrdp always uses its port.
 # Needs xrdp, Xvnc (TigerVNC), xterm, xsetroot, xclip, openssl and ImageMagick.
 set -euo pipefail
-probe=$(realpath "${1:?usage: xrdp.sh PROBE [native]}")
-client=${2:-freerdp}
+probe=$(realpath "${1:?usage: xrdp.sh RDPPROBE}")
 [ "$(id -u)" = 0 ] || { echo "error: start this script with sudo" >&2; exit 2; }
 source "$(dirname "$0")/common.sh"
 export PROBE_USER=solidvnc-test PROBE_PASSWORD=test1234
@@ -114,18 +112,16 @@ finish() {
   exit $failed
 }
 
-# Each number of color bits has its own compression in our own client. Xvnc
+# Each number of color bits has its own compression in the client. Xvnc
 # cannot use 8 or 15 bits.
-if [ "$client" = native ]; then
-  for bits in 16 24 32; do
-    connect "bits$bits" -d "$bits" -g 900x700 -o "$work/$bits.ppm"
-    color=$(convert "$work/$bits.ppm" -format '%[hex:p{800,600}]' info: || true)
-    expected=3060C0
-    [ "$bits" != 16 ] || expected=3161BD  # The nearest color that 16 bits have.
-    echo "bits $bits: color $color" >>"$work/all.log"
-    expect "picture-$bits" [ "$color" = "$expected" ]
-  done
-fi
+for bits in 16 24 32; do
+  connect "bits$bits" -d "$bits" -g 900x700 -o "$work/$bits.ppm"
+  color=$(convert "$work/$bits.ppm" -format '%[hex:p{800,600}]' info: || true)
+  expected=3060C0
+  [ "$bits" != 16 ] || expected=3161BD  # The nearest color that 16 bits have.
+  echo "bits $bits: color $color" >>"$work/all.log"
+  expect "picture-$bits" [ "$color" = "$expected" ]
+done
 
 connect resize -s 900x700 -o "$work/client.ppm"
 fingerprint=$(openssl x509 -in "$work/cert.pem" -noout -fingerprint -sha256 | cut -d= -f2)
@@ -164,7 +160,6 @@ expect sound-format grep -qF 'sound: 44100 Hz, 2 channels' "$work/sound.log"
 expect sound-samples python3 - "$work/sound.raw" <<'EOF'
 import sys
 sound = open(sys.argv[1], "rb").read()
-# FreeRDP can drop parts that come too early, because the test does not wait.
 correct = sound.count(bytes([0xE8, 3, 0x30, 0xF8]))
 sys.exit(0 if correct * 4 > max(len(sound) * 0.95, 8192) else f"{correct} of {len(sound) // 4}")
 EOF

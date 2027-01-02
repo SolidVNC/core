@@ -6,11 +6,15 @@
 #include <algorithm>
 #include <chrono>
 #include <iterator>
+#include <memory>
 #include <optional>
 #include <string_view>
 
 #include "crypto.h"
 #include "der.h"
+#include "ntlm.h"
+#include "solidvnc/base/text.h"
+#include "solidvnc/sso/kerberos.h"
 #include "solidvnc/tls/random.h"
 #include "solidvnc/tls/tls_stream.h"
 
@@ -204,32 +208,67 @@ std::uint64_t windowsTime() {
                std::chrono::duration_cast<std::chrono::microseconds>(now).count()) * 10;
 }
 
+/**
+ * Tell if an account and a server can be in a domain.
+ * @param domain  The domain. It can be empty.
+ * @param user    The user name.
+ * @param host    The name of the server.
+ */
+bool canUseDomain(std::string_view domain, std::string_view user, std::string_view host) {
+    // A domain has no server with a number as its name.
+    const bool numeric = host.find(':') != host.npos || host.find_first_not_of("0123456789.") == host.npos;
+    return !numeric && domain != "." && (!domain.empty() || user.find('@') != user.npos);
+}
+
+/**
+ * Select the method that proves the password.
+ * @param user  The account.
+ * @param host  The name of the server.
+ */
+std::unique_ptr<SealedSignIn> selectMethod(const Credentials& user, const std::string& host) {
+    const auto [domain, name] = splitUserName(user.userName);
+    if (canUseDomain(domain, name, host)) {
+        sso::PasswordAccount account{std::string(domain), std::string(name), user.password};
+        auto method = sso::makePasswordSignIn("TERMSRV", host, account);
+        wipe(account.password);
+        if (method) return method;
+    }
+    NtlmRandom random{};
+    tls::randomBytes(random.challenge);
+    tls::randomBytes(random.sessionKey);
+    random.time = windowsTime();
+    return std::make_unique<Ntlm>(random, makeAccount(user));
+}
+
 }  // namespace
 
 void signInWithNla(ByteReader& reader, OutputStream& writer, ByteView publicKey,
-                   const Account& account) {
+                   const Credentials& user, const std::string& host) {
+    constexpr int kMaxRounds = 8;  ///< More messages than each method has.
     const ByteView key = keyBytes(publicKey);
-    NtlmRandom random{};
-    Nonce nonce;
-    tls::randomBytes(random.challenge);
-    tls::randomBytes(random.sessionKey);
-    tls::randomBytes(nonce);
-    random.time = windowsTime();
-    Ntlm ntlm(random);
+    const std::unique_ptr<SealedSignIn> method = selectMethod(user, host);
 
     Request request;
-    request.token = ntlm.negotiate();
-    writer.write(encode(request));
+    Request answer;
+    request.token = method->next({});
+    for (int round = 0; !method->complete(); ++round) {
+        writer.write(encode(request));
+        answer = receive(reader);
+        checkStatus(answer.error);
+        if (answer.token.empty() || round == kMaxRounds) {
+            throw ProtocolError("The NLA sign-in of the server is not correct.");
+        }
+        request.token = method->next(answer.token);
+    }
 
-    Request answer = receive(reader);
-    checkStatus(answer.error);
+    Nonce nonce;
+    tls::randomBytes(nonce);
     const bool useNonce = answer.version >= kFirstWithNonce;
-    request.token = ntlm.authenticate(answer.token, account);
     if (useNonce) {
         request.nonce.assign(nonce.begin(), nonce.end());
-        request.keyProof = ntlm.seal(bindingHash(kClientProof, nonce, key));
+        request.keyProof = method->seal(bindingHash(kClientProof, nonce, key));
     } else {
-        request.keyProof = ntlm.seal(key);
+        request.keyProof = method->seal(key);
     }
     writer.write(encode(request));
 
@@ -242,12 +281,12 @@ void signInWithNla(ByteReader& reader, OutputStream& writer, ByteView publicKey,
         expected.assign(key.begin(), key.end());
         if (!expected.empty()) ++expected[0];  // The old proof is the key with this change.
     }
-    if (ntlm.unseal(answer.keyProof) != expected) {
+    if (method->unseal(answer.keyProof) != expected) {
         throw EncryptionError("The server did not prove its identity. This can be an attack.");
     }
 
     Request last;
-    last.credentials = ntlm.seal(describe(account));
+    last.credentials = method->seal(describe(makeAccount(user)));
     writer.write(encode(last));
 }
 

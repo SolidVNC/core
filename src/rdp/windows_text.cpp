@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-SolidVNC-Commercial
 #include "windows_text.h"
 
-#include "native/pdu.h"
+#include "pdu.h"
 #include "solidvnc/base/unicode.h"
 
 namespace solidvnc::rdp {

@@ -6,6 +6,9 @@
 namespace solidvnc::sso {
 
 std::unique_ptr<KerberosContext> openKerberosClient(const std::string&, const SignInBinding&) { return nullptr; }
+std::unique_ptr<KerberosContext> openPasswordClient(const std::string&, const std::string&, const PasswordAccount&) {
+    return nullptr;
+}
 std::unique_ptr<KerberosContext> openKerberosServer(const SignInBinding&) { return nullptr; }
 
 }  // namespace solidvnc::sso

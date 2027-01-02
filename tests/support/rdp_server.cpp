@@ -2,6 +2,7 @@
 #include "rdp_server.h"
 
 #include <algorithm>
+#include <array>
 
 #include "der.h"
 
@@ -484,6 +485,37 @@ RdpServer& RdpServer::draw(const Framebuffer& picture, bool compress) {
         }
     }
     return *this;
+}
+
+rdp::Bytes securityAnswer(std::uint8_t type, std::uint8_t value) {
+    return {3, 0, 0, 19, 14, 0xD0, 0, 0, 0, 0, 0, type, 0, 8, 0, value, 0, 0, 0};
+}
+
+ClientStart serveSecurely(Stream& stream, const tls::Credentials& credentials,
+                          const Bytes& answer, const Bytes& data, std::size_t wanted) {
+    ClientStart result;
+    /** Read until there are sufficient bytes, or until the end. */
+    const auto read = [](Stream& source, Bytes& out, std::size_t count) {
+        std::array<std::uint8_t, 4096> buffer;
+        while (out.size() < count) {
+            const std::size_t more =
+                source.readSome(std::span(buffer).first(std::min(buffer.size(), count - out.size())));
+            if (more == 0) return;
+            out.insert(out.end(), buffer.begin(), buffer.begin() + static_cast<std::ptrdiff_t>(more));
+        }
+    };
+    try {
+        read(stream, result.request, 4);
+        if (result.request.size() < 4) return result;
+        read(stream, result.request, static_cast<std::size_t>(result.request[2] << 8 | result.request[3]));
+        stream.write(answer);
+        const auto secure = tls::TlsStream::accept(stream, credentials);
+        secure->write(data);
+        read(*secure, result.data, wanted);
+    } catch (const Error&) {
+        // The client refused the server.
+    }
+    return result;
 }
 
 }  // namespace solidvnc::test

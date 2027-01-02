@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-SolidVNC-Commercial
 #
-# Test nativeprobe with the RDP server of this Windows computer.
+# Test rdpprobe with the RDP server of this Windows computer.
 #
-#   tests/interop/windows.ps1 NATIVEPROBE [DIRECTORY]
+#   tests/interop/windows.ps1 RDPPROBE [DIRECTORY]
 #
 # The pictures go to the directory.
 #
@@ -38,11 +38,12 @@ function Show-Result([string] $Name, [bool] $Correct, $Log) {
 
 <#
 Connect to the server, and return the output of the program.
-  Options  The options of nativeprobe.
+  Options  The options of rdpprobe.
+  Server   The address of the server.
 #>
-function Connect-Probe([string[]] $Options) {
+function Connect-Probe([string[]] $Options, [string] $Server = '127.0.0.1') {
     $ErrorActionPreference = 'Continue'
-    & $Probe @Options '127.0.0.1::3389' 2>&1 | ForEach-Object { "$_" }
+    & $Probe @Options "${Server}::3389" 2>&1 | ForEach-Object { "$_" }
 }
 
 <#
@@ -118,6 +119,12 @@ try {
         Show-Result "picture-$bits ($count colors)" ($count -ge 2) $log
         $quiet = 4000
     }
+    # With a domain and a name of the server, Windows does the sign-in.
+    $env:PROBE_USER = "$env:COMPUTERNAME\$user"
+    $picture = Join-Path $work 'domain.ppm'
+    $log = Connect-Probe @('-g', '1000x700', '-q', $quiet, '-o', $picture) 'localhost'
+    Show-Result 'sign-in-of-windows' ((Measure-Colors $picture) -ge 2) $log
+    $env:PROBE_USER = $user
     $log = Connect-Probe '-g', '1000x700', '-q', '5000', '-s', '900x600'
     Show-Result 'new-size' ("$log" -match 'size: 900x600') $log
 
@@ -143,7 +150,7 @@ try {
         "`$f.BackgroundImage = [Drawing.Image]::FromFile('$photo'); [void] `$f.ShowDialog()"
     $log = Connect-Probe '-g', '1000x700', '-q', '6000', '-l', '200,68', '-k',
         "start powershell -sta -c `"Add-Type -A System.Windows.Forms; $window`"`n"
-    Show-Result 'open-photo' ("$log" -notmatch 'nativeprobe:') $log
+    Show-Result 'open-photo' ("$log" -notmatch 'rdpprobe:') $log
     $pictures = foreach ($bits in 32, 24) {
         $picture = Join-Path $work "photo-$bits.ppm"
         $log = Connect-Probe '-d', $bits, '-g', '1000x700', '-q', '5000', '-o', $picture

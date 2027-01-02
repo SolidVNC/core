@@ -5,9 +5,11 @@
 # server has its own directory and port, thus the system does not change.
 #
 # Usage: kerberos.sh TEST_PROGRAM [ARGUMENTS]
+# SERVICE is the service of the server: "vnc" is the default, and RDP has "TERMSRV".
 # It needs the packages krb5-kdc, krb5-admin-server and krb5-user.
 set -euo pipefail
 
+service=${SERVICE:-vnc}/localhost
 PATH=$PATH:/usr/sbin:/sbin
 directory=$(mktemp -d)
 trap 'kill $server 2>/dev/null || true; rm -rf "$directory"' EXIT
@@ -47,8 +49,8 @@ END
 
 kdb5_util create -s -P master -r SOLIDVNC.TEST >/dev/null
 kadmin.local -q "addprinc -pw secret sam" >/dev/null
-kadmin.local -q "addprinc -randkey vnc/localhost" >/dev/null
-kadmin.local -q "ktadd -k $directory/server.keytab vnc/localhost" >/dev/null
+kadmin.local -q "addprinc -randkey $service" >/dev/null
+kadmin.local -q "ktadd -k $directory/server.keytab $service" >/dev/null
 krb5kdc -n &
 server=$!
 for _ in $(seq 50); do

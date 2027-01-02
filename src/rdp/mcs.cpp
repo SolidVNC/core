@@ -127,7 +127,11 @@ PduWriter describeClient(const ClientDescription& client) {
     core.zeros(64).zeros(2).le32(client.protocol);
 
     PduWriter cluster;
-    cluster.le32(0x0D).le32(0);  // The server can tell the client to use a different computer.
+    // The server can tell the client to use a different computer.
+    constexpr std::uint32_t kCanRedirect = 0x0D;
+    constexpr std::uint32_t kHasSession = 2;
+    cluster.le32(kCanRedirect | (client.earlierSession != 0 ? kHasSession : 0));
+    cluster.le32(client.earlierSession);
     PduWriter security;
     security.zeros(8);  // TLS does the encryption.
     PduWriter network;

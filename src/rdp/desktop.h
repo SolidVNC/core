@@ -9,11 +9,12 @@
 #include <vector>
 
 #include "bitmap.h"
-#include "../input.h"
+#include "input.h"
 #include "clipboard_channel.h"
 #include "display_channel.h"
 #include "graphics/graphics_channel.h"
 #include "pointers.h"
+#include "redirection.h"
 #include "screen.h"
 #include "share.h"
 #include "sound_channel.h"
@@ -41,10 +42,15 @@ public:
     /**
      * Start the session, and wait until the server accepts input.
      * @param credentials  The credentials of the user.
+     * @param redirection  The message of the server that sent the client to this one, or null.
+     * @throws RedirectError  The server wants the client to use a different computer.
      */
-    void open(const Credentials& credentials);
+    void open(const Credentials& credentials, const Redirection* redirection = nullptr);
 
-    /** Wait for one packet and use it. */
+    /**
+     * Wait for one packet and use it.
+     * @throws RedirectError  The server wants the client to use a different computer.
+     */
     void step();
 
     /**
@@ -80,8 +86,11 @@ public:
     void requestSize(Size size) { display_.requestSize(size); }
 
 private:
-    /** Get the channel of the session and the virtual channels. */
-    void joinChannels();
+    /**
+     * Get the channel of the session and the virtual channels.
+     * @param earlierSession  The session of the user on this server, or 0.
+     */
+    void joinChannels(std::uint32_t earlierSession);
 
     /**
      * Exchange the messages about the license.

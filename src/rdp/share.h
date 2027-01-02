@@ -7,7 +7,8 @@
 #include <cstdint>
 #include <vector>
 
-#include "../input.h"
+#include "input.h"
+#include "account.h"
 #include "pdu.h"
 #include "solidvnc/base/session.h"
 
@@ -42,10 +43,10 @@ inline constexpr std::uint32_t kMaxUpdate = 1024 * 1024;
 
 /**
  * Make the message with the credentials and the settings of the user.
- * @param credentials  The credentials.
- * @param sound        True if the client plays the sound.
+ * @param account  The account.
+ * @param sound    True if the client plays the sound.
  */
-Bytes makeClientInfo(const Credentials& credentials, bool sound);
+Bytes makeClientInfo(const Account& account, bool sound);
 
 /** The functions of the two computers for one period of the session. */
 struct ShareSettings {

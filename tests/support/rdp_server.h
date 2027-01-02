@@ -9,6 +9,7 @@
 #include "pdu.h"
 #include "solidvnc/base/framebuffer.h"
 #include "solidvnc/base/session.h"
+#include "solidvnc/tls/tls_stream.h"
 
 namespace solidvnc::test {
 
@@ -136,6 +137,31 @@ private:
     rdp::Bytes data_;
     int colorBits_;
 };
+
+/**
+ * Make the answer of a server about its security.
+ * @param type   2 to accept a method, or 3 to refuse all of them.
+ * @param value  The method, or the cause.
+ */
+rdp::Bytes securityAnswer(std::uint8_t type, std::uint8_t value);
+
+/** What a client sent to serveSecurely(). */
+struct ClientStart {
+    rdp::Bytes request;  ///< The first message, without encryption.
+    rdp::Bytes data;     ///< The encrypted data.
+};
+
+/**
+ * Operate the server side of a connection with TLS, until the client sent its start.
+ * @param stream       The connection.
+ * @param credentials  The certificate.
+ * @param answer       The answer to the first message.
+ * @param data         The data that the server sends after the encryption started.
+ * @param wanted       The number of bytes from the client to wait for.
+ */
+ClientStart serveSecurely(Stream& stream, const tls::Credentials& credentials,
+                          const rdp::Bytes& answer, const rdp::Bytes& data,
+                          std::size_t wanted = 1000);
 
 /** An RDP session without the encryption. Only tests can use it. */
 class PlainRdpSession final : public Session {

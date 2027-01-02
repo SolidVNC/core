@@ -27,6 +27,7 @@ struct ClientDescription {
     bool graphics = false;       ///< The client has the graphics pipeline.
     std::uint32_t protocol = 0;  ///< The security method that the server selected.
     std::string name;            ///< The name of this computer.
+    std::uint32_t earlierSession = 0;  ///< The session of the user on this server, or 0.
     std::vector<ChannelRequest> channels;  ///< The virtual channels.
 };
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-SolidVNC-Commercial
 #include "display_channel.h"
 
-#include "../screen_limits.h"
+#include "screen_limits.h"
 
 namespace solidvnc::rdp {
 namespace {

@@ -11,7 +11,9 @@
 #include "graphics/remote_fx.h"
 #include "graphics/simple_decoders.h"
 #include "license.h"
+#include "ntlm.h"
 #include "rdp_server.h"
+#include "redirection.h"
 #include "viewer.h"
 
 using namespace solidvnc;
@@ -47,19 +49,19 @@ void drawPictures(rdp::PduReader data) {
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
     if (size == 0) return 0;
     const rdp::ByteView input(data + 1, size - 1);
-    const rdp::Account account{{}, rdp::toUtf16("user"), rdp::toUtf16("password")};
+    const Credentials account{"user", "password"};
     try {
         switch (data[0]) {
             case 1: {
                 ReplayStream stream({input.begin(), input.end()});
                 ByteReader reader(stream);
-                rdp::signInWithNla(reader, stream, rdp::Bytes(100, 1), account);
+                rdp::signInWithNla(reader, stream, rdp::Bytes(100, 1), account, "");
                 break;
             }
             case 2: {
-                rdp::Ntlm ntlm({});
-                ntlm.negotiate();
-                ntlm.authenticate(input, account);
+                rdp::Ntlm ntlm({}, rdp::makeAccount(account));
+                ntlm.next({});
+                ntlm.next(input);
                 break;
             }
             case 3: {
@@ -77,7 +79,13 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                 ReplayStream* const stream = new ReplayStream({input.begin(), input.end()});
                 rdp::Transport transport{std::unique_ptr<Stream>(stream)};
                 Viewer viewer;
-                transport.secure(viewer, {});
+                std::optional<Credentials> credentials;
+                transport.secure(viewer, "", {}, credentials);
+                break;
+            }
+            case 7: {
+                const auto target = rdp::readRedirection(rdp::PduReader(input));
+                if (target) target->endpoints({"pc", rdp::kDefaultPort});
                 break;
             }
             case 6: drawPictures(rdp::PduReader(input)); break;

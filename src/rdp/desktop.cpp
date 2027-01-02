@@ -6,7 +6,7 @@
 
 #include "license.h"
 #include "mcs.h"
-#include "../pointer.h"
+#include "pointer.h"
 #include "solidvnc/tls/random.h"
 #include "solidvnc/tls/tls_stream.h"
 
@@ -106,9 +106,11 @@ Desktop::Desktop(Transport& transport, SessionListener& listener, const ClientOp
     share_.desktopSize = options.desktopSize;
 }
 
-void Desktop::open(const Credentials& credentials) {
-    joinChannels();
-    Bytes info = makeClientInfo(credentials, options_.sound);
+void Desktop::open(const Credentials& credentials, const Redirection* redirection) {
+    joinChannels(redirection != nullptr ? redirection->sessionId : 0);
+    Account account = makeAccount(credentials);
+    if (redirection != nullptr) redirection->change(account);
+    Bytes info = makeClientInfo(account, options_.sound);
     send(info);
     std::fill(info.begin(), info.end(), std::uint8_t{0});
     getLicense(credentials.userName);
@@ -123,7 +125,7 @@ void Desktop::open(const Credentials& credentials) {
     transport_.sendPacket(makeLockPacket());
 }
 
-void Desktop::joinChannels() {
+void Desktop::joinChannels(std::uint32_t earlierSession) {
     /** Wait for an answer of the MCS layer. */
     const auto receive = [&] {
         const Packet packet = transport_.receive();
@@ -131,7 +133,7 @@ void Desktop::joinChannels() {
         return packet.data;
     };
     ClientDescription client{options_.desktopSize, options_.colorBits, graphics_.has_value(),
-                             transport_.protocol(), options_.clientName, {}};
+                             transport_.protocol(), options_.clientName, earlierSession, {}};
     for (const VirtualChannel* channel : channels_) client.channels.push_back(channel->request());
     transport_.send(makeConnectInitial(client));
     const Channels channels = readConnectResponse(receive(), channels_.size());
@@ -226,8 +228,9 @@ void Desktop::useShares(PduReader in) {
             case ShareType::DeactivateAll: active_ = false; break;
             case ShareType::Data: useData(share); break;
             case ShareType::Redirect:
-                throw UnsupportedError("The server wants to send you to a different computer. "
-                                       "SolidVNC cannot do this yet.");
+                share.skip(2);
+                if (auto target = readRedirection(share)) throw RedirectError(std::move(*target));
+                break;
             default: break;
         }
     }

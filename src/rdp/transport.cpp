@@ -11,6 +11,7 @@ namespace {
 // The security methods (MS-RDPBCGR 2.2.1.1.1).
 constexpr std::uint32_t kTls = 1;
 constexpr std::uint32_t kNla = 2;
+constexpr std::uint32_t kRdstls = 4;  ///< A password that the first server sealed for this one.
 constexpr std::uint32_t kNlaWithResult = 8;  ///< NLA, and then the server permits the access.
 
 constexpr std::uint8_t kTpktVersion = 3;
@@ -42,10 +43,16 @@ constexpr std::size_t kReaderSize = 128 * 1024;
 Transport::Transport(std::unique_ptr<Stream> network)
     : network_(std::move(network)), active_(network_.get()), reader_(*network_, kReaderSize) {}
 
-void Transport::negotiate() {
+void Transport::negotiate(const Redirection* redirection) {
+    constexpr std::size_t kMaxRoutingData = 200;  ///< The length of the header has one byte.
+    const ByteView token = redirection != nullptr ? ByteView(redirection->token) : ByteView();
+    if (token.size() > kMaxRoutingData) throw ProtocolError("The address data of the RDP server is too long.");
+    const bool sealed = redirection != nullptr && redirection->sealed;
+    const std::uint32_t methods = sealed ? kTls | kRdstls : kTls | kNla | kNlaWithResult;
     PduWriter request;
-    request.add({14, 0xE0}).zeros(5);  // X.224 Connection Request.
-    request.add({1, 0}).le16(8).le32(kTls | kNla | kNlaWithResult);
+    // X.224 Connection Request. The length does not include its own byte.
+    request.u8(static_cast<std::uint8_t>(14 + token.size())).u8(0xE0).zeros(5).add(token);
+    request.add({1, 0}).le16(8).le32(methods);
     PduWriter packet;
     packet.add({kTpktVersion, 0}).u16(static_cast<std::uint16_t>(kTpktSize + request.size()));
     packet.bytes(request.data());
@@ -69,12 +76,14 @@ void Transport::negotiate() {
     const std::uint32_t value = answer.u32();
     if (type != 2) throwRefusal(value);
     if (value == 0) throwRefusal(2);
-    if (value != kTls && value != kNla && value != kNlaWithResult) throwRefusal(0);
+    if (value != kTls && (value & methods) != value) throwRefusal(0);
     protocol_ = value;
 }
 
-Credentials Transport::secure(SessionListener& listener, const ClientOptions& options) {
-    negotiate();
+void Transport::secure(SessionListener& listener, const std::string& host,
+                       const ClientOptions& options, std::optional<Credentials>& credentials,
+                       const Redirection* redirection) {
+    negotiate(redirection);
     tls::ClientSettings settings;
     settings.minimumKeyBits = options.minimumKeyBits;
     settings.oldCiphers = true;
@@ -84,27 +93,29 @@ Credentials Transport::secure(SessionListener& listener, const ClientOptions& op
     if (!identity) throw EncryptionError("The RDP server has no certificate.");
     const SecurityInfo security{secure->description(), secure->keyBits(), false, true};
     approveSecurity(listener, security, options.minimumKeyBits);
-    approveIdentity(listener, *identity);
-    Credentials credentials = askCredentials(listener, {security, true});
+    if (redirection == nullptr || redirection->certificate.empty()) {
+        approveIdentity(listener, *identity);
+    } else if (tls::identityFromDer(redirection->certificate).fingerprint != identity->fingerprint) {
+        // The user accepted the first server, and that one knows this certificate.
+        throw EncryptionError("The certificate of the second RDP server is not correct. This can be an attack.");
+    }
+    if (protocol_ != kRdstls && !credentials) credentials = askCredentials(listener, {security, true});
     {
         const std::scoped_lock lock(sendMutex_);
         reader_.setSource(*secure);
         secure_ = std::move(secure);
         active_ = secure_.get();
     }
-    if (protocol_ == kTls) return credentials;
+    if (protocol_ == kTls) return;
+    if (protocol_ == kRdstls) return signInWithRdstls(reader_, *secure_, *redirection);
 
-    const auto [domain, user] = splitUserName(credentials.userName);
-    Account account{toUtf16(domain), toUtf16(user), toUtf16(credentials.password)};
-    signInWithNla(reader_, *secure_, secure_->publicKey(), account);
-    std::fill(account.password.begin(), account.password.end(), std::uint8_t{0});
+    signInWithNla(reader_, *secure_, secure_->publicKey(), *credentials, host);
     if (protocol_ == kNlaWithResult) {
         const std::uint8_t* const result = reader_.take(4);
         if (PduReader({result, 4}).u32() != 0) {
             throw AuthenticationError("The account has no permission for remote connections.");
         }
     }
-    return credentials;
 }
 
 Packet Transport::receive() {

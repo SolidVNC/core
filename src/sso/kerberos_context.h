@@ -17,26 +17,16 @@ namespace solidvnc::sso {
 inline constexpr const char* kKerberosService = "vnc";
 
 /** One side of a Kerberos sign-in. */
-class KerberosContext {
+class KerberosContext : public SealedSignIn {
 public:
-    virtual ~KerberosContext() = default;
-
-    /**
-     * Read a token of the other side.
-     * @param token  The token. It is empty at the start of the client side.
-     * @return The token for the other side. It is empty if there is no more data.
-     * @throws AuthenticationError  The token is not correct, or there is no ticket.
-     */
-    virtual std::vector<std::uint8_t> next(std::span<const std::uint8_t> token) = 0;
-
-    /** Tell if this side has all of the data that it needs. */
-    bool complete() const noexcept { return complete_; }
-
     /** Get the user of the client. Call this function on the server side, at the end. */
     virtual KerberosUser user() const = 0;
+};
 
-protected:
-    bool complete_ = false;
+/** The domain refused the password. A different method must not try it again. */
+class PasswordError final : public AuthenticationError {
+public:
+    PasswordError() : AuthenticationError("The server did not accept the user name or the password.") {}
 };
 
 /**
@@ -46,6 +36,14 @@ protected:
  * @return The object, or null if the system has no Kerberos.
  */
 std::unique_ptr<KerberosContext> openKerberosClient(const std::string& host, const SignInBinding& binding);
+
+/**
+ * Start the client side with a password. Refer to makePasswordSignIn() for the parameters.
+ * @return The object, or null if the system cannot do this.
+ * @throws PasswordError  The domain did not accept the password.
+ */
+std::unique_ptr<KerberosContext> openPasswordClient(const std::string& service, const std::string& host,
+                                                    const PasswordAccount& account);
 
 /**
  * Start the server side.

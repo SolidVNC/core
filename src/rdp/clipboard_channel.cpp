@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <utility>
 
-#include "../windows_text.h"
+#include "windows_text.h"
 
 namespace solidvnc::rdp {
 namespace {

@@ -66,6 +66,42 @@ public:
     virtual std::vector<std::uint8_t> next(std::span<const std::uint8_t> answer) = 0;
 };
 
+/**
+ * The client side of a sign-in that also makes keys. The two sides then use
+ * these keys to encrypt their next messages.
+ */
+class SealedSignIn {
+public:
+    virtual ~SealedSignIn() = default;
+
+    /**
+     * Read a token of the server.
+     * @param token  The token. It is empty at the start.
+     * @return The token for the server. It is empty if there is no more data.
+     * @throws AuthenticationError  The token is not correct, or there is no ticket.
+     */
+    virtual std::vector<std::uint8_t> next(std::span<const std::uint8_t> token) = 0;
+
+    /** Tell if this side has all of the data that it needs. Then seal() and unseal() are available. */
+    bool complete() const noexcept { return complete_; }
+
+    /**
+     * Encrypt and sign a message for the server.
+     * @param message  The message.
+     */
+    virtual std::vector<std::uint8_t> seal(std::span<const std::uint8_t> message) = 0;
+
+    /**
+     * Decrypt a message of the server and examine its signature.
+     * @param message  The message.
+     * @throws EncryptionError  The signature is not correct.
+     */
+    virtual std::vector<std::uint8_t> unseal(std::span<const std::uint8_t> message) = 0;
+
+protected:
+    bool complete_ = false;
+};
+
 /** A token that is complete at the start, for example that of OpenID Connect. */
 class SingleToken final : public TokenExchange {
 public:
