@@ -84,6 +84,20 @@ its Features message if it records then. Refer to
 offers the channel on an encrypted connection, also if it has none of the
 functions. Thus a server can always tell it about a recording.
 
+| Size | Network cards message |
+| --- | --- |
+| 1 byte | 3 |
+| 1 byte | The number of cards |
+| For each card: | |
+| 6 bytes | The hardware address |
+| 4 bytes | The IPv4 broadcast address of its network |
+
+Only the server sends this message, after its Features message and when the
+cards change. The client keeps the cards. When the computer sleeps or is off,
+the client can start it with a magic packet (Wake-on-LAN). `wakeComputer()` sends
+the packet with UDP to port 9 of the broadcast address, and of all networks of
+the client.
+
 The permissions for the screen, the keyboard, the mouse and the clipboard are
 not here, because they also apply to other VNC programs. The server program
 applies them.

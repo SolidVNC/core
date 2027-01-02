@@ -20,7 +20,7 @@ function(solidvnc_test name)
 endfunction()
 
 solidvnc_test(base base/test_base.cpp base/test_block_heap.cpp base/test_files.cpp base/test_math.cpp base/test_relay.cpp
-  base/test_session.cpp base/test_tcp.cpp)
+  base/test_session.cpp base/test_tcp.cpp base/test_wake.cpp)
 target_link_libraries(test_base PRIVATE solidvnc_heap)
 solidvnc_test(rfb rfb/test_decoders.cpp rfb/test_encoders.cpp rfb/test_file_table.cpp
   rfb/test_handshake.cpp rfb/test_messages.cpp rfb/test_peer_channel.cpp

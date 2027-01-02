@@ -9,6 +9,7 @@
 #include <span>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "file_table.h"
 #include "solidvnc/base/byte_reader.h"
@@ -16,6 +17,7 @@
 #include "solidvnc/base/feature.h"
 #include "solidvnc/base/peer_listener.h"
 #include "solidvnc/base/printing.h"
+#include "solidvnc/base/wake.h"
 #include "sound_messages.h"
 
 namespace solidvnc::rfb {
@@ -86,6 +88,12 @@ public:
      * @param printer  The printer.
      */
     void setPrinter(Printer printer);
+
+    /**
+     * Tell the client the network cards that can start the server.
+     * @param cards  The cards. Only the first kMaxNetworkCards are used.
+     */
+    void setNetworkCards(std::vector<NetworkCard> cards);
 
     /**
      * Send sound from the server to the client.
@@ -163,6 +171,15 @@ private:
     /** Add the Printer message to the list. The caller has the lock. */
     void putPrinter();
 
+    /** Add the Network cards message to the list. The caller has the lock. */
+    void putNetworkCards();
+
+    /**
+     * Use a Network cards message.
+     * @param data  The data after the type.
+     */
+    void readNetworkCards(std::span<const std::uint8_t> data);
+
     /**
      * Use a Features message.
      * @param data  The data after the type.
@@ -198,6 +215,7 @@ private:
     bool started_ = false;    ///< The other side has the channel.
     bool recording_ = false;  ///< This side records.
     Printer printer_;         ///< The printer of the client, on the two sides.
+    std::vector<NetworkCard> cards_;  ///< The network cards of the server.
     std::deque<ByteWriter> output_;
     SoundSender sound_;
     std::deque<FilePart> parts_;

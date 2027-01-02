@@ -312,6 +312,13 @@ public:
      */
     RecordingNotice announceRecording(bool on);
 
+    /**
+     * Tell the client the network cards that can start this computer. Any
+     * time is correct, because the session sends the message when it can.
+     * @param cards  The cards, with up to kMaxNetworkCards.
+     */
+    void setNetworkCards(std::vector<NetworkCard> cards);
+
     /** Get the file transfers. They are in use while the session has a connection. */
     PeerFiles& files() noexcept;
 

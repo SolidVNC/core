@@ -14,6 +14,7 @@ namespace {
 
 constexpr std::uint8_t kFeatures = 1;     ///< The type of the Features message.
 constexpr std::uint8_t kRecording = 2;    ///< The type of the Recording message.
+constexpr std::uint8_t kNetworkCards = 3; ///< The type of the Network cards message.
 constexpr std::uint8_t kChatMessage = 1;  ///< The type of a chat message.
 constexpr std::uint8_t kPrinter = 1;      ///< The type of a Printer message.
 
@@ -36,6 +37,7 @@ void PeerChannel::start() {
     if (std::exchange(started_, true)) return;
     putFeatures();
     if (recording_) putRecording();
+    if (!cards_.empty()) putNetworkCards();
 }
 
 void PeerChannel::permit(Feature permitted) {
@@ -104,6 +106,16 @@ void PeerChannel::setPrinter(Printer printer) {
         printer_ = std::move(printer);
         if (!has(inUse_, Feature::Printing)) return;
         putPrinter();
+    }
+    send_();
+}
+
+void PeerChannel::setNetworkCards(std::vector<NetworkCard> cards) {
+    if (cards.size() > kMaxNetworkCards) cards.resize(kMaxNetworkCards);
+    {
+        const std::scoped_lock lock(mutex_);
+        if (std::exchange(cards_, cards) == cards || !started_) return;
+        putNetworkCards();
     }
     send_();
 }
@@ -194,6 +206,13 @@ void PeerChannel::putRecording() {
     put(Part::Control, ByteWriter().u8(kRecording).u8(recording_ ? 1 : 0));
 }
 
+void PeerChannel::putNetworkCards() {
+    ByteWriter data;
+    data.u8(kNetworkCards).u8(static_cast<std::uint8_t>(cards_.size()));
+    for (const NetworkCard& card : cards_) data.bytes(card.address).bytes(card.broadcast);
+    put(Part::Control, data);
+}
+
 void PeerChannel::putPrinter() {
     const auto flags = (printer_.pdf ? kPdf : 0) | (printer_.xps ? kXps : 0) | (printer_.color ? kColor : 0) |
                        (printer_.twoSides ? kTwoSides : 0);
@@ -218,6 +237,7 @@ void PeerChannel::read(ByteReader& reader) {
         case Part::Control:
             if (type == kFeatures) readFeatures(data);
             if (type == kRecording) readRecording(data);
+            if (type == kNetworkCards && side_ == PeerSide::Client) readNetworkCards(data);
             break;
         case Part::Chat:
             if (type == kChatMessage && has(features(), Feature::Chat)) readChat(data);
@@ -256,6 +276,18 @@ void PeerChannel::readRecording(std::span<const std::uint8_t> data) {
     if (data.empty()) failTooShort();
     const bool on = data[0] != 0;
     if (std::exchange(otherRecording_, on) != on) listener_.onRecordingChanged(on);
+}
+
+void PeerChannel::readNetworkCards(std::span<const std::uint8_t> data) {
+    constexpr std::size_t kSize = sizeof(NetworkCard::address) + sizeof(NetworkCard::broadcast);
+    if (data.empty() || data.size() < 1 + data[0] * kSize) failTooShort();
+    std::vector<NetworkCard> cards(std::min<std::size_t>(data[0], kMaxNetworkCards));
+    auto position = data.begin() + 1;
+    for (NetworkCard& card : cards) {
+        position = std::ranges::copy_n(position, std::ssize(card.address), card.address.begin()).in;
+        position = std::ranges::copy_n(position, std::ssize(card.broadcast), card.broadcast.begin()).in;
+    }
+    listener_.onNetworkCards(cards);
 }
 
 void PeerChannel::readPrinter(std::span<const std::uint8_t> data) {
