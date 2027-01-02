@@ -18,7 +18,8 @@ using namespace net;
 
 namespace {
 
-constexpr int kQueue = 16;
+constexpr int kQueue = 128;     // If the queue is full, a client waits one second or more.
+constexpr int kAttempts = 20;  // The attempts to find a port that is free for all addresses.
 constexpr std::chrono::milliseconds kStep{200};
 
 /**
@@ -42,12 +43,17 @@ std::uint16_t localPort(Handle handle) {
     return address.endpoint().port;
 }
 
-}  // namespace
-
-TcpListener::TcpListener(const Endpoint& address) {
-    start();
-    std::vector<SocketOwner> sockets;
-    int error = 0;
+/**
+ * Open one socket for each local address.
+ * @param address  The address. Port 0 is a free port.
+ * @param sockets  Gets the sockets, which listen.
+ * @param port     Gets the port.
+ * @param error    Gets the last error of the system, or 0.
+ * @return False if one of the addresses cannot use the port.
+ */
+bool openSockets(const Endpoint& address, std::vector<SocketOwner>& sockets, std::uint16_t& port, int& error) {
+    sockets.clear();
+    port = 0;
     for (Address& item : resolve(address)) {
         SocketOwner socket(::socket(item.storage.ss_family, SOCK_STREAM, IPPROTO_TCP));
         if (socket.get() == INVALID_SOCKET) {
@@ -62,7 +68,7 @@ TcpListener::TcpListener(const Endpoint& address) {
         // Permit a new start while old connections close.
         enable(socket.get(), SOL_SOCKET, SO_REUSEADDR);
 #endif
-        if (address.port == 0 && port_ != 0) setPort(item, port_);
+        if (address.port == 0 && port != 0) setPort(item, port);
         if (bind(socket.get(), item.get(), static_cast<socklen_t>(item.length)) != 0 ||
             listen(socket.get(), kQueue) != 0) {
             error = lastError();
@@ -70,13 +76,28 @@ TcpListener::TcpListener(const Endpoint& address) {
             // IPv6 can be off, although the system knows it.
             if (error == EADDRNOTAVAIL && address.host.empty()) continue;
 #endif
-            throw NetworkError("Cannot listen on port " + std::to_string(address.port) + ": " +
-                               errorText(error));
+            return false;
         }
         // A connection can go away before accept(), which must not wait then.
         setNonBlocking(socket.get());
-        if (port_ == 0) port_ = localPort(socket.get());
+        if (port == 0) port = localPort(socket.get());
         sockets.push_back(std::move(socket));
+    }
+    return true;
+}
+
+}  // namespace
+
+TcpListener::TcpListener(const Endpoint& address) {
+    start();
+    std::vector<SocketOwner> sockets;
+    int error = 0;
+    // The system selects a port that is free for the first address. A different program can use it with the second one.
+    const int attempts = address.port == 0 ? kAttempts : 1;
+    for (int i = 1; !openSockets(address, sockets, port_, error); ++i) {
+        if (i == attempts) {
+            throw NetworkError("Cannot listen on port " + std::to_string(address.port) + ": " + errorText(error));
+        }
     }
     if (sockets.empty()) {
         throw NetworkError("Cannot listen on " + address.host + ": " +
